@@ -68,9 +68,9 @@ const MODULE_PROFILES = Object.freeze({
     ai: Object.freeze({
         topicoLongo: 'tópico do agravo',
         topicoTitulo: 'Tópico do Agravo',
-        alegacoesCurto: 'Razões do Agravo',
-        alegacoesLongo: 'Razões do Agravo',
-        fundamentosCurto: 'Decisão Agravada'
+        alegacoesCurto: 'Fundamentos do Agravo',
+        alegacoesLongo: 'Fundamentos do Agravo',
+        fundamentosCurto: 'Despacho Denegatório'
     })
 });
 
