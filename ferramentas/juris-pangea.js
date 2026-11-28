@@ -50,6 +50,37 @@ const AI_INICIO_TESE_CHARS = 90;
 const AI_FIM_TESE_CHARS = 95;
 const AI_MAX_RESULTADOS = 12;
 
+const MODULE_PROFILES = Object.freeze({
+    ro: Object.freeze({
+        topicoLongo: 'tópico recursal',
+        topicoTitulo: 'Tópico Recursal',
+        alegacoesCurto: 'Razões',
+        alegacoesLongo: 'Razões Recursais',
+        fundamentosCurto: 'Sentença'
+    }),
+    ed: Object.freeze({
+        topicoLongo: 'tópico de embargos',
+        topicoTitulo: 'Tópico de Embargos',
+        alegacoesCurto: 'Vício Alegado',
+        alegacoesLongo: 'Vício Alegado',
+        fundamentosCurto: 'Decisão Embargada'
+    }),
+    ai: Object.freeze({
+        topicoLongo: 'tópico do agravo',
+        topicoTitulo: 'Tópico do Agravo',
+        alegacoesCurto: 'Razões do Agravo',
+        alegacoesLongo: 'Razões do Agravo',
+        fundamentosCurto: 'Decisão Agravada'
+    })
+});
+
+function obterPerfilModulo() {
+    const mod = (document.querySelector('meta[name="juris-module"]')?.getAttribute('content') || 'ro')
+        .trim()
+        .toLowerCase();
+    return MODULE_PROFILES[mod] || MODULE_PROFILES.ro;
+}
+
 const AI_STOPWORDS_PT = new Set([
     'que', 'com', 'por', 'para', 'dos', 'das', 'nos', 'nas', 'aos', 'uma', 'uns', 'umas',
     'pelo', 'pela', 'pelos', 'pelas', 'como', 'mais', 'menos', 'muito', 'muita', 'entre',
@@ -881,7 +912,9 @@ function extrairSinalTese(teseBruta) {
 function montarCatalogoParaIA(contexto) {
     const textoConsulta = [
         contexto.topicoNome || '',
+        contexto.vicioFormatado || '',
         contexto.alegacoes || '',
+        contexto.fundamentos || '',
         contexto.veredito || '',
         ...(contexto.nosIdeias || []).map(n => `${n.contextoTese || ''} ${n.texto || ''}`)
     ].join(' ');
@@ -984,9 +1017,11 @@ function atualizarBotaoBuscaIA() {
     btn.setAttribute('aria-pressed', temFiltroAtivo ? 'true' : 'false');
     btn.disabled = isAiSearching || isSyncing || !temAcervo;
 
+    const perfil = obterPerfilModulo();
+
     if (isAiSearching) {
         if (labelEl) labelEl.textContent = 'Analisando...';
-        btn.title = 'Analisando Razões Recursais e Nós de Ideias com IA...';
+        btn.title = `Analisando ${perfil.alegacoesLongo} e Nós de Ideias com IA...`;
     } else if (!temAcervo) {
         if (labelEl) labelEl.textContent = 'Busca Inteligente';
         btn.title = 'Sincronize os modelos do PangeaGAB antes de usar a busca inteligente';
@@ -997,7 +1032,7 @@ function atualizarBotaoBuscaIA() {
         if (labelEl) labelEl.textContent = 'Busca Inteligente';
         btn.title = resumoTopico
             ? `Confrontar "${resumoTopico.topicoNome}" com o acervo PangeaGAB usando IA`
-            : 'Buscar modelos compatíveis com o tópico recursal ativo usando IA';
+            : `Buscar modelos compatíveis com o ${perfil.topicoLongo} ativo usando IA`;
     }
 }
 
@@ -1108,17 +1143,19 @@ async function executarBuscaInteligente() {
         return;
     }
 
+    const perfil = obterPerfilModulo();
     const contexto = window.TopicsManager.obterContextoParaBuscaIA();
     if (!contexto) {
-        window.exibirToast?.('Selecione ou crie um Tópico Recursal na aba Anotações antes de acionar a busca inteligente.', 'aviso');
+        window.exibirToast?.(`Selecione ou crie um ${perfil.topicoTitulo} na aba Anotações antes de acionar a busca inteligente.`, 'aviso');
         return;
     }
 
     const temAlegacoes = Boolean(contexto.alegacoes);
+    const temFundamentos = Boolean(contexto.fundamentos);
     const temVeredito = Boolean(contexto.veredito);
-    const totalNos = contexto.nosIdeias.length;
-    if (!temAlegacoes && !temVeredito && totalNos === 0) {
-        window.exibirToast?.(`O tópico "${contexto.topicoNome}" ainda não possui Razões Recursais nem Nós de Ideias válidos para análise.`, 'aviso');
+    const totalNos = Array.isArray(contexto.nosIdeias) ? contexto.nosIdeias.length : 0;
+    if (!temAlegacoes && !temFundamentos && !temVeredito && totalNos === 0) {
+        window.exibirToast?.(`O tópico "${contexto.topicoNome}" ainda não possui ${perfil.alegacoesLongo} nem Nós de Ideias válidos para análise.`, 'aviso');
         return;
     }
 
@@ -1134,7 +1171,8 @@ async function executarBuscaInteligente() {
     atualizarBannerFiltroIA();
 
     const fontesLabel = [
-        temAlegacoes ? 'Razões' : null,
+        temAlegacoes ? perfil.alegacoesCurto : null,
+        temFundamentos ? perfil.fundamentosCurto : null,
         temVeredito ? 'Veredito' : null,
         totalNos > 0 ? `${totalNos} nó${totalNos === 1 ? '' : 's'} de ideia` : null
     ].filter(Boolean).join(' + ');

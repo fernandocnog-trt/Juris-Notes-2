@@ -572,11 +572,11 @@
     <script>
         (async function AppBootstrapper() {
             try {
-                const APP_VERSION = '3.3.1'; // Incrementado para cache-busting atômico do módulo ED
+                const APP_VERSION = '3.4.0'; // Incrementado para cache-busting atômico do módulo ED (Busca IA PangeaGAB)
                 const SHARED_TOOLS_VERSIONS = {
                     relatorio: '1.0.0', // Versionamento independente de ../ferramentas/juris-relatorio.*
                     prompts:   '2.2.0', // Mantém a mesma URL entre módulos para reaproveitar cache HTTP
-                    pangea:    '2.1.0'  // Mantém a mesma URL entre módulos (RO/AI/ED) para reaproveitar cache HTTP
+                    pangea:    '2.3.0'  // Mantém a mesma URL entre módulos (RO/AI/ED) para reaproveitar cache HTTP
                 };
                 const withVersion = (path, version) => `${path.split('?')[0]}?v=${version}`;
 
@@ -647,7 +647,11 @@
                     'GeneralPinsManager.getMarcos',
                     'GeneralPinsManager.contarVinculos',
                     'PdfEngine.carregarPDF',
-                    'PdfEngine.sincronizarHighlightsGerais'
+                    'PdfEngine.sincronizarHighlightsGerais',
+                    'JurisUtils.sanitizarParaIA',
+                    'TopicsManager.obterResumoTopicoAtivo',
+                    'TopicsManager.obterContextoParaBuscaIA',
+                    'AIRecommendationManager.rankearCatalogoPorContexto'
                 ];
 
                 const contratosAusentes = CONTRATOS_CRITICOS.filter((caminho) => {
