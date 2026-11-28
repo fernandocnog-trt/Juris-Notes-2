@@ -2117,6 +2117,204 @@ window.TopicsManager = (function () {
         }
     }
 
+    function _ehCheckpoint(item) {
+        return Boolean(item && typeof item.tipo === 'string' && item.tipo.startsWith('checkpoint'));
+    }
+
+    function _limparMarcacoesInternasNo(texto) {
+        if (!texto || typeof texto !== 'string') return '';
+        return texto
+            .replace(/\[\[\/?size(?::[^\]]+)?\]\]/gi, '')
+            .replace(/\[\[\/?u\]\]/gi, '')
+            .replace(/\r\n?/g, '\n')
+            .replace(/[ \t]{2,}/g, ' ')
+            .replace(/\n{3,}/g, '\n\n')
+            .trim();
+    }
+
+    /**
+     * Descarta nós gerados por `adicionarCitacaoExpressa` (intencao: 'comando') e
+     * `adicionarDegravacaoExpressa` (intencao: 'degravacao'), que embutem transcrições literais
+     * com nomes de partes/testemunhas e consomem orçamento sem acrescentar diretriz decisória.
+     */
+    function _ehNoCitacaoOuDegravacaoExpressa(no) {
+        if (!no || typeof no !== 'object') return false;
+        if (no.intencao === 'degravacao') return true;
+        return typeof no.texto === 'string' && /^\s*Transcreva\s+expressamente\b/i.test(no.texto);
+    }
+
+    function _gerarHashContextoFNV1a(str) {
+        let h = 0x811c9dc5;
+        for (let i = 0; i < str.length; i++) {
+            h ^= str.charCodeAt(i);
+            h = Math.imul(h, 0x01000193);
+        }
+        return (h >>> 0).toString(36);
+    }
+
+    /**
+     * Getter leve para UI (botões/tooltips): retorna apenas ID e nome do tópico ativo,
+     * sem percorrer anotações, nós, regex ou calcular hash.
+     * @param {string|null} [topicoIdOpcional=null]
+     * @returns {{ topicoId: string, topicoNome: string } | null}
+     */
+    function obterResumoTopicoAtivo(topicoIdOpcional = null) {
+        const listaTopicos = (typeof topicos !== 'undefined' && Array.isArray(topicos)) ? topicos : [];
+        const alvoId = topicoIdOpcional || (typeof activeTabId !== 'undefined' ? activeTabId : null);
+        if (!alvoId) return null;
+
+        const topico = listaTopicos.find(t => t && t.id === alvoId);
+        if (!topico) return null;
+
+        return {
+            topicoId: topico.id,
+            topicoNome: topico.nome || 'Tópico Ativo'
+        };
+    }
+
+    /**
+     * Fachada somente leitura para coleta do contexto do Agravo de Instrumento na Busca Inteligente.
+     * Reúne hipótese de óbice (`tipoObice`/`vicio`), Fundamentos do Agravo (`alegacoes`),
+     * Despacho Denegatório (`fundamentos`), Veredito de Admissibilidade (`veredito`) e Nós de Ideia
+     * válidos (Diretrizes Globais, Diretrizes por Óbice ancoradas e sub-anotações de provas),
+     * excluindo cartões probatórios, checkpoints, diretrizes órfãs, Notas Ocultas (`nota`)
+     * e Citações/Degravações Expressas.
+     *
+     * @param {string|null} [topicoIdOpcional=null]
+     * @param {{ incluirFundamentosPreambulo?: boolean, incluirVereditoPreambulo?: boolean }} [opcoes={}]
+     */
+    function obterContextoParaBuscaIA(topicoIdOpcional = null, opcoes = {}) {
+        const { incluirFundamentosPreambulo = true, incluirVereditoPreambulo = true } = opcoes;
+        const listaTopicos = (typeof topicos !== 'undefined' && Array.isArray(topicos)) ? topicos : [];
+        const alvoId = topicoIdOpcional || (typeof activeTabId !== 'undefined' ? activeTabId : null);
+        if (!alvoId) return null;
+
+        const topico = listaTopicos.find(t => t && t.id === alvoId);
+        if (!topico) return null;
+
+        const partesObice = [];
+        const obiceLimpo = _limparMarcacoesInternasNo(topico.tipoObice || '');
+        const vicioLimpo = _limparMarcacoesInternasNo(topico.vicio || '');
+        if (obiceLimpo) partesObice.push(obiceLimpo);
+        if (vicioLimpo && vicioLimpo.toLowerCase() !== obiceLimpo.toLowerCase()) partesObice.push(vicioLimpo);
+        const vicioFormatado = partesObice.join(' — ');
+
+        const alegacoes = _limparMarcacoesInternasNo(topico.alegacoes || '');
+        const fundamentos = incluirFundamentosPreambulo ? _limparMarcacoesInternasNo(topico.fundamentos || '') : '';
+        const veredito = incluirVereditoPreambulo ? _limparMarcacoesInternasNo(topico.veredito || '') : '';
+        const nosIdeias = [];
+        let totalNosDescartadosExpressos = 0;
+
+        const adicionarNo = (no, origem, contextoTese = '') => {
+            if (!no || typeof no !== 'object') return;
+            if (no.intencao === 'nota') return; // Vedação absoluta: Notas Ocultas nunca são enviadas à IA
+            if (_ehNoCitacaoOuDegravacaoExpressa(no)) {
+                totalNosDescartadosExpressos++;
+                return;
+            }
+            const textoLimpo = _limparMarcacoesInternasNo(no.texto || '');
+            if (!textoLimpo) return;
+
+            nosIdeias.push({
+                origem,
+                contextoTese: String(contextoTese || '').trim(),
+                intencao: no.intencao || 'premissa',
+                texto: textoLimpo
+            });
+        };
+
+        // 1. Diretrizes Globais de Admissibilidade (deduplicação defensiva por uuid)
+        const uuidsGlobaisVistos = new Set();
+        if (Array.isArray(topico.diretrizesGlobais)) {
+            topico.diretrizesGlobais.forEach(no => {
+                if (!no) return;
+                if (no.uuid) {
+                    if (uuidsGlobaisVistos.has(no.uuid)) return;
+                    uuidsGlobaisVistos.add(no.uuid);
+                }
+                adicionarNo(no, 'global', '');
+            });
+        }
+
+        // 2. Diretrizes por Óbice (com retrocompatibilidade defensiva para `diretrizesPorTese`)
+        const mapasDiretrizes = [topico.diretrizesPorObice, topico.diretrizesPorTese]
+            .filter(m => m && typeof m === 'object');
+
+        if (mapasDiretrizes.length > 0) {
+            const CHAVE_SEM_OBICE = (window.ThesisGuard && ThesisGuard.CHAVE_SEM_TESE)
+                ? ThesisGuard.CHAVE_SEM_TESE
+                : 'Óbice Não Nomeado';
+
+            const resolverChaveObice = (an) => (window.ThesisGuard && typeof ThesisGuard.obterChaveTese === 'function')
+                ? ThesisGuard.obterChaveTese(an)
+                : ((an && an.tese && an.tese.trim() !== '') ? an.tese.trim() : CHAVE_SEM_OBICE);
+
+            const tesesAncoradas = (window.ThesisGuard && typeof ThesisGuard.mapearTesesAncoradas === 'function')
+                ? ThesisGuard.mapearTesesAncoradas(topico)
+                : new Set((topico.anotacoes || []).filter(a => a && !_ehCheckpoint(a)).map(resolverChaveObice));
+
+            const uuidsObiceVistos = new Set();
+
+            mapasDiretrizes.forEach(mapa => {
+                Object.entries(mapa).forEach(([chaveObice, arrNos]) => {
+                    if (!Array.isArray(arrNos) || arrNos.length === 0) return;
+                    const chaveNorm = String(chaveObice || '').trim() || CHAVE_SEM_OBICE;
+                    if (!tesesAncoradas || typeof tesesAncoradas.has !== 'function' || !tesesAncoradas.has(chaveNorm)) return;
+                    arrNos.forEach(no => {
+                        if (!no) return;
+                        if (no.uuid) {
+                            if (uuidsObiceVistos.has(no.uuid)) return;
+                            uuidsObiceVistos.add(no.uuid);
+                        }
+                        adicionarNo(no, 'obice', chaveNorm);
+                    });
+                });
+            });
+        }
+
+        // 3 e 4. Sub-anotações (Nós de Ideia) de cartões principais e correlacionados (sem an.conteudo/ic.conteudo/an.comentario)
+        if (Array.isArray(topico.anotacoes)) {
+            topico.anotacoes.forEach(an => {
+                if (!an || _ehCheckpoint(an)) return;
+                const contextoTese = (an.tese || '').trim();
+
+                if (Array.isArray(an.subAnotacoes)) {
+                    an.subAnotacoes.forEach(no => adicionarNo(no, 'prova', contextoTese));
+                }
+                if (Array.isArray(an.itensCorrelacionados)) {
+                    an.itensCorrelacionados.forEach(ic => {
+                        if (!ic || _ehCheckpoint(ic)) return;
+                        if (Array.isArray(ic.subAnotacoes)) {
+                            ic.subAnotacoes.forEach(no => adicionarNo(no, 'prova', contextoTese));
+                        }
+                    });
+                }
+            });
+        }
+
+        const baseAssinatura = [
+            topico.id,
+            topico.nome || '',
+            vicioFormatado,
+            alegacoes,
+            fundamentos,
+            veredito,
+            ...nosIdeias.map(n => `${n.origem}|${n.intencao}|${n.contextoTese}|${n.texto}`)
+        ].join('\u001f');
+
+        return {
+            topicoId: topico.id,
+            topicoNome: topico.nome || 'Tópico Ativo',
+            vicioFormatado,
+            alegacoes,
+            fundamentos,
+            veredito,
+            nosIdeias,
+            totalNosDescartadosExpressos,
+            assinaturaContexto: _gerarHashContextoFNV1a(baseAssinatura)
+        };
+    }
+
     /**
      * Varre todos os tópicos em memória (O(N)) usando _percorrerTodosOsNos
      * e contabiliza todas as notas internas (intencao === 'nota') ainda não revisadas.
@@ -2727,7 +2925,9 @@ window.TopicsManager = (function () {
         abrirModalPilhaProcessual,
         fecharModalPilhaProcessual,
         salvarPilhaProcessual,
-        desagruparPilhaProcessual
+        desagruparPilhaProcessual,
+        obterResumoTopicoAtivo,
+        obterContextoParaBuscaIA
     };
 
 })();
