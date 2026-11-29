@@ -67,8 +67,8 @@ window.BackupManager = (function () {
                 ultimaPaginaHash:  _ultimaPaginaHash,
                 historicoPdf:      _historicoPdf,
                 possuiAudio:       possuiAudio,
-                balancaHtml:       window.BalancaManager ? window.BalancaManager.getHtmlState() : null,
-                versaoApp:               '7.5',
+                balancaHtml:             window.BalancaManager ? window.BalancaManager.getHtmlState() : null,
+                versaoApp:               '7.6', // ATUALIZADO: Contexto de Peças ED (sumário + listas de intervalos)
                 ultimaAtualizacao:       Date.now(),
                 atalhosPdf:              atalhosCapturados,
                 contrato:                window.ContratoManager ? window.ContratoManager.getDados() : null,
@@ -77,7 +77,8 @@ window.BackupManager = (function () {
                                              : null,
                 tarefas:                 window.TaskManager ? window.TaskManager.getTarefasState() : [],
                 marcosExtracaoGerais:    window.GeneralPinsManager ? window.GeneralPinsManager.getMarcos() : [],
-                pecasGeraisAutoVincular: window.GeneralPinsManager ? window.GeneralPinsManager.getAutoVincular() : []
+                pecasGeraisAutoVincular: window.GeneralPinsManager ? window.GeneralPinsManager.getAutoVincular() : [],
+                sumarioPecas:            window.PecaContextManager ? window.PecaContextManager.getState() : null
             },
             dados: topicos
         }, null, 2);
@@ -380,6 +381,11 @@ window.BackupManager = (function () {
             window.GeneralPinsManager.setAutoVincular(pacote.metadata.pecasGeraisAutoVincular || []);
         }
 
+        // Restaura sumário e intervalos de peças (v7.6; null em backups legados)
+        if (window.PecaContextManager) {
+            window.PecaContextManager.setState(pacote.metadata.sumarioPecas || null);
+        }
+
         return pacote;
     }
 
@@ -558,6 +564,7 @@ window.BackupManager = (function () {
     }
 
     function getProcessoId()   { return _processoId; }
+    function getPdfHash()      { return _pdfHash; }
     function getMetadadosPdf() {
         return {
             processoId:       _processoId,
@@ -584,6 +591,7 @@ window.BackupManager = (function () {
         salvar,
         encerrar,
         getProcessoId,
+        getPdfHash,
         getMetadadosPdf,
         isAtivo,
         setFileHandle

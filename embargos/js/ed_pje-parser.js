@@ -12,124 +12,569 @@ window.PjeParser = (function () {
         return str.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
     };
 
-    /**
-     * Escaneia o PDF de trás para frente extraindo atalhos estratégicos.
-     * @param {Object} pdfDoc - Instância PDF.js
-     * @returns {Promise<Object>} - Ex: { contestacao: 15, sentenca: 120 }
-     */
-    async function mapearAtalhos(pdfDoc) {
-        let atalhos = { contestacao: null, contestacaoRe2: null, sentenca: null };
-        let contestacoesEncontradas = [];
-        
-        const maxPaginasScan = Math.min(40, pdfDoc.numPages); // Margem de segurança ampliada
-        
-        // Lemos de trás para frente. 
-        // Achar "SUMÁRIO" significa que chegamos ao TOPO/INÍCIO da tabela.
-        let reachedSummaryStart = false;
+    const PARSER_VERSION = 2;
+    const MAX_BUSCA_CAUDA_SUMARIO = 5;
+    const MAX_PAGINAS_SUMARIO = 150;
+    const MAX_LOOKAHEAD_PROXIMO_DOC = 8;
+    const MARGEM_X_COLUNA_TIPO = 18;
+    const MIN_VAO_COLUNA = 6; // espaço entre palavras ≈ 2–3pt; vão entre colunas costuma ser >= 6pt
 
-        for (let i = pdfDoc.numPages; i > pdfDoc.numPages - maxPaginasScan; i--) {
+    const REGEX_DATA_SUMARIO = /\b\d{2}\/\d{2}\/\d{4}\b/;
+    const REGEX_TIPO_EXCLUIDO = /(DOCUMENTO DIVERSO|COMPROVANTE|ANEXO|CERTIDAO|INTIMACAO|DESPACHO|TERMO|EXPEDIENTE|OFICIO|ALVARA|MANDADO|CONTRARRAZO|CONTRAMINUTA|GUIA|CUSTAS|DEPOSITO)/;
+    const REGEX_TIPO_GENERICO = /^(PETICAO(\s*\(OUTRAS\))?|OUTROS DOCUMENTOS?|MANIFESTACAO)$/;
+    const REGEX_EMBARGOS_DECLARACAO = /EMBARGOS\s+(DE\s+DECLARACAO|DECLARATORIO)/;
+    const REGEX_FALSO_POSITIVO_EMBARGOS = /(CONTRAMINUTA|CONTRARRAZO|RESPOSTA|IMPUGNACAO|MANIFESTACAO\s+(SOBRE|AOS|EM\s+FACE|ACERCA|CONTRA)|DESPACHO|DECISAO|SENTENCA|ACORDAO|CERTIDAO|INTIMACAO|TERMO|GUIA|CUSTAS|COMPROVANTE|ANEXO|DEPOSITO|DOCUMENTO DIVERSO)/;
+    const REGEX_FALSO_POSITIVO_CONTESTACAO = /(IMPUGNACAO|MANIFESTACAO|REPLICA|DOCUMENTO DIVERSO)/;
+    const REGEX_FALSO_POSITIVO_RECURSO = /(CONTRARRAZO|CONTRAMINUTA|DESPACHO|DECISAO|CERTIDAO|INTIMACAO|TERMO|GUIA|CUSTAS|COMPROVANTE|ANEXO|DEPOSITO|DOCUMENTO DIVERSO)/;
+    const REGEX_FALSO_POSITIVO_SENTENCA = /(RECURSO|CONTRARRAZO|CONTRAMINUTA|INTIMACAO|CERTIDAO|DESPACHO|EXPEDIENTE|IMPUGNACAO|MANIFESTACAO|PETICAO|TERMO|OFICIO|ALVARA|MANDADO|DOCUMENTO DIVERSO)/;
+
+    // Cede controle à thread principal entre páginas para manter a UI fluida
+    const cederThreadPrincipal = () =>
+        (typeof scheduler !== 'undefined' && typeof scheduler.yield === 'function')
+            ? scheduler.yield()
+            : new Promise(resolve => setTimeout(resolve, 0));
+
+    // =========================================================================
+    // CAMADA PURA 1: Detecção geométrica de colunas e classificação híbrida (ED)
+    // =========================================================================
+    function detectarColunasNaPagina(linhasOrdenadas) {
+        for (let i = 0; i < linhasOrdenadas.length; i++) {
+            const linha = linhasOrdenadas[i];
+            const textoNorm = normalizeString(linha.texto);
+            // Linhas de dados contêm data DD/MM/AAAA e nunca são cabeçalho de tabela
+            if (REGEX_DATA_SUMARIO.test(textoNorm)) continue;
+            if (!textoNorm.includes('TIPO')) continue;
+            if (!textoNorm.includes('DOCUMENTO') && !textoNorm.includes('DATA') && !textoNorm.includes('ID')) continue;
+
+            let xTipo = null;
+            let xDocumento = null;
+            for (let j = 0; j < linha.itens.length; j++) {
+                const it = linha.itens[j];
+                const strNorm = normalizeString(it.str);
+                if (xTipo === null && (strNorm === 'TIPO' || strNorm.startsWith('TIPO'))) {
+                    xTipo = it.x;
+                }
+                if (xDocumento === null && strNorm.includes('DOCUMENTO')) {
+                    xDocumento = it.x;
+                }
+            }
+            if (xTipo !== null) {
+                if (xDocumento !== null && xTipo <= xDocumento) return null; // rejeita layout invertido
+                return { xTipo, xDocumento };
+            }
+        }
+        return null;
+    }
+
+    function extrairColunasDaEntrada(itens, xTipo, xDocumento = null) {
+        if (!Array.isArray(itens) || itens.length === 0) {
+            return { textoTipo: '', textoDocumento: '', textoCompleto: '' };
+        }
+
+        // Agrupa em linhas (tolerância de 2pt) usando apenas ordenações estritamente transitivas
+        const porY = [...itens].sort((a, b) => (b.y ?? 0) - (a.y ?? 0));
+        const linhasAgrupadas = [];
+        porY.forEach(it => {
+            const yAtual = it.y ?? 0;
+            const ultima = linhasAgrupadas[linhasAgrupadas.length - 1];
+            if (ultima && Math.abs(ultima.yRef - yAtual) <= 2) {
+                ultima.itens.push(it);
+            } else {
+                linhasAgrupadas.push({ yRef: yAtual, itens: [it] });
+            }
+        });
+        const linhas = linhasAgrupadas.map(l => l.itens.sort((a, b) => a.x - b.x));
+
+        const textoCompleto = normalizeString(linhas.flat().map(i => i.str).join(' '));
+
+        if (typeof xTipo !== 'number' || (typeof xDocumento === 'number' && xTipo <= xDocumento)) {
+            return { textoTipo: '', textoDocumento: textoCompleto, textoCompleto };
+        }
+
+        // Faixa horizontal plausível para a borda esquerda da coluna "Tipo":
+        // piso bem à direita de xDocumento impede capturar o vão entre Data e Documento
+        const piso = typeof xDocumento === 'number'
+            ? xDocumento + Math.max(40, (xTipo - xDocumento) * 0.45)
+            : xTipo * 0.55;
+        const teto = xTipo + MARGEM_X_COLUNA_TIPO;
+
+        // Corte unificado para toda a entrada pelo maior vão horizontal na faixa (piso, teto]
+        let corteEntrada = xTipo - MARGEM_X_COLUNA_TIPO;
+        let maiorVao = 0;
+        linhas.forEach(itensLinha => {
+            for (let i = 1; i < itensLinha.length; i++) {
+                const prev = itensLinha[i - 1];
+                const curr = itensLinha[i];
+                if (curr.x <= piso || curr.x > teto) continue;
+                const vao = curr.x - (prev.x + (prev.width || 0));
+                if (vao >= MIN_VAO_COLUNA && vao > maiorVao) {
+                    maiorVao = vao;
+                    // Recua para dentro do vão livre sem jamais invadir prev (absorve jitter em 2ª linha)
+                    corteEntrada = curr.x - Math.min(8, vao * 0.5);
+                }
+            }
+        });
+
+        const partesDoc = [];
+        const partesTipo = [];
+        linhas.forEach(itensLinha => {
+            itensLinha.forEach(it => (it.x >= corteEntrada ? partesTipo : partesDoc).push(it.str));
+        });
+
+        return {
+            textoTipo: normalizeString(partesTipo.join(' ')),
+            textoDocumento: normalizeString(partesDoc.join(' ')),
+            textoCompleto
+        };
+    }
+
+    function classificarEntradaSumario(entrada, xTipo, xDocumento = null) {
+        const { textoTipo, textoDocumento, textoCompleto } = extrairColunasDaEntrada(entrada.itens, xTipo, xDocumento);
+        if (!textoCompleto) return null;
+
+        // Modo primário: coluna "Tipo" localizada geometricamente
+        if (typeof xTipo === 'number' && textoTipo) {
+            if (REGEX_TIPO_EXCLUIDO.test(textoTipo)) {
+                return null;
+            }
+            if (REGEX_EMBARGOS_DECLARACAO.test(textoTipo) && !REGEX_FALSO_POSITIVO_EMBARGOS.test(textoTipo)) {
+                return { categoria: 'embargos_declaracao', subtipo: 'embargos_declaracao' };
+            }
+            // Proteção secundária se "Embargos" e "de Declaração" ficarem divididos na fronteira de coluna
+            if (
+                (
+                    (textoDocumento.endsWith('EMBARGOS') && /^((DE\s+)?DECLARACAO|DECLARATORIO)/.test(textoTipo)) ||
+                    (textoDocumento.endsWith('EMBARGOS DE') && /^DECLARACAO/.test(textoTipo))
+                ) &&
+                !REGEX_FALSO_POSITIVO_EMBARGOS.test(textoCompleto)
+            ) {
+                return { categoria: 'embargos_declaracao', subtipo: 'embargos_declaracao' };
+            }
+            if (textoTipo.includes('CONTESTACAO') && !REGEX_FALSO_POSITIVO_CONTESTACAO.test(textoTipo)) {
+                return { categoria: 'contestacao', subtipo: 'contestacao' };
+            }
+            if (textoTipo.includes('RECURSO ORDINARIO') && !REGEX_FALSO_POSITIVO_RECURSO.test(textoTipo)) {
+                return { categoria: 'recurso_ordinario', subtipo: 'recurso_ordinario' };
+            }
+            // Proteção secundária se "Recurso" e "Ordinário" ficarem divididos na fronteira de coluna
+            if (
+                textoDocumento.endsWith('RECURSO') &&
+                textoTipo.startsWith('ORDINARIO') &&
+                !REGEX_FALSO_POSITIVO_RECURSO.test(textoCompleto)
+            ) {
+                return { categoria: 'recurso_ordinario', subtipo: 'recurso_ordinario' };
+            }
+            if ((textoTipo.includes('SENTENCA') || textoTipo.includes('ACORDAO')) && !REGEX_FALSO_POSITIVO_SENTENCA.test(textoTipo)) {
+                const subtipo = textoTipo.includes('ACORDAO')
+                    ? 'acordao'
+                    : (textoCompleto.includes('EMBARGO') ? 'embargos' : 'sentenca');
+                return { categoria: 'decisao', subtipo };
+            }
+            // Fallback controlado para peças protocoladas sob tipo genérico ("Petição")
+            if (REGEX_TIPO_GENERICO.test(textoTipo)) {
+                if (REGEX_EMBARGOS_DECLARACAO.test(textoDocumento) && !REGEX_FALSO_POSITIVO_EMBARGOS.test(textoDocumento)) {
+                    return { categoria: 'embargos_declaracao', subtipo: 'embargos_declaracao' };
+                }
+                if (textoDocumento.includes('CONTESTACAO') && !REGEX_FALSO_POSITIVO_CONTESTACAO.test(textoDocumento)) {
+                    return { categoria: 'contestacao', subtipo: 'contestacao' };
+                }
+                if (textoDocumento.includes('RECURSO ORDINARIO') && !REGEX_FALSO_POSITIVO_RECURSO.test(textoDocumento)) {
+                    return { categoria: 'recurso_ordinario', subtipo: 'recurso_ordinario' };
+                }
+            }
+            return null;
+        }
+
+        // Fallback: PDF sem coluna "Tipo" detectável
+        if (REGEX_EMBARGOS_DECLARACAO.test(textoCompleto) && !REGEX_FALSO_POSITIVO_EMBARGOS.test(textoCompleto)) {
+            return { categoria: 'embargos_declaracao', subtipo: 'embargos_declaracao' };
+        }
+        if (textoCompleto.includes('CONTESTACAO') && !REGEX_FALSO_POSITIVO_CONTESTACAO.test(textoCompleto)) {
+            return { categoria: 'contestacao', subtipo: 'contestacao' };
+        }
+        if (textoCompleto.includes('RECURSO ORDINARIO') && !REGEX_FALSO_POSITIVO_RECURSO.test(textoCompleto)) {
+            return { categoria: 'recurso_ordinario', subtipo: 'recurso_ordinario' };
+        }
+        if ((textoCompleto.includes('SENTENCA') || textoCompleto.includes('ACORDAO')) && !REGEX_FALSO_POSITIVO_SENTENCA.test(textoCompleto)) {
+            const subtipo = textoCompleto.includes('ACORDAO')
+                ? 'acordao'
+                : (textoCompleto.includes('EMBARGO') ? 'embargos' : 'sentenca');
+            return { categoria: 'decisao', subtipo };
+        }
+        return null;
+    }
+
+    // =========================================================================
+    // CAMADA 2: Resolução lazy de destinos PDF.js com cache
+    // =========================================================================
+    async function resolverPaginaDestino(pdfDoc, dest, destCache) {
+        if (!dest) return null;
+
+        let cacheKey = null;
+        if (typeof dest === 'string') {
+            cacheKey = `str:${dest}`;
+        } else if (Array.isArray(dest) && dest.length > 0) {
+            const ref = dest[0];
+            if (typeof ref === 'object' && ref !== null && 'num' in ref) {
+                cacheKey = `ref:${ref.num}_${ref.gen ?? 0}`;
+            } else if (Number.isInteger(ref)) {
+                cacheKey = `idx:${ref}`;
+            }
+        }
+
+        if (cacheKey && destCache.has(cacheKey)) {
+            return destCache.get(cacheKey);
+        }
+
+        let numPaginaTarget = null;
+        try {
+            let destino = dest;
+            if (typeof destino === 'string') {
+                destino = await pdfDoc.getDestination(destino);
+            }
+
+            if (Array.isArray(destino) && destino.length > 0) {
+                const pageRef = destino[0];
+                if (typeof pageRef === 'object' && pageRef !== null) {
+                    const refKey = ('num' in pageRef) ? `ref:${pageRef.num}_${pageRef.gen ?? 0}` : null;
+                    if (refKey && destCache.has(refKey)) {
+                        numPaginaTarget = destCache.get(refKey);
+                    } else {
+                        const pageIndex = await pdfDoc.getPageIndex(pageRef);
+                        if (Number.isInteger(pageIndex) && pageIndex >= 0) {
+                            numPaginaTarget = pageIndex + 1;
+                        }
+                        if (refKey) destCache.set(refKey, numPaginaTarget);
+                    }
+                } else if (Number.isInteger(pageRef) && pageRef >= 0) {
+                    numPaginaTarget = pageRef + 1;
+                }
+            }
+        } catch (err) {
+            numPaginaTarget = null;
+        }
+
+        if (cacheKey) {
+            destCache.set(cacheKey, numPaginaTarget);
+        }
+        return numPaginaTarget;
+    }
+
+    // =========================================================================
+    // CAMADA 3: Coleta cooperativa contígua + Montagem de listas e intervalos
+    // =========================================================================
+    async function analisarSumario(pdfDoc) {
+        const respostaVazia = (total = 0) => ({
+            parserVersion: PARSER_VERSION,
+            encontrado: false,
+            modoColunaTipo: false,
+            primeiraPaginaSumario: null,
+            totalPaginasPdf: total,
+            atalhos: { acordao: null, sentenca: null, contestacao: null, contestacaoRe2: null },
+            intervalos: { acordao: null, sentenca: null, contestacao: null, contestacaoRe2: null },
+            decisoes: [],
+            embargosDeclaracao: [],
+            contestacoes: [],
+            recursosOrdinarios: []
+        });
+
+        if (!pdfDoc || !Number.isInteger(pdfDoc.numPages) || pdfDoc.numPages <= 0) {
+            return respostaVazia(0);
+        }
+
+        const totalPaginasPdf = pdfDoc.numPages;
+        const paginasSumario = [];
+        let paginasIgnoradasNaCauda = 0;
+
+        for (let i = totalPaginasPdf; i >= 1; i--) {
+            if (paginasSumario.length === 0 && paginasIgnoradasNaCauda >= MAX_BUSCA_CAUDA_SUMARIO) break;
+            if (paginasSumario.length >= MAX_PAGINAS_SUMARIO) break;
+
+            let page = null;
+            let encerrarVarredura = false;
             try {
-                const page = await pdfDoc.getPage(i);
+                page = await pdfDoc.getPage(i);
                 const textContent = await page.getTextContent();
                 const fullTextNormal = normalizeString(textContent.items.map(t => t.str).join(' '));
-
-                // Validação de segurança: se a página não tem características de índice, pula.
-                if (!fullTextNormal.includes('DOCUMENTO') && !fullTextNormal.includes('TIPO') && !fullTextNormal.includes('SUMARIO')) {
-                    // Se já tínhamos começado a ler o sumário e agora não achamos nada, 
-                    // provavelmente saímos da tabela.
-                    if (reachedSummaryStart) break; 
-                    continue; 
-                }
-
-                if (fullTextNormal.includes('SUMARIO')) {
-                    reachedSummaryStart = true; // Marcadador de que esta é a primeira página do sumário
-                }
-
                 const annotations = await page.getAnnotations();
-                const linkAnns = annotations.filter(a => a.subtype === 'Link' && a.dest);
+                const linkAnns = annotations.filter(a => a && a.subtype === 'Link' && a.dest && Array.isArray(a.rect));
 
-                // Agrupamento de texto pelo Eixo Y com precisão de escala
-                const linhas = {};
-                textContent.items.forEach(item => {
-                    const y = Math.round(item.transform[5]); 
-                    const height = Math.abs(item.transform[3]); // Altura real do caractere
+                const temCabecalhoIndice =
+                    fullTextNormal.includes('SUMARIO') ||
+                    (fullTextNormal.includes('DOCUMENTO') && fullTextNormal.includes('TIPO'));
+                const temPadraoLinha = REGEX_DATA_SUMARIO.test(fullTextNormal);
 
-                    if (!linhas[y]) linhas[y] = { texto: '', alturaReferencia: height };
-                    linhas[y].texto += item.str + ' ';
-                    linhas[y].alturaReferencia = Math.max(linhas[y].alturaReferencia, height);
-                });
+                const paginaQualificada = linkAnns.length > 0 && (
+                    temCabecalhoIndice ||
+                    (paginasSumario.length > 0 && temPadraoLinha) ||
+                    (paginasSumario.length === 0 && linkAnns.length >= 2 && temPadraoLinha)
+                );
 
-                // Análise das linhas encontradas
-                for (const [yStr, dadosLinha] of Object.entries(linhas)) {
-                    const y = parseInt(yStr);
-                    const textoLinha = normalizeString(dadosLinha.texto);
-                    let alvoEncontrado = null;
+                if (!paginaQualificada) {
+                    if (paginasSumario.length > 0) encerrarVarredura = true;
+                    else paginasIgnoradasNaCauda += 1;
+                } else {
+                    const linhasMap = new Map();
+                    textContent.items.forEach(item => {
+                        if (!item || !item.transform || !item.str || !item.str.trim()) return;
+                        const x = Math.round(item.transform[4]);
+                        const y = Math.round(item.transform[5]);
+                        const height = Math.abs(item.transform[3]) || 0;
+                        const width = typeof item.width === 'number' && Number.isFinite(item.width) ? item.width : 0;
 
-                    // Busca focada em padrões exatos para evitar falsos positivos
-                    if (textoLinha.includes('CONTESTACAO')) {
-                        alvoEncontrado = 'contestacao';
-                    } else if (textoLinha.includes('SENTENCA') || textoLinha.includes('ACORDAO')) {
-                        alvoEncontrado = 'sentenca';
-                    }
+                        let dados = linhasMap.get(y);
+                        if (!dados) {
+                            dados = { y, texto: '', alturaReferencia: height, itens: [] };
+                            linhasMap.set(y, dados);
+                        }
+                        dados.texto += item.str + ' ';
+                        dados.itens.push({ str: item.str, x, y, width });
+                        if (height > dados.alturaReferencia) dados.alturaReferencia = height;
+                    });
 
-                    if (alvoEncontrado) {
-                        // Cálculo de Tolerância Dinâmica Baseado na Altura da Fonte (aprox. 75% da altura)
-                        const tolerancia = dadosLinha.alturaReferencia * 0.75;
+                    const linhasOrdenadas = Array.from(linhasMap.values()).sort((a, b) => b.y - a.y);
+                    const colunasPagina = detectarColunasNaPagina(linhasOrdenadas);
 
-                        const link = linkAnns.find(a => {
-                            const [, ly, , uy] = a.rect; 
-                            return y >= Math.min(ly, uy) - tolerancia && y <= Math.max(ly, uy) + tolerancia;
-                        });
+                    const usedLinks = new Map();
+                    const entradasPagina = [];
 
-                        if (link) {
-                            let destino = link.dest;
-                            if (typeof destino === 'string') {
-                                destino = await pdfDoc.getDestination(destino);
-                            }
-                            
-                            if (Array.isArray(destino)) {
-                                const pageRef = destino[0];
-                                let numPaginaTarget = null;
-                                
-                                if (typeof pageRef === 'object' && pageRef !== null) {
-                                    numPaginaTarget = (await pdfDoc.getPageIndex(pageRef)) + 1;
-                                } else if (Number.isInteger(pageRef)) {
-                                    numPaginaTarget = pageRef + 1;
-                                }
-                                
-                                if (numPaginaTarget) {
-                                    if (alvoEncontrado === 'sentenca' && !atalhos.sentenca) {
-                                        atalhos.sentenca = numPaginaTarget;
-                                    } else if (alvoEncontrado === 'contestacao') {
-                                        if (!contestacoesEncontradas.includes(numPaginaTarget)) {
-                                            contestacoesEncontradas.push(numPaginaTarget);
-                                        }
-                                    }
+                    linhasOrdenadas.forEach(dadosLinha => {
+                        const textoLinha = normalizeString(dadosLinha.texto);
+                        if (!textoLinha) return;
+
+                        const ehCabecalhoTabela = /^SUMARIO\b/.test(textoLinha) ||
+                            (textoLinha.includes('DOCUMENTO') && textoLinha.includes('TIPO'));
+                        if (ehCabecalhoTabela) return;
+
+                        const tolerancia = Math.max(dadosLinha.alturaReferencia || 0, 10) * 0.75;
+                        let linkMaisProximo = null;
+                        let menorDistancia = Infinity;
+
+                        for (let j = 0; j < linkAnns.length; j++) {
+                            const ann = linkAnns[j];
+                            const [, ly, , uy] = ann.rect;
+                            const minY = Math.min(ly, uy);
+                            const maxY = Math.max(ly, uy);
+                            if (dadosLinha.y >= minY - tolerancia && dadosLinha.y <= maxY + tolerancia) {
+                                const centroY = (minY + maxY) / 2;
+                                const dist = Math.abs(dadosLinha.y - centroY);
+                                if (dist < menorDistancia) {
+                                    menorDistancia = dist;
+                                    linkMaisProximo = ann;
                                 }
                             }
                         }
+
+                        if (!linkMaisProximo) return;
+
+                        if (usedLinks.has(linkMaisProximo)) {
+                            const entradaExistente = usedLinks.get(linkMaisProximo);
+                            entradaExistente.itens.push(...dadosLinha.itens);
+                            return;
+                        }
+
+                        const entrada = {
+                            itens: [...dadosLinha.itens],
+                            dest: linkMaisProximo.dest,
+                            xTipoPagina: colunasPagina ? colunasPagina.xTipo : null,
+                            xDocumentoPagina: colunasPagina ? colunasPagina.xDocumento : null
+                        };
+                        usedLinks.set(linkMaisProximo, entrada);
+                        entradasPagina.push(entrada);
+                    });
+
+                    if (entradasPagina.length === 0) {
+                        if (paginasSumario.length > 0) encerrarVarredura = true;
+                        else paginasIgnoradasNaCauda += 1;
+                    } else {
+                        paginasSumario.push({
+                            pageNum: i,
+                            entradas: entradasPagina,
+                            xTipo: colunasPagina ? colunasPagina.xTipo : null,
+                            xDocumento: colunasPagina ? colunasPagina.xDocumento : null
+                        });
+                        if (fullTextNormal.includes('SUMARIO')) {
+                            encerrarVarredura = true;
+                        }
                     }
                 }
-
-                // CONDICIONAL DE FUGA OTIMIZADA
-                if (contestacoesEncontradas.length >= 2 && atalhos.sentenca) break;
-                
-                // Condição de Saída 2: Lendo de trás pra frente, achamos o cabeçalho principal "SUMÁRIO", 
-                // indicando que a tabela acabou nesta página (o início dela).
-                if (reachedSummaryStart) break;
-
             } catch (err) {
                 console.warn(`[PjeParser] Falha silenciosa na leitura da página ${i}:`, err);
+            } finally {
+                if (page && typeof page.cleanup === 'function') {
+                    try {
+                        page.cleanup();
+                    } catch (_) {
+                        // Ignora erro secundário de cleanup
+                    }
+                }
+            }
+
+            if (encerrarVarredura) break;
+            await cederThreadPrincipal();
+        }
+
+        if (paginasSumario.length === 0) {
+            return respostaVazia(totalPaginasPdf);
+        }
+
+        // Ordem física crescente das páginas do sumário e propagação das coordenadas de cabeçalho
+        paginasSumario.reverse();
+        const primeiraPaginaSumario = paginasSumario[0].pageNum;
+        const pagComCabecalho = paginasSumario.find(p => typeof p.xTipo === 'number') || null;
+        const xTipoGlobal = pagComCabecalho ? pagComCabecalho.xTipo : null;
+        const xDocumentoGlobal = pagComCabecalho ? pagComCabecalho.xDocumento : null;
+
+        const entradasCronologicas = [];
+        paginasSumario.forEach(p => {
+            p.entradas.forEach(e => {
+                entradasCronologicas.push({
+                    itens: e.itens,
+                    dest: e.dest,
+                    xTipo: typeof e.xTipoPagina === 'number' ? e.xTipoPagina : xTipoGlobal,
+                    xDocumento: typeof e.xDocumentoPagina === 'number' ? e.xDocumentoPagina : xDocumentoGlobal
+                });
+            });
+        });
+
+        const destCache = new Map();
+
+        // Normaliza sumários em ordem decrescente de páginas (2 resoluções apenas)
+        if (entradasCronologicas.length >= 2) {
+            const firstPage = await resolverPaginaDestino(pdfDoc, entradasCronologicas[0].dest, destCache);
+            const lastPage = await resolverPaginaDestino(
+                pdfDoc,
+                entradasCronologicas[entradasCronologicas.length - 1].dest,
+                destCache
+            );
+            if (firstPage && lastPage && firstPage > lastPage) {
+                entradasCronologicas.reverse();
             }
         }
-        
-        // ATRIBUIÇÃO FINAL COM ORDENAÇÃO
-        contestacoesEncontradas.sort((a, b) => a - b);
-        if (contestacoesEncontradas.length > 0) atalhos.contestacao = contestacoesEncontradas[0];
-        if (contestacoesEncontradas.length > 1) atalhos.contestacaoRe2 = contestacoesEncontradas[1];
 
-        return atalhos;
+        const decisoesPorInicio = new Map();
+        const embargosPorInicio = new Map();
+        const contestacoesPorInicio = new Map();
+        const recursosPorInicio = new Map();
+
+        for (let idx = 0; idx < entradasCronologicas.length; idx++) {
+            const entrada = entradasCronologicas[idx];
+            const classificacao = classificarEntradaSumario(entrada, entrada.xTipo, entrada.xDocumento);
+            if (!classificacao) continue;
+
+            const inicio = await resolverPaginaDestino(pdfDoc, entrada.dest, destCache);
+            if (!inicio || inicio < 1 || inicio > totalPaginasPdf) continue;
+
+            let fim = null;
+            let fimEstimado = false;
+            let houveFalhaResolucao = false;
+            let houvePaginaMenor = false;
+            const maxLookahead = Math.min(entradasCronologicas.length, idx + 1 + MAX_LOOKAHEAD_PROXIMO_DOC);
+
+            for (let k = idx + 1; k < maxLookahead; k++) {
+                const proximaPagina = await resolverPaginaDestino(pdfDoc, entradasCronologicas[k].dest, destCache);
+                if (!proximaPagina) {
+                    // Interrompe imediatamente para não invadir documento intermediário não resolvido
+                    houveFalhaResolucao = true;
+                    break;
+                }
+                if (proximaPagina < inicio) {
+                    houvePaginaMenor = true;
+                    continue;
+                }
+                if (proximaPagina > inicio) {
+                    fim = Math.min(totalPaginasPdf, proximaPagina - 1);
+                    break;
+                }
+            }
+
+            // Fallback de fim só vale no fim real do sumário sem links quebrados nem inversão de páginas
+            if (fim === null && !houveFalhaResolucao && !houvePaginaMenor && maxLookahead === entradasCronologicas.length) {
+                const limiteFallback = (primeiraPaginaSumario || totalPaginasPdf) - 1;
+                fim = Math.min(totalPaginasPdf, Math.max(inicio, limiteFallback));
+                fimEstimado = true;
+            }
+
+            const registro = { inicio, fim, fimEstimado };
+
+            if (classificacao.categoria === 'decisao') {
+                decisoesPorInicio.set(inicio, { ...registro, subtipo: classificacao.subtipo });
+            } else if (classificacao.categoria === 'embargos_declaracao') {
+                if (!embargosPorInicio.has(inicio)) {
+                    embargosPorInicio.set(inicio, registro);
+                }
+            } else if (classificacao.categoria === 'contestacao') {
+                if (!contestacoesPorInicio.has(inicio)) {
+                    contestacoesPorInicio.set(inicio, registro);
+                }
+            } else if (classificacao.categoria === 'recurso_ordinario') {
+                if (!recursosPorInicio.has(inicio)) {
+                    recursosPorInicio.set(inicio, registro);
+                }
+            }
+        }
+
+        const ordenarPorInicio = (a, b) => a.inicio - b.inicio;
+        const todasDecisoes = Array.from(decisoesPorInicio.values()).sort(ordenarPorInicio);
+        const todosEmbargos = Array.from(embargosPorInicio.values()).sort(ordenarPorInicio);
+        const todasContestacoes = Array.from(contestacoesPorInicio.values()).sort(ordenarPorInicio);
+        const todosRecursos = Array.from(recursosPorInicio.values()).sort(ordenarPorInicio);
+
+        const temFimValido = (item) => Number.isInteger(item.fim) && item.fim >= item.inicio;
+        const decisoes = todasDecisoes.filter(temFimValido);
+        const embargosDeclaracao = todosEmbargos.filter(temFimValido);
+        const contestacoes = todasContestacoes.filter(temFimValido);
+        const recursosOrdinarios = todosRecursos.filter(temFimValido);
+
+        // Decisão mais recente que não seja de embargos (em 2º grau coincide com o Acórdão
+        // embargado mais recente; em 1º grau ou após retorno de anulação, captura a Sentença atual)
+        const decisaoPrincipal =
+            [...todasDecisoes].reverse().find(d => d.subtipo !== 'embargos')
+            || todasDecisoes[todasDecisoes.length - 1]
+            || null;
+
+        const atalhos = {
+            acordao: decisaoPrincipal?.inicio ?? null,
+            sentenca: decisaoPrincipal?.inicio ?? null,
+            contestacao: todasContestacoes[0]?.inicio ?? null,
+            contestacaoRe2: todasContestacoes[1]?.inicio ?? null
+        };
+
+        const intervalos = {
+            acordao: (decisaoPrincipal && temFimValido(decisaoPrincipal)) ? decisaoPrincipal : null,
+            sentenca: (decisaoPrincipal && temFimValido(decisaoPrincipal)) ? decisaoPrincipal : null,
+            contestacao: (todasContestacoes[0] && temFimValido(todasContestacoes[0])) ? todasContestacoes[0] : null,
+            contestacaoRe2: (todasContestacoes[1] && temFimValido(todasContestacoes[1])) ? todasContestacoes[1] : null
+        };
+
+        return {
+            parserVersion: PARSER_VERSION,
+            encontrado: true,
+            modoColunaTipo: xTipoGlobal !== null,
+            primeiraPaginaSumario,
+            totalPaginasPdf,
+            atalhos,
+            intervalos,
+            decisoes,
+            embargosDeclaracao,
+            contestacoes,
+            recursosOrdinarios
+        };
     }
 
-    return { mapearAtalhos };
+    async function mapearAtalhos(pdfDoc) {
+        const res = await analisarSumario(pdfDoc);
+        return res.atalhos;
+    }
+
+    return {
+        PARSER_VERSION,
+        mapearAtalhos,
+        analisarSumario,
+        _internals: {
+            detectarColunasNaPagina,
+            extrairColunasDaEntrada,
+            classificarEntradaSumario
+        }
+    };
 })();
