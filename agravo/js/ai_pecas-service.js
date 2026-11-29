@@ -11,18 +11,22 @@ window.JurisPecas = (function () {
     const DOC_NOMES = Object.freeze({
         sentenca: 'Decisão Agravada / Sentença',
         recurso_autora: 'Agravo de Instrumento (Autora)',
-        recurso_re: 'Agravo de Instrumento (Ré)',
+        recurso_re: 'Agravo de Instrumento (Ré 1)',
+        recurso_re2: 'Agravo de Instrumento (Ré 2)',
         contrarrazões_autora: 'Contraminuta (Autora)',
-        contrarrazões_re: 'Contraminuta (Ré)',
+        contrarrazões_re: 'Contraminuta (Ré 1)',
+        contrarrazões_re2: 'Contraminuta (Ré 2)',
         contrarrazoes_autora: 'Contraminuta (Autora)',
-        contrarrazoes_re: 'Contraminuta (Ré)',
+        contrarrazoes_re: 'Contraminuta (Ré 1)',
+        contrarrazoes_re2: 'Contraminuta (Ré 2)',
         inicial: 'Recurso Ordinário Trancado',
         // Fallbacks de compatibilidade (outros módulos / backups legados)
         agravo_peticao_exequente: 'Agravo de Petição (Exequente)',
         agravo_peticao_executada: 'Agravo de Petição (Executada)',
         agravo_peticao_terceiro: 'Agravo de Petição (Terceiro)',
         contraminuta_agravo: 'Contraminuta (ao Agravo)',
-        contestacao: 'Contestação'
+        contestacao: 'Contestação (Ré 1)',
+        contestacao_re2: 'Contestação (Ré 2)'
     });
 
     // Sets fechados (lookup O(1)) — elimina falsos positivos por substring em peças custom_*
@@ -30,6 +34,7 @@ window.JurisPecas = (function () {
     const SET_RECURSO = new Set([
         'recurso_autora',
         'recurso_re',
+        'recurso_re2',
         'agravo_peticao_exequente',
         'agravo_peticao_executada',
         'agravo_peticao_terceiro'
@@ -37,8 +42,10 @@ window.JurisPecas = (function () {
     const SET_RESPOSTA = new Set([
         'contrarrazões_autora',
         'contrarrazões_re',
+        'contrarrazões_re2',
         'contrarrazoes_autora',
         'contrarrazoes_re',
+        'contrarrazoes_re2',
         'contraminuta_agravo'
     ]);
 

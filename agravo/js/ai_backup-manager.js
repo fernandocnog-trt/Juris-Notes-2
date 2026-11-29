@@ -65,12 +65,13 @@ window.BackupManager = (function () {
                 pdfHash:                 _pdfHash,
                 possuiAudio:             possuiAudio,
                 balancaHtml:             window.BalancaManager ? window.BalancaManager.getHtmlState() : null,
-                versaoApp:               '7.5', // ATUALIZADO: Persistência de Peças Gerais e auto-vínculos no módulo AI
+                versaoApp:               '7.6', // ATUALIZADO: Contexto de Peças (sumário + listas de intervalos no módulo AI)
                 ultimaAtualizacao:       Date.now(),
                 atalhosPdf:              atalhosCapturados,
                 tarefas:                 window.TaskManager ? window.TaskManager.getTarefasState() : [],
                 marcosExtracaoGerais:    window.GeneralPinsManager ? window.GeneralPinsManager.getMarcos() : [],
-                pecasGeraisAutoVincular: window.GeneralPinsManager ? window.GeneralPinsManager.getAutoVincular() : []
+                pecasGeraisAutoVincular: window.GeneralPinsManager ? window.GeneralPinsManager.getAutoVincular() : [],
+                sumarioPecas:            window.PecaContextManager ? window.PecaContextManager.getState() : null
             },
             dados: topicos
         }, null, 2);
@@ -303,6 +304,11 @@ window.BackupManager = (function () {
             window.GeneralPinsManager.setAutoVincular(pacote.metadata.pecasGeraisAutoVincular || []);
         }
 
+        // Restaura sumário e intervalos de peças (v7.6; null em backups legados)
+        if (window.PecaContextManager) {
+            window.PecaContextManager.setState(pacote.metadata.sumarioPecas || null);
+        }
+
         return pacote;
     }
 
@@ -351,6 +357,7 @@ window.BackupManager = (function () {
 
     /* ── Getters e Setter ────────────────────────────── */
     function getProcessoId()       { return _processoId; }
+    function getPdfHash()          { return _pdfHash; }
     function isAtivo()             { return _fileHandle !== null; }
 
     /**
@@ -368,6 +375,7 @@ window.BackupManager = (function () {
         salvar,
         encerrar,
         getProcessoId,
+        getPdfHash,
         isAtivo,
         setFileHandle
     };
