@@ -781,6 +781,204 @@ window.FabLayoutManager = (function() {
 })();
 
 /* ================================================
+   MÓDULO DE POSICIONAMENTO ANTICOLISÃO DO PAGINADOR
+   Fonte única de verdade — reativo via ResizeObserver, MutationObserver ('class') e transitionend
+   ================================================ */
+window.PaginadorLayoutManager = (function() {
+    'use strict';
+
+    const BASE_RIGHT_PX = 24;          // Deve espelhar `right: 24px` de .floating-page-panel
+    const GAP_HORIZONTAL_PX = 14;      // Folga horizontal entre o paginador deslocado e a coluna FAB
+    const MARGEM_ESQUERDA_MIN_PX = 16; // Folga mínima até a borda esquerda de #pdf-stage
+    const MARGEM_ATIVAR_PX = 16;       // Ativa o deslocamento quando a folga vertical <= 16px
+    const MARGEM_DESATIVAR_PX = 24;    // Desativa apenas quando a folga vertical > 24px (histerese 8px)
+    const TRANSITION_FAILSAFE_MS = 360;
+
+    let _initialized = false;
+    let _isShifted = false;
+    let _lastShiftPx = 0;
+    let _rafId = null;
+    let _failsafeTimer = null;
+    let _aguardandoTransicaoFab = false;
+
+    let _resizeObserver = null;
+    let _bodyObserver = null;
+    let _els = {};
+
+    function _resolverElementos() {
+        const panel = document.getElementById('floating-page-panel');
+        const stage = document.getElementById('pdf-stage');
+        const fabContainer = document.getElementById('scroll-fab-container');
+        if (!panel || !stage || !fabContainer) return false;
+        _els = { panel, stage, fabContainer };
+        return true;
+    }
+
+    function _aplicarShift(panel, ativo, shiftPx) {
+        const shiftFinal = ativo ? shiftPx : 0;
+        if (_isShifted === ativo && _lastShiftPx === shiftFinal) return;
+
+        _isShifted = ativo;
+        _lastShiftPx = shiftFinal;
+        panel.style.setProperty('--paginador-shift', shiftFinal > 0 ? `-${shiftFinal}px` : '0px');
+        panel.classList.toggle('avoid-fab-collision', ativo);
+    }
+
+    function _avaliarColisao() {
+        _rafId = null;
+
+        const { panel, stage, fabContainer } = _els;
+        if (!panel || !stage || !fabContainer) return;
+
+        // Ao sair da aba Processo, limpa imediatamente o estado mesmo se houver transição pendente
+        if (document.body.dataset.activeTab !== 'leitura') {
+            _aplicarShift(panel, false, 0);
+            return;
+        }
+
+        if (_aguardandoTransicaoFab) return;
+
+        // Apenas 3 leituras geométricas O(1) — imune ao estado .is-hidden alterado durante a rolagem
+        const panelRect = panel.getBoundingClientRect();
+        const fabRect = fabContainer.getBoundingClientRect();
+        const stageRect = stage.getBoundingClientRect();
+
+        if (panelRect.height === 0 || fabRect.height === 0 || stageRect.width === 0) {
+            _aplicarShift(panel, false, 0);
+            return;
+        }
+
+        // 1. Histerese vertical de 8px: elimina tremulação perto do limite
+        const folgaVertical = fabRect.top - panelRect.bottom;
+        const precisaDeslocar = _isShifted
+            ? folgaVertical <= MARGEM_DESATIVAR_PX
+            : folgaVertical <= MARGEM_ATIVAR_PX;
+
+        if (!precisaDeslocar) {
+            _aplicarShift(panel, false, 0);
+            return;
+        }
+
+        // 2. Cálculo 100% INVARIANTE ao translateX já aplicado (zero risco de ping-pong)
+        const panelBaseRight = stageRect.right - BASE_RIGHT_PX;
+        const shiftNecessario = Math.max(0, Math.ceil(panelBaseRight - (fabRect.left - GAP_HORIZONTAL_PX)));
+        const espacoBaseEsquerda = stageRect.width - BASE_RIGHT_PX - panelRect.width;
+
+        // Só desloca se houver espaço real à esquerda sem cortar o paginador;
+        // em telas microscópicas, o z-index (1000 > 950) mantém o paginador legível e clicável.
+        if (shiftNecessario > 0 && espacoBaseEsquerda >= (shiftNecessario + MARGEM_ESQUERDA_MIN_PX)) {
+            _aplicarShift(panel, true, shiftNecessario);
+        } else {
+            _aplicarShift(panel, false, 0);
+        }
+    }
+
+    function recalcular() {
+        if (!_initialized) return;
+        if (_rafId !== null) cancelAnimationFrame(_rafId);
+        _rafId = requestAnimationFrame(_avaliarColisao);
+    }
+
+    function _obterDuracaoTransicaoMs(el) {
+        const style = getComputedStyle(el);
+        // Elementos em display: none nunca disparam transitionend
+        if (style.display === 'none') return 0;
+
+        return style.transitionDuration.split(',').reduce((maxMs, token) => {
+            const val = parseFloat(token.trim()) || 0;
+            const ms = token.includes('ms') ? val : val * 1000;
+            return Math.max(maxMs, ms);
+        }, 0);
+    }
+
+    function _handleBodyClassMutation(mutations) {
+        let fabLayoutMudou = false;
+
+        for (const m of mutations) {
+            const tinhaAntes = (m.oldValue || '').split(/\s+/).includes('fab-layout-vertical');
+            const temAgora = document.body.classList.contains('fab-layout-vertical');
+            if (tinhaAntes !== temAgora) {
+                fabLayoutMudou = true;
+                break;
+            }
+        }
+
+        if (!fabLayoutMudou || !_els.fabContainer) return;
+
+        const duracaoMs = _obterDuracaoTransicaoMs(_els.fabContainer);
+        if (duracaoMs > 0) {
+            // Aguarda o fim da interpolação translateY(-50%) de 0.3s sem medir no quadro 0
+            _aguardandoTransicaoFab = true;
+            clearTimeout(_failsafeTimer);
+            _failsafeTimer = setTimeout(() => {
+                _aguardandoTransicaoFab = false;
+                recalcular();
+            }, Math.max(TRANSITION_FAILSAFE_MS, duracaoMs + 60));
+        } else {
+            // Cobre prefers-reduced-motion: reduce (transitionDuration === 0s) e coluna oculta
+            _aguardandoTransicaoFab = false;
+            clearTimeout(_failsafeTimer);
+            recalcular();
+        }
+    }
+
+    function _handleFabTransitionEnd(e) {
+        // Ignora eventos borbulhados dos botões .fab-btn filhos (hover/opacity/scale)
+        if (e.target !== _els.fabContainer) return;
+        if (e.propertyName !== 'transform' && e.propertyName !== 'top' && e.propertyName !== 'bottom') return;
+
+        _aguardandoTransicaoFab = false;
+        clearTimeout(_failsafeTimer);
+        recalcular();
+    }
+
+    function _handleWindowResize() {
+        recalcular();
+    }
+
+    function init() {
+        if (_initialized || !_resolverElementos()) return;
+        _initialized = true;
+
+        if (typeof ResizeObserver !== 'undefined') {
+            _resizeObserver = new ResizeObserver(() => recalcular());
+            _resizeObserver.observe(_els.panel);
+            _resizeObserver.observe(_els.fabContainer);
+            _resizeObserver.observe(_els.stage);
+        }
+
+        // Restrito exclusivamente a `class`: trocas de aba já são cobertas pelo ResizeObserver em #pdf-stage
+        _bodyObserver = new MutationObserver(_handleBodyClassMutation);
+        _bodyObserver.observe(document.body, {
+            attributes: true,
+            attributeOldValue: true,
+            attributeFilter: ['class']
+        });
+
+        _els.fabContainer.addEventListener('transitionend', _handleFabTransitionEnd);
+        window.addEventListener('resize', _handleWindowResize, { passive: true });
+
+        recalcular();
+    }
+
+    function destroy() {
+        if (!_initialized) return;
+        if (_rafId !== null) cancelAnimationFrame(_rafId);
+        clearTimeout(_failsafeTimer);
+        _resizeObserver?.disconnect();
+        _bodyObserver?.disconnect();
+        _els.fabContainer?.removeEventListener('transitionend', _handleFabTransitionEnd);
+        window.removeEventListener('resize', _handleWindowResize);
+        _initialized = false;
+        _aguardandoTransicaoFab = false;
+        _isShifted = false;
+        _lastShiftPx = 0;
+    }
+
+    return { init, recalcular, destroy };
+})();
+
+/* ================================================
    INICIALIZAÇÃO E INJEÇÃO DE DEPENDÊNCIAS
    ================================================ */
 document.addEventListener("DOMContentLoaded", () => {
@@ -793,6 +991,10 @@ document.addEventListener("DOMContentLoaded", () => {
     
     if (window.FabLayoutManager) {
         FabLayoutManager.init();
+    }
+
+    if (window.PaginadorLayoutManager) {
+        PaginadorLayoutManager.init();
     }
 
     if (window.TextCaptureManager) {
@@ -956,7 +1158,15 @@ document.addEventListener("DOMContentLoaded", () => {
 function atualizarDisplayPaginador(pageNum) {
     if (window.PdfEngine && PdfEngine.getCurrentPage() === pageNum) {
         const displayLabel = PdfEngine.getDisplayLabel(pageNum);
-        document.getElementById('current-page-display').textContent = displayLabel;
+        const currentEl = document.getElementById('current-page-display');
+        const totalEl = document.getElementById('total-page-display');
+        const badgeEl = document.getElementById('btn-current-page-badge');
+
+        if (currentEl) currentEl.textContent = displayLabel;
+        if (badgeEl) {
+            const totalText = totalEl ? totalEl.textContent : '?';
+            badgeEl.title = `Pág. ${displayLabel} de ${totalText} (clique para digitar uma página)`;
+        }
     }
 }
 
@@ -1260,7 +1470,12 @@ function encerrarSessao() {
     togglePainelVisualizacaoPagina(false);
     atualizarControlesVisualizacaoPagina({ zoom: 1.0, rotation: 0 });
     window.atualizarVisibilidadeBotaoExportar();
-    document.getElementById('current-page-display').textContent  = '1';
+    const currentPageEl = document.getElementById('current-page-display');
+    const totalPageEl = document.getElementById('total-page-display');
+    const badgePageEl = document.getElementById('btn-current-page-badge');
+    if (currentPageEl) currentPageEl.textContent = '1';
+    if (totalPageEl) totalPageEl.textContent = '?';
+    if (badgePageEl) badgePageEl.title = 'Página sendo visualizada (clique para digitar uma página)';
     document.getElementById('pdf-upload').value = '';
 
     // NOVO: Limpeza de Estado do Número do Processo
