@@ -13,11 +13,14 @@ window.JurisPecas = (function () {
         agravo_peticao_terceiro: 'Agravo de Petição (Terceiro)',
         contraminuta_agravo: 'Contraminuta (ao Agravo)',
         recurso_autora: 'Recurso (Autora)',
-        recurso_re: 'Recurso (Ré)',
+        recurso_re: 'Recurso (Ré 1)',
+        recurso_re2: 'Recurso (Ré 2)',
         contrarrazões_autora: 'Contrarrazões (Autora)',
-        contrarrazões_re: 'Contrarrazões (Ré)',
+        contrarrazões_re: 'Contrarrazões (Ré 1)',
+        contrarrazões_re2: 'Contrarrazões (Ré 2)',
         inicial: 'Petição Inicial',
-        contestacao: 'Contestação'
+        contestacao: 'Contestação (Ré 1)',
+        contestacao_re2: 'Contestação (Ré 2)'
     });
 
     // Sets fechados (lookup O(1)) — elimina falsos positivos por substring em peças custom_*
@@ -25,6 +28,7 @@ window.JurisPecas = (function () {
     const SET_RECURSO = new Set([
         'recurso_autora',
         'recurso_re',
+        'recurso_re2',
         'agravo_peticao_exequente',
         'agravo_peticao_executada',
         'agravo_peticao_terceiro'
@@ -32,8 +36,10 @@ window.JurisPecas = (function () {
     const SET_RESPOSTA = new Set([
         'contrarrazões_autora',
         'contrarrazões_re',
+        'contrarrazões_re2',
         'contrarrazoes_autora',
         'contrarrazoes_re',
+        'contrarrazoes_re2',
         'contraminuta_agravo'
     ]);
 
