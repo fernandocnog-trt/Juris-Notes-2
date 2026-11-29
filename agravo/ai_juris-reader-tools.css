@@ -712,6 +712,74 @@ button#btn-ferramenta-extrator.extrator-completo:not(:disabled) svg {
 .fab-btn:active { transform: scale(0.92); }
 .fab-btn.is-hidden { opacity: 0; pointer-events: none; transform: scale(0.8); }
 
+.fab-btn:focus-visible {
+    outline: 2px solid var(--trt-blue);
+    outline-offset: 3px;
+}
+
+/* Estados contextuais dos botões de scroll na aba Processo (navegação por peça) */
+.fab-btn.is-piece-inactive,
+.fab-btn.is-piece-inactive[aria-disabled="true"]:not(.is-hidden) {
+    background-color: transparent;
+    border: 2px dashed rgba(26, 58, 92, 0.30);
+    color: rgba(26, 58, 92, 0.38);
+    box-shadow: none;
+    cursor: default;
+    transition: transform 0.18s ease, background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease, opacity 0.25s ease;
+}
+
+.fab-btn.is-piece-inactive:hover,
+.fab-btn.is-piece-inactive:active {
+    background-color: transparent;
+    border-color: rgba(26, 58, 92, 0.30);
+    color: rgba(26, 58, 92, 0.38);
+    transform: none;
+}
+
+.fab-btn.is-piece-active {
+    border-color: rgba(255, 255, 255, 0.38);
+    transition: transform 0.18s ease, background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease, opacity 0.25s ease;
+}
+
+.fab-btn.is-piece-active:hover {
+    background-color: var(--trt-blue-mid);
+    border-color: rgba(255, 255, 255, 0.55);
+}
+
+/* Ancoragem segura à direita para tooltips de #btn-scroll-top / #btn-scroll-bottom */
+#btn-scroll-top[data-tooltip]::after,
+#btn-scroll-bottom[data-tooltip]::after {
+    left: auto;
+    right: 0;
+    width: max-content;
+    max-width: min(260px, calc(100vw - 56px));
+    line-height: 1.35;
+    overflow-wrap: break-word;
+    transform: translateY(4px);
+}
+
+#btn-scroll-top[data-tooltip]:hover::after,
+#btn-scroll-bottom[data-tooltip]:hover::after,
+#btn-scroll-top[data-tooltip]:focus-visible::after,
+#btn-scroll-bottom[data-tooltip]:focus-visible::after {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fab-btn.is-piece-inactive,
+    .fab-btn.is-piece-active,
+    #btn-scroll-top[data-tooltip]::after,
+    #btn-scroll-bottom[data-tooltip]::after {
+        transition: none;
+    }
+
+    #btn-scroll-top[data-tooltip]::after,
+    #btn-scroll-bottom[data-tooltip]::after {
+        transform: none;
+    }
+}
+
 .quick-tooltip { position: fixed; background: #2c3e50; color: #ecf0f1; padding: 12px 16px; border-radius: 8px; font-size: 0.85rem; max-width: 280px; box-shadow: 0 8px 24px rgba(0,0,0,0.2); z-index: 5000; pointer-events: none; line-height: 1.5; border-left: 4px solid #34db98; opacity: 0; transform: translateY(10px); transition: opacity 0.2s ease, transform 0.2s ease; }
 .quick-tooltip.visible { opacity: 1; transform: translateY(0); }
 .quick-tooltip strong { display: block; color: #34db98; margin-bottom: 4px; font-size: 0.9rem; text-transform: uppercase; letter-spacing: 0.5px; }
