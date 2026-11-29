@@ -1310,7 +1310,17 @@
             <select id="extrator-doc-select" class="topic-select">
                 <optgroup label="Decisões"><option value="sentenca">Sentença / Acórdão / Decisão</option></optgroup>
                 <optgroup label="Fase de Execução"><option value="agravo_peticao_exequente">Agravo de Petição (Exequente)</option><option value="agravo_peticao_executada">Agravo de Petição (Executada)</option><option value="agravo_peticao_terceiro">Agravo de Petição (Terceiro Interessado)</option><option value="contraminuta_agravo">Contraminuta (ao Agravo de Petição)</option></optgroup>
-                <optgroup label="Fase de Conhecimento"><option value="recurso_autora">Recurso Ordinário (Autora)</option><option value="recurso_re">Recurso Ordinário (Ré)</option><option value="contrarrazões_autora">Contrarrazões (Autora)</option><option value="contrarrazões_re">Contrarrazões (Ré)</option><option value="inicial">Petição Inicial</option><option value="contestacao">Contestação</option></optgroup>
+                <optgroup label="Fase de Conhecimento">
+                    <option value="recurso_autora">Recurso Ordinário (Autora)</option>
+                    <option value="recurso_re">Recurso Ordinário (Ré 1)</option>
+                    <option value="recurso_re2">Recurso Ordinário (Ré 2)</option>
+                    <option value="contrarrazões_autora">Contrarrazões (Autora)</option>
+                    <option value="contrarrazões_re">Contrarrazões (Ré 1)</option>
+                    <option value="contrarrazões_re2">Contrarrazões (Ré 2)</option>
+                    <option value="inicial">Petição Inicial</option>
+                    <option value="contestacao">Contestação (Ré 1)</option>
+                    <option value="contestacao_re2">Contestação (Ré 2)</option>
+                </optgroup>
                 <option value="custom">Outro (Digitar manualmente)...</option>
             </select>
             <input type="text" id="extrator-doc-custom" class="topic-select extrator-custom-reveal" hidden placeholder="Ex: Laudo Pericial..." maxlength="60" aria-label="Nome personalizado da peça">
