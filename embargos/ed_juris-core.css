@@ -531,6 +531,7 @@ body.theme-anotacoes-jasmine {
 .chip-btn:hover:not(:disabled) { opacity: 0.78; transform: translateY(-1px); }
 .chip-autora { color: #2e7d32; border-color: #81c784; background: #f1f8f1; }
 .chip-re { color: #b71c1c; border-color: #ef9a9a; background: #fff5f5; }
+.chip-re2 { color: #800020; border-color: #c46a7d; background: #fdf2f5; }
 .chip-cancelar { color: #999; border-color: #e0e0e0; background: #fafafa; font-weight: 500; }
 .chip-sentenca { color: #0d47a1; border-color: #90caf9; background: #e3f2fd; }
 .chip-sentenca-ed { color: #6a1b9a; border-color: #ce93d8; background: #f3e5f5; }
@@ -606,6 +607,30 @@ body.theme-anotacoes-jasmine {
 
 /* BALANÇA (Acórdão Embargado) */
 .fab-shortcut.is-active-acordao { background-color: #D500B5 !important; border-color: #b00096 !important; color: white !important; } /* Fúcsia do Módulo ED */
+
+/* Indicador discreto de peça em leitura (aba Processo ED — 100% GPU via ::before) */
+.fab-shortcut.is-reading-piece {
+    position: relative;
+    overflow: visible;
+    --fab-pulse-color: var(--theme-primary, #D500B5);
+}
+
+.fab-shortcut.is-reading-piece::before {
+    content: '';
+    position: absolute;
+    inset: -3px;
+    border-radius: inherit;
+    border: 2px solid var(--fab-pulse-color, var(--theme-primary, #D500B5));
+    pointer-events: none;
+    will-change: transform, opacity;
+    animation: fab-piece-pulse-gpu 2.4s ease-out infinite;
+}
+
+.fab-shortcut.is-active-alvo-autora.is-reading-piece { --fab-pulse-color: #388e3c; }
+.fab-shortcut.is-active-alvo-re.is-reading-piece     { --fab-pulse-color: #d32f2f; }
+.fab-shortcut.is-active-alvo-re2.is-reading-piece    { --fab-pulse-color: #800020; }
+.fab-shortcut.is-active-acordao.is-reading-piece     { --fab-pulse-color: #D500B5; }
+.fab-shortcut.is-empty.is-reading-piece              { --fab-pulse-color: rgba(213, 0, 181, 0.55); }
 
 /* ================================================
    11. BOTÕES FLUTUANTES DE SCROLL E ÍNDICES
@@ -1058,6 +1083,12 @@ body.theme-processo-jasmine {
     z-index: 999; /* Joga o botão para frente durante o pulso */
 }
 
+@keyframes fab-piece-pulse-gpu {
+    0%   { transform: scale(1); opacity: 0.65; }
+    70%  { transform: scale(1.38); opacity: 0; }
+    100% { transform: scale(1.38); opacity: 0; }
+}
+
 /* Acessibilidade para usuários com sensibilidade a movimento */
 @media (prefers-reduced-motion: reduce) {
     #btn-lembretes-tarefa.has-tasks.alerta-pulsante,
@@ -1066,6 +1097,13 @@ body.theme-processo-jasmine {
         background-color: #e53935 !important;
         border-color: #c62828 !important;
         transition: background-color 0.3s ease;
+    }
+
+    .fab-shortcut.is-reading-piece::before {
+        animation: none !important;
+        opacity: 0.75 !important;
+        transform: scale(1.08) !important;
+        will-change: auto;
     }
 }
 
