@@ -324,6 +324,7 @@ window.GeneralPinsManager = (function () {
             renderizarListaModal();
             if (window.sincronizarHighlightsGerais) window.sincronizarHighlightsGerais();
             if (window.atualizarStatusBotaoExtrator) window.atualizarStatusBotaoExtrator();
+            if (window.PecaContextManager) window.PecaContextManager.reconciliarRecursosComAlfinete();
             if (typeof salvarBackupAutomatico === 'function') salvarBackupAutomatico();
 
             const hubModal = document.getElementById('modal-exportacao-avancada');

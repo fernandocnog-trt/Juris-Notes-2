@@ -873,8 +873,24 @@ window.salvarMarcadorExtracao = function() {
     if (window.GeneralPinsManager && destinoId === GeneralPinsManager.GENERAL_ID) {
         GeneralPinsManager.salvarMarco(payload);
         GeneralPinsManager.registrarUltimoMarcoSalvo(destinoId, docTipo, docLabel, fronteira);
+        const resultadoCruzamento = window.PecaContextManager
+            ? window.PecaContextManager.reconciliarRecursosComAlfinete({ docTipoFoco: docTipo })
+            : null;
         cancelarMarcadorExtracao();
-        exibirToast(`Marco de ${fronteira} salvo em "Peças Gerais"!`, 'sucesso');
+
+        if (resultadoCruzamento && Array.isArray(resultadoCruzamento.preenchidos) && resultadoCruzamento.preenchidos.length > 0) {
+            if (resultadoCruzamento.preenchidos.length === 1) {
+                const info = resultadoCruzamento.preenchidos[0];
+                exibirToast(`Marco de ${fronteira} salvo! Atalho ${info.rotulo} definido na fl. ${info.page}.`, 'sucesso');
+            } else {
+                const resumo = resultadoCruzamento.preenchidos
+                    .map(info => `${info.rotulo} (fl. ${info.page})`)
+                    .join(', ');
+                exibirToast(`Marco de ${fronteira} salvo! Atalhos definidos: ${resumo}.`, 'sucesso');
+            }
+        } else {
+            exibirToast(`Marco de ${fronteira} salvo em "Peças Gerais"!`, 'sucesso');
+        }
     } else {
         const topico = topicos.find(t => t.id === destinoId);
         if (!topico) {
