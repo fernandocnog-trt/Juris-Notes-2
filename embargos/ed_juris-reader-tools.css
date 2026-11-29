@@ -74,25 +74,29 @@
     transform: rotate(270deg) translateX(-100%);
 }
 
-/* Painel flutuante ancorado em #pdf-stage (imune ao scroll horizontal/vertical; right: 24px evita cobrir scrollbar) */
+/* Painel flutuante vertical compacto ancorado em #pdf-stage (imune ao scroll X/Y) */
 .floating-page-panel {
     position: absolute;
-    top: 16px;
+    top: 14px;
     right: 24px;
     z-index: var(--z-floating-panel);
+    min-width: 156px;
+    max-width: 220px;
+    width: fit-content;
     display: flex;
     flex-direction: column;
     align-items: stretch;
     gap: 6px;
-    background: rgba(255, 255, 255, 0.94);
-    padding: 6px 8px;
+    background: rgba(255, 255, 255, 0.95);
+    padding: 7px 8px;
     border-radius: 10px;
     box-shadow: var(--shadow-md);
     border: 1px solid var(--border-color);
     backdrop-filter: blur(4px);
     -webkit-backdrop-filter: blur(4px);
-    opacity: 0.58;
-    transition: opacity 0.18s ease, box-shadow 0.18s ease;
+    opacity: 0.68;
+    transform: translateX(0);
+    transition: opacity 0.18s ease, box-shadow 0.18s ease, transform 0.22s cubic-bezier(0.25, 0.8, 0.25, 1);
 }
 
 .floating-page-panel:hover,
@@ -102,41 +106,156 @@
     opacity: 1;
 }
 
+/* Aplicada exclusivamente pelo PaginadorLayoutManager (fonte única de verdade) —
+   deslocamento composto em GPU sem causar reflow e sem conflito com media queries */
+.floating-page-panel.avoid-fab-collision {
+    transform: translateX(var(--paginador-shift, 0px));
+}
+
 .floating-panel-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+}
+
+.floating-panel-row--page {
+    display: block;
+}
+
+.floating-panel-row--actions {
     display: flex;
     align-items: center;
     gap: 6px;
 }
 
 .floating-panel-row--tools {
-    justify-content: space-between;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
     padding-top: 6px;
     border-top: 1px solid var(--border-color);
 }
 
+/* Declarada após .floating-panel-row--tools para garantir precedência na cascata */
 .floating-panel-row--tools[hidden] {
     display: none;
 }
 
-.floating-panel-divider {
-    width: 1px;
-    height: 20px;
-    background-color: var(--border-color);
-    flex-shrink: 0;
+.page-view-subgroup {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
 }
 
-.current-page-badge { background: var(--trt-blue); color: white; font-size: 0.82rem; font-weight: 700; padding: 7px 12px; border-radius: 6px; display: flex; align-items: center; justify-content: center; min-width: 72px; white-space: nowrap; user-select: none; }
-.page-nav-box.floating-nav { background: transparent; border: 1px solid var(--border-color); margin-bottom: 0; }
-.page-nav-box.floating-nav:focus-within { border-color: var(--trt-blue-mid); background: white; }
-.page-nav-box.floating-nav .nav-icon { color: #999; }
-.page-nav-box.floating-nav .nav-icon:hover { color: var(--trt-blue); }
-.page-nav-box.floating-nav #goto-page-input { color: var(--text-dark); width: 62px; }
-.page-nav-box.floating-nav #goto-page-input::placeholder { color: #bbb; font-weight: 400; }
+.page-view-subgroup--zoom .page-view-btn--label,
+.page-view-subgroup--rotate .page-view-btn--rotate {
+    flex: 1;
+}
+
+/* display: block permite text-overflow: ellipsis nativo e elimina colapso de espaço em "Pág. 1" */
+.current-page-badge {
+    display: block;
+    width: 100%;
+    border: none;
+    background: var(--trt-blue);
+    color: #ffffff;
+    font-family: inherit;
+    font-size: 0.80rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    padding: 6px 10px;
+    border-radius: 6px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    user-select: none;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+}
+
+.current-page-badge:hover {
+    background: var(--trt-blue-mid);
+}
+
+.current-page-badge:focus-visible {
+    outline: 2px solid var(--trt-blue-mid);
+    outline-offset: 2px;
+}
+
+/* Caixa de salto de página: substitui integralmente a regra antiga de width: 62px */
+.page-nav-box.floating-nav {
+    flex: 1 1 0px;
+    min-width: 0;
+    height: 30px;
+    padding: 0 3px 0 6px;
+    border-radius: 6px;
+    background: #ffffff;
+    border: 1px solid var(--border-color);
+    margin-bottom: 0;
+    gap: 2px;
+}
+
+.page-nav-box.floating-nav:focus-within {
+    border-color: var(--trt-blue-mid);
+    background: #ffffff;
+}
+
+/* Zera a largura intrínseca do <input> para não expandir o painel fit-content até 220px;
+   o flex-grow expande o campo para preencher 100% do espaço útil da linha */
+.page-nav-box.floating-nav #goto-page-input {
+    width: 0;
+    flex: 1 1 0px;
+    min-width: 0;
+    padding: 4px 2px;
+    font-size: 0.80rem;
+    color: var(--text-dark);
+}
+
+.page-nav-box.floating-nav #goto-page-input::placeholder {
+    color: #aab;
+    font-weight: 400;
+}
+
+.nav-go-btn {
+    width: 24px;
+    height: 24px;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: #7c8b9c;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    padding: 0;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.nav-go-btn:hover {
+    background: var(--trt-light-bg);
+    color: var(--trt-blue);
+}
+
+.nav-go-btn:focus-visible {
+    outline: 2px solid var(--trt-blue-mid);
+    outline-offset: 1px;
+}
+
+.nav-go-btn .nav-icon {
+    width: 14px;
+    height: 14px;
+    color: inherit;
+    pointer-events: none;
+}
 
 .page-view-btn {
     position: relative;
-    height: 28px;
-    min-width: 28px;
+    height: 30px;
+    min-width: 30px;
     padding: 0 6px;
     border-radius: 6px;
     border: 1px solid var(--border-color);
@@ -150,6 +269,7 @@
     font-family: inherit;
     font-size: 0.74rem;
     font-weight: 700;
+    flex-shrink: 0;
     transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
     user-select: none;
 }
@@ -219,6 +339,11 @@
     font-variant-numeric: tabular-nums;
 }
 
+/* Mantém a linha de rotação limpa quando o ângulo (90°/180°/270°) e o reset estão ativos */
+.page-view-btn--rotate.is-modified .page-rotate-label {
+    display: none;
+}
+
 .page-view-btn--reset {
     color: #c62828;
     border-color: #ef9a9a;
@@ -228,6 +353,12 @@
 .page-view-btn--reset:hover:not(:disabled) {
     background: #ffebee;
     border-color: #c62828;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .floating-page-panel {
+        transition: opacity 0.18s ease, box-shadow 0.18s ease;
+    }
 }
 
 /* Arquitetura Reativa (SSOT Fail-Safe):
@@ -1074,7 +1205,24 @@ MINI PLAYER DE ÁUDIO — MODAL FOCADO (ED)
 /* ================================================
    5. BOTÕES FLUTUANTES, TOOLTIPS E HIGHLIGHTS (PDF)
    ================================================ */
-.scroll-fab-container { position: fixed; bottom: 32px; right: 28px; display: flex; flex-direction: column; gap: 10px; z-index: 2000; pointer-events: none; }
+.scroll-fab-container {
+    position: fixed;
+    bottom: 32px;
+    right: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    z-index: var(--z-scroll-fab, 950);
+    pointer-events: none;
+}
+
+/* Eleva o stacking context apenas enquanto o cursor/foco está sobre um botão FAB real
+   (o contêiner usa pointer-events: none), impedindo que [data-tooltip]::after seja cortado
+   pelo paginador (1000), mantendo-se abaixo de #classification-popup (2000) */
+.scroll-fab-container:hover,
+.scroll-fab-container:focus-within {
+    z-index: calc(var(--z-floating-panel, 1000) + 10);
+}
 .fab-btn { pointer-events: auto; width: 42px; height: 42px; border-radius: 50%; background-color: var(--trt-blue); color: white; border: 2px solid rgba(255, 255, 255, 0.25); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: transform 0.18s ease, background-color 0.18s ease, opacity 0.25s ease; }
 .fab-btn svg { width: 20px; height: 20px; }
 .fab-btn:hover { background-color: var(--trt-blue-mid); transform: scale(1.1); }
