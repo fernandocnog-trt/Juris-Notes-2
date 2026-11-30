@@ -12,14 +12,45 @@ window.PjeParser = (function () {
         return str.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
     };
 
-    const PARSER_VERSION = 2;
+    const PARSER_VERSION = 3;
     const MAX_BUSCA_CAUDA_SUMARIO = 5;
     const MAX_PAGINAS_SUMARIO = 150;
     const MAX_LOOKAHEAD_PROXIMO_DOC = 8;
     const MARGEM_X_COLUNA_TIPO = 18;
     const MIN_VAO_COLUNA = 6; // espaço entre palavras ≈ 2–3pt; vão entre colunas costuma ser >= 6pt
+    const MAX_DISTANCIA_Y_MESMA_ENTRADA = 18;
 
     const REGEX_DATA_SUMARIO = /\b\d{2}\/\d{2}\/\d{4}\b/;
+    const REGEX_DATA_HORA_SUMARIO = /\b\d{2}\/\d{2}\/\d{4}\s+\d{2}:\d{2}\b/;
+
+    function gerarChaveDestino(dest) {
+        if (!dest) return null;
+        if (typeof dest === 'string') return `str:${dest}`;
+        if (Array.isArray(dest) && dest.length > 0) {
+            const ref = dest[0];
+            if (typeof ref === 'object' && ref !== null && 'num' in ref) {
+                return `ref:${ref.num}_${ref.gen ?? 0}`;
+            }
+            if (Number.isInteger(ref)) {
+                return `idx:${ref}`;
+            }
+        }
+        return null;
+    }
+
+    function linhaTemAssinaturaData(dadosLinha, xDocumento) {
+        if (!dadosLinha || !Array.isArray(dadosLinha.itens)) return false;
+        if (typeof xDocumento === 'number') {
+            const textoEsquerda = normalizeString(
+                dadosLinha.itens
+                    .filter(it => it.x < xDocumento - 4)
+                    .map(it => it.str)
+                    .join(' ')
+            );
+            return REGEX_DATA_SUMARIO.test(textoEsquerda);
+        }
+        return REGEX_DATA_HORA_SUMARIO.test(normalizeString(dadosLinha.texto));
+    }
     const REGEX_TIPO_EXCLUIDO = /(DOCUMENTO DIVERSO|COMPROVANTE|ANEXO|CERTIDAO|INTIMACAO|DESPACHO|TERMO|EXPEDIENTE|OFICIO|ALVARA|MANDADO|CONTRARRAZO|CONTRAMINUTA|GUIA|CUSTAS|DEPOSITO)/;
     const REGEX_TIPO_GENERICO = /^(PETICAO(\s*\(OUTRAS\))?|OUTROS DOCUMENTOS?|MANIFESTACAO)$/;
     const REGEX_EMBARGOS_DECLARACAO = /EMBARGOS\s+(DE\s+DECLARACAO|DECLARATORIO)/;
@@ -96,24 +127,42 @@ window.PjeParser = (function () {
         const piso = typeof xDocumento === 'number'
             ? xDocumento + Math.max(40, (xTipo - xDocumento) * 0.45)
             : xTipo * 0.55;
-        const teto = xTipo + MARGEM_X_COLUNA_TIPO;
+        const teto = xTipo + Math.max(MARGEM_X_COLUNA_TIPO, 24);
 
-        // Corte unificado para toda a entrada pelo maior vão horizontal na faixa (piso, teto]
-        let corteEntrada = xTipo - MARGEM_X_COLUNA_TIPO;
+        // Fallback proporcional para cabeçalho "Tipo" centralizado, protegido pelo piso
+        const margemFallback = typeof xDocumento === 'number'
+            ? Math.min(46, Math.max(MARGEM_X_COLUNA_TIPO, Math.round((xTipo - xDocumento) * 0.14)))
+            : Math.max(MARGEM_X_COLUNA_TIPO, 36);
+        let corteEntrada = Math.max(piso, xTipo - margemFallback);
         let maiorVao = 0;
-        linhas.forEach(itensLinha => {
-            for (let i = 1; i < itensLinha.length; i++) {
-                const prev = itensLinha[i - 1];
-                const curr = itensLinha[i];
-                if (curr.x <= piso || curr.x > teto) continue;
-                const vao = curr.x - (prev.x + (prev.width || 0));
-                if (vao >= MIN_VAO_COLUNA && vao > maiorVao) {
-                    maiorVao = vao;
-                    // Recua para dentro do vão livre sem jamais invadir prev (absorve jitter em 2ª linha)
-                    corteEntrada = curr.x - Math.min(8, vao * 0.5);
-                }
+
+        // Projeção horizontal 1D de todos os itens da entrada (funciona mesmo quando
+        // "Documento" e "Tipo" estão em linhas Y diferentes por quebra de célula)
+        const intervalosX = itens
+            .map(it => ({ start: it.x, end: it.x + Math.max(0, it.width || 0) }))
+            .sort((a, b) => a.start - b.start);
+
+        const clustersX = [];
+        intervalosX.forEach(iv => {
+            const ultimo = clustersX[clustersX.length - 1];
+            if (ultimo && iv.start - ultimo.end < MIN_VAO_COLUNA) {
+                ultimo.end = Math.max(ultimo.end, iv.end);
+            } else {
+                clustersX.push({ start: iv.start, end: iv.end });
             }
         });
+
+        for (let i = 1; i < clustersX.length; i++) {
+            const prev = clustersX[i - 1];
+            const curr = clustersX[i];
+            if (curr.start <= piso || curr.start > teto) continue;
+            const vao = curr.start - prev.end;
+            if (vao >= MIN_VAO_COLUNA && vao > maiorVao) {
+                maiorVao = vao;
+                // Recua para dentro do vão livre sem jamais invadir prev (absorve jitter em 2ª linha)
+                corteEntrada = curr.start - Math.min(8, vao * 0.5);
+            }
+        }
 
         const partesDoc = [];
         const partesTipo = [];
@@ -210,17 +259,7 @@ window.PjeParser = (function () {
     async function resolverPaginaDestino(pdfDoc, dest, destCache) {
         if (!dest) return null;
 
-        let cacheKey = null;
-        if (typeof dest === 'string') {
-            cacheKey = `str:${dest}`;
-        } else if (Array.isArray(dest) && dest.length > 0) {
-            const ref = dest[0];
-            if (typeof ref === 'object' && ref !== null && 'num' in ref) {
-                cacheKey = `ref:${ref.num}_${ref.gen ?? 0}`;
-            } else if (Number.isInteger(ref)) {
-                cacheKey = `idx:${ref}`;
-            }
-        }
+        const cacheKey = gerarChaveDestino(dest);
 
         if (cacheKey && destCache.has(cacheKey)) {
             return destCache.get(cacheKey);
@@ -347,39 +386,67 @@ window.PjeParser = (function () {
                         if (ehCabecalhoTabela) return;
 
                         const tolerancia = Math.max(dadosLinha.alturaReferencia || 0, 10) * 0.75;
+                        const alturaEfetiva = Math.min(Math.max(dadosLinha.alturaReferencia || 0, 0), 20);
+                        const centroTextoY = dadosLinha.y + alturaEfetiva * 0.5;
+                        const xMinLinha = Math.min(...dadosLinha.itens.map(it => it.x));
+                        const xMaxLinha = Math.max(...dadosLinha.itens.map(it => it.x + Math.max(0, it.width || 0)));
+
                         let linkMaisProximo = null;
+                        let melhorTier = Infinity; // 1 = hit 2D direto; 2 = proximidade vertical
                         let menorDistancia = Infinity;
 
                         for (let j = 0; j < linkAnns.length; j++) {
                             const ann = linkAnns[j];
-                            const [, ly, , uy] = ann.rect;
+                            const [lx, ly, ux, uy] = ann.rect;
                             const minY = Math.min(ly, uy);
                             const maxY = Math.max(ly, uy);
-                            if (dadosLinha.y >= minY - tolerancia && dadosLinha.y <= maxY + tolerancia) {
-                                const centroY = (minY + maxY) / 2;
-                                const dist = Math.abs(dadosLinha.y - centroY);
-                                if (dist < menorDistancia) {
-                                    menorDistancia = dist;
-                                    linkMaisProximo = ann;
-                                }
+                            if (centroTextoY < minY - tolerancia || centroTextoY > maxY + tolerancia) continue;
+
+                            const minX = Math.min(lx, ux);
+                            const maxX = Math.max(lx, ux);
+                            const sobrepoeX = xMaxLinha >= minX - 2 && xMinLinha <= maxX + 2;
+                            const dentroY = centroTextoY >= minY - 2 && centroTextoY <= maxY + 2;
+                            const tier = (sobrepoeX && dentroY) ? 1 : 2;
+                            const centroY = (minY + maxY) / 2;
+                            const dist = Math.abs(centroTextoY - centroY);
+
+                            if (tier < melhorTier || (tier === melhorTier && dist < menorDistancia)) {
+                                melhorTier = tier;
+                                menorDistancia = dist;
+                                linkMaisProximo = ann;
                             }
                         }
 
                         if (!linkMaisProximo) return;
 
-                        if (usedLinks.has(linkMaisProximo)) {
-                            const entradaExistente = usedLinks.get(linkMaisProximo);
-                            entradaExistente.itens.push(...dadosLinha.itens);
-                            return;
+                        const xDocPagina = colunasPagina ? colunasPagina.xDocumento : null;
+                        const linhaTemData = linhaTemAssinaturaData(dadosLinha, xDocPagina);
+                        const chaveGrupo = gerarChaveDestino(linkMaisProximo.dest) || linkMaisProximo;
+                        const entradaExistente = usedLinks.get(chaveGrupo);
+
+                        if (entradaExistente) {
+                            const distY = Math.abs(entradaExistente.ultimoY - dadosLinha.y);
+                            const mesmoDocumento =
+                                distY <= MAX_DISTANCIA_Y_MESMA_ENTRADA &&
+                                !(entradaExistente.temData && linhaTemData);
+
+                            if (mesmoDocumento) {
+                                entradaExistente.itens.push(...dadosLinha.itens);
+                                entradaExistente.ultimoY = dadosLinha.y;
+                                if (linhaTemData) entradaExistente.temData = true;
+                                return;
+                            }
                         }
 
                         const entrada = {
                             itens: [...dadosLinha.itens],
                             dest: linkMaisProximo.dest,
+                            ultimoY: dadosLinha.y,
+                            temData: linhaTemData,
                             xTipoPagina: colunasPagina ? colunasPagina.xTipo : null,
-                            xDocumentoPagina: colunasPagina ? colunasPagina.xDocumento : null
+                            xDocumentoPagina: xDocPagina
                         };
-                        usedLinks.set(linkMaisProximo, entrada);
+                        usedLinks.set(chaveGrupo, entrada);
                         entradasPagina.push(entrada);
                     });
 
@@ -574,7 +641,9 @@ window.PjeParser = (function () {
         _internals: {
             detectarColunasNaPagina,
             extrairColunasDaEntrada,
-            classificarEntradaSumario
+            classificarEntradaSumario,
+            gerarChaveDestino,
+            linhaTemAssinaturaData
         }
     };
 })();

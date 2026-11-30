@@ -499,6 +499,12 @@ window.ShortcutManager = (function() {
     async function _commitShortcut(type, payload) {
         state[type] = payload;
         updateUI();
+        if (
+            window.PecaContextManager &&
+            Object.values(PecaContextManager.POLO_EMBARGOS_PARA_ATALHO || {}).includes(type)
+        ) {
+            PecaContextManager.reconciliarEmbargosComAlfinete({ preencherAtalhos: false });
+        }
         const msg = !payload ? 'Atalho revertido para o padrão.' : `Atalho configurado para fl. ${payload.page}!`;
         exibirToast(msg, 'sucesso');
         if (typeof salvarBackupAutomatico === 'function') await salvarBackupAutomatico();
@@ -1815,7 +1821,7 @@ window.PecaContextManager = (function () {
     const getParserVersion = () =>
         (window.PjeParser && Number.isInteger(window.PjeParser.PARSER_VERSION))
             ? window.PjeParser.PARSER_VERSION
-            : 2;
+            : 3;
 
     const PECAS_PRINCIPAIS = Object.freeze([
         'embargosAutora',
@@ -1858,6 +1864,8 @@ window.PecaContextManager = (function () {
     let _ultimoCacheUI = null;
     let _analiseSeq = 0;
 
+    const ORIGENS_INTERVALO = new Set(['sumario', 'alfinete', 'atalho']);
+
     function _sanitizarIntervalo(iv, incluirSubtipo = false) {
         if (!iv || typeof iv !== 'object') return null;
         const inicio = Number(iv.inicio);
@@ -1869,13 +1877,16 @@ window.PecaContextManager = (function () {
         if (incluirSubtipo) {
             limpo.subtipo = (iv.subtipo === 'acordao' || iv.subtipo === 'embargos') ? iv.subtipo : 'sentenca';
         }
+        if (typeof iv.origem === 'string' && ORIGENS_INTERVALO.has(iv.origem)) {
+            limpo.origem = iv.origem;
+        }
         return limpo;
     }
 
     function _intervalosIguais(a, b) {
         if (a === b) return true;
         if (!a || !b) return false;
-        return a.inicio === b.inicio && a.fim === b.fim;
+        return a.inicio === b.inicio && a.fim === b.fim && (a.origem || null) === (b.origem || null);
     }
 
     function _temAlgumIntervalo() {
@@ -1912,6 +1923,9 @@ window.PecaContextManager = (function () {
                 };
                 if (k === 'acordao' && _intervalos[k].subtipo) {
                     clone.subtipo = _intervalos[k].subtipo;
+                }
+                if (_intervalos[k].origem) {
+                    clone.origem = _intervalos[k].origem;
                 }
                 intervalosClone[k] = clone;
             }
@@ -2092,20 +2106,13 @@ window.PecaContextManager = (function () {
             });
         }
 
-        if (window.GeneralPinsManager) {
-            const resEmbargos = reconciliarEmbargosComAlfinete({ atualizarUI: false });
-            if (resEmbargos && Array.isArray(resEmbargos.preenchidos)) {
-                resEmbargos.preenchidos.forEach(item => preenchidos.push(item));
-            }
-        } else {
-            _intervalos.embargosAutora = null;
-            _intervalos.embargosReu = null;
-            _intervalos.embargosReu2 = null;
+        const resEmbargos = reconciliarEmbargosComAlfinete({ atualizarUI: false });
+        if (resEmbargos && Array.isArray(resEmbargos.preenchidos)) {
+            resEmbargos.preenchidos.forEach(item => preenchidos.push(item));
         }
 
-        const embargosVinculados = ['embargosAutora', 'embargosReu', 'embargosReu2']
-            .filter(k => Boolean(_intervalos[k])).length;
-        const embargosSemVinculo = Math.max(0, _embargosDeclaracao.length - embargosVinculados);
+        const vinculadosSumario = resEmbargos?.vinculadosSumario ?? 0;
+        const embargosSemVinculo = Math.max(0, _embargosDeclaracao.length - vinculadosSumario);
 
         atualizarEstadoNavegacao(null, true);
         return { preenchidos, embargosSemVinculo };
@@ -2113,25 +2120,28 @@ window.PecaContextManager = (function () {
 
     function reconciliarEmbargosComAlfinete(opts = {}) {
         const chavesEmbargos = Object.values(POLO_EMBARGOS_PARA_ATALHO);
+        const permitirAutoPreencher = opts.preencherAtalhos !== false;
+        const totalPagsAtual = (window.PdfEngine && PdfEngine.getPdfDoc()?.numPages) || _totalPaginasPdf || 0;
 
-        if (!window.GeneralPinsManager || typeof GeneralPinsManager.obterPecasAgrupadas !== 'function') {
-            return { preenchidos: [], atualizouIntervalo: false };
-        }
+        const pecasAgrupadas = (window.GeneralPinsManager && typeof GeneralPinsManager.obterPecasAgrupadas === 'function')
+            ? (GeneralPinsManager.obterPecasAgrupadas() || [])
+            : [];
+
+        const paresEmbargos = pecasAgrupadas.filter(p =>
+            p &&
+            p.completa &&
+            !p.invalida &&
+            p.inicio &&
+            p.fim &&
+            p.docTipo === 'embargos' &&
+            Object.prototype.hasOwnProperty.call(POLO_EMBARGOS_PARA_ATALHO, p.polo)
+        );
 
         const atribuicoes = new Map();
+        const iniciosUsados = new Set();
 
-        if (_embargosDeclaracao.length > 0) {
-            const pecasAgrupadas = GeneralPinsManager.obterPecasAgrupadas() || [];
-            const paresEmbargos = pecasAgrupadas.filter(p =>
-                p &&
-                p.completa &&
-                !p.invalida &&
-                p.inicio &&
-                p.fim &&
-                p.docTipo === 'embargos' &&
-                Object.prototype.hasOwnProperty.call(POLO_EMBARGOS_PARA_ATALHO, p.polo)
-            );
-
+        // CAMADA 1: Peças Gerais (Alfinete) x Sumário PJe por sobreposição (prioridade máxima)
+        if (_embargosDeclaracao.length > 0 && paresEmbargos.length > 0) {
             const candidatos = [];
             paresEmbargos.forEach(p => {
                 const pagIni = Number(p.inicio.pagina);
@@ -2169,32 +2179,85 @@ window.PecaContextManager = (function () {
                 return a.emb.inicio - b.emb.inicio;
             });
 
-            const iniciosUsados = new Set();
             candidatos.forEach(c => {
                 if (atribuicoes.has(c.atalhoKey)) return;
                 if (iniciosUsados.has(c.emb.inicio)) return;
-                atribuicoes.set(c.atalhoKey, c.emb);
+                atribuicoes.set(c.atalhoKey, { ...c.emb, origem: 'sumario' });
                 iniciosUsados.add(c.emb.inicio);
             });
         }
+
+        // CAMADA 2: Cruzamento 1-para-1 com atalho não-customizado do ShortcutManager (sem Alfinete)
+        if (_embargosDeclaracao.length > 0 && window.ShortcutManager && typeof ShortcutManager.getState === 'function') {
+            const shortcutState = ShortcutManager.getState() || {};
+            const candidatosPorEmbargo = new Map();
+
+            chavesEmbargos.forEach(atalhoKey => {
+                if (atribuicoes.has(atalhoKey)) return;
+                const cfg = shortcutState[atalhoKey];
+                if (!cfg || (typeof cfg === 'object' && cfg.isCustom)) return;
+
+                const page = (typeof cfg === 'number') ? cfg : cfg.page;
+                if (!Number.isInteger(page) || page <= 0) return;
+
+                const matches = _embargosDeclaracao.filter(emb =>
+                    !iniciosUsados.has(emb.inicio) &&
+                    Number.isInteger(emb.fim) &&
+                    page >= emb.inicio &&
+                    page <= emb.fim
+                );
+                if (matches.length !== 1) return;
+
+                const emb = matches[0];
+                if (!candidatosPorEmbargo.has(emb.inicio)) {
+                    candidatosPorEmbargo.set(emb.inicio, []);
+                }
+                candidatosPorEmbargo.get(emb.inicio).push({ atalhoKey, emb });
+            });
+
+            candidatosPorEmbargo.forEach((lista, embInicio) => {
+                if (lista.length !== 1) return; // Rejeita ambiguidade se 2 polos apontarem ao mesmo embargo
+                const { atalhoKey, emb } = lista[0];
+                atribuicoes.set(atalhoKey, { ...emb, origem: 'atalho' });
+                iniciosUsados.add(embInicio);
+            });
+        }
+
+        // CAMADA 3: Fallback direto para o par completo de Peças Gerais (quando o sumário não classificou)
+        paresEmbargos.forEach(p => {
+            const atalhoKey = POLO_EMBARGOS_PARA_ATALHO[p.polo];
+            if (atribuicoes.has(atalhoKey)) return;
+
+            const pagIni = Number(p.inicio.pagina);
+            const pagFim = Number(p.fim.pagina);
+            if (!Number.isInteger(pagIni) || !Number.isInteger(pagFim) || pagIni <= 0 || pagFim < pagIni) return;
+            if (totalPagsAtual > 0 && pagFim > totalPagsAtual) return;
+
+            atribuicoes.set(atalhoKey, {
+                inicio: pagIni,
+                fim: pagFim,
+                fimEstimado: false,
+                origem: 'alfinete'
+            });
+        });
 
         let atualizouIntervalo = false;
         const paraPreencher = {};
 
         chavesEmbargos.forEach(atalhoKey => {
-            const emb = atribuicoes.get(atalhoKey) || null;
-            const novoIv = emb ? _sanitizarIntervalo(emb) : null;
+            const iv = atribuicoes.get(atalhoKey) || null;
+            const novoIv = iv ? _sanitizarIntervalo(iv) : null;
             if (!_intervalosIguais(_intervalos[atalhoKey], novoIv)) {
                 _intervalos[atalhoKey] = novoIv;
                 atualizouIntervalo = true;
             }
-            if (emb) {
-                paraPreencher[atalhoKey] = emb.inicio;
+            if (novoIv && permitirAutoPreencher) {
+                paraPreencher[atalhoKey] = novoIv.inicio;
             }
         });
 
         const preenchidos = [];
-        if (window.ShortcutManager && Object.keys(paraPreencher).length > 0) {
+        if (permitirAutoPreencher && window.ShortcutManager && Object.keys(paraPreencher).length > 0) {
             const tiposPreenchidos = ShortcutManager.preencherSeVazio(paraPreencher);
             tiposPreenchidos.forEach(type => {
                 preenchidos.push({
@@ -2209,7 +2272,7 @@ window.PecaContextManager = (function () {
             atualizarEstadoNavegacao(null, true);
         }
 
-        return { preenchidos, atualizouIntervalo };
+        return { preenchidos, atualizouIntervalo, vinculadosSumario: iniciosUsados.size };
     }
 
     function obterPecaAtiva(pageNum) {
@@ -2346,7 +2409,9 @@ window.PecaContextManager = (function () {
         const shortcutState = typeof ShortcutManager.getState === 'function'
             ? ShortcutManager.getState()
             : null;
-        if (shortcutState && shortcutState[_ultimaPecaAtivaFabKey]?.isCustom) return;
+        const cfgAtivo = shortcutState ? shortcutState[_ultimaPecaAtivaFabKey] : null;
+        const temPagina = typeof cfgAtivo === 'number' ? cfgAtivo > 0 : Boolean(cfgAtivo?.page);
+        if (shortcutState && (cfgAtivo?.isCustom || !temPagina)) return;
 
         const btnAtivo = document.getElementById(ShortcutManager.getFabId(_ultimaPecaAtivaFabKey));
         if (btnAtivo) {
@@ -2422,10 +2487,12 @@ window.PecaContextManager = (function () {
         if (!_encontrado) {
             const noTopo = paginaAtual <= 1;
             const noFim = totalPags <= 1 || paginaAtual >= totalPags;
-            const cacheKey = `leitura:legado:${noTopo ? 1 : 0}:${noFim ? 1 : 0}`;
+            const pecaFallback = obterPecaAtiva(paginaAtual);
+            const fabFallback = pecaFallback ? pecaFallback.fabKey : null;
+            const cacheKey = `leitura:legado:${noTopo ? 1 : 0}:${noFim ? 1 : 0}:${fabFallback || 'none'}`;
             if (!forcar && _ultimoCacheUI === cacheKey) return;
             _ultimoCacheUI = cacheKey;
-            _ultimaPecaAtivaFabKey = null;
+            _ultimaPecaAtivaFabKey = fabFallback;
 
             [btnTop, btnBot].forEach(btn => {
                 btn.classList.remove('is-piece-inactive');
@@ -2810,7 +2877,7 @@ function _analisarSumarioPjeSeNecessario(modo = 'novo', pdfHashOverride = null) 
     if (isRetomada && !PecaContextManager.precisaReanalisar(pdfHash, numPages)) {
         const resEmb = PecaContextManager.reconciliarEmbargosComAlfinete();
         PecaContextManager.atualizarEstadoNavegacao(PdfEngine.getCurrentPage(), true);
-        if (resEmb && resEmb.preenchidos.length > 0 && typeof salvarBackupAutomatico === 'function') {
+        if (resEmb && (resEmb.preenchidos.length > 0 || resEmb.atualizouIntervalo) && typeof salvarBackupAutomatico === 'function') {
             salvarBackupAutomatico();
         }
         return;
