@@ -439,7 +439,18 @@ body.modo-extrator-ativo #crop-overlay { display: block; cursor: crosshair; back
 /* ================================================
    3. MODAIS E POPUPS GERAIS (WIZARDS)
    ================================================ */
-.doc-list-container { display: flex; flex-direction: column; gap: 6px; max-height: 200px; overflow-y: auto; padding-right: 6px; border: 1px solid var(--border-color); border-radius: 6px; padding: 6px; background: #fdfdfd; }
+/* Lista de documentos com altura responsiva */
+.doc-list-container {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: min(280px, 40vh);
+    overflow-y: auto;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    padding: 6px;
+    background: #fdfdfd;
+}
 .doc-list-container::-webkit-scrollbar { width: 6px; }
 .doc-list-container::-webkit-scrollbar-thumb { background: #ccc; border-radius: 4px; }
 .doc-btn { background: #ffffff; border: 1px solid var(--border-color); padding: 10px 12px; border-radius: 6px; text-align: left; font-size: 0.82rem; font-weight: 600; color: var(--trt-blue); cursor: pointer; transition: all 0.15s ease; }
@@ -447,6 +458,96 @@ body.modo-extrator-ativo #crop-overlay { display: block; cursor: crosshair; back
 .doc-btn.dual::after { content: " \2192"; float: right; color: #999; }
 .doc-btn.neutro { color: #455a64; background: #f5f7f8; }
 .doc-highlight { font-size: 0.9rem; font-weight: 800; margin-bottom: 12px; color: var(--trt-blue-mid); text-align: center; background: var(--trt-light-bg); padding: 6px; border-radius: 4px; }
+
+/* Teto mais contido no Wizard de Recorte para conviver com .crop-preview-container */
+.crop-wizard-popup .doc-list-container {
+    max-height: min(220px, 30vh);
+}
+
+/* Separador semântico unificado para grupos (Prova Pericial, Documentos Frequentes, Fase de Execução) */
+.doc-group-label {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    margin: 8px 0 2px 0;
+    padding: 0 4px 4px 4px;
+    font-size: 0.70rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #64748b;
+    border-bottom: 1px dashed #cbd5e1;
+}
+.doc-group-label:first-child {
+    margin-top: 2px;
+}
+
+.doc-group-hint {
+    font-size: 0.64rem;
+    font-weight: 500;
+    letter-spacing: normal;
+    text-transform: none;
+    color: #94a3b8;
+}
+
+/* Grid em 2 colunas para documentos de sigla curta (CCT/ACT, TRCT, CTPS, Holerite) */
+.doc-grid-compact {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+}
+.doc-grid-compact .doc-btn {
+    text-align: center;
+    padding: 8px 10px;
+}
+.doc-grid-compact .doc-btn:hover {
+    transform: translateY(-1px);
+}
+
+/* Indicação sutil nos documentos que aceitam nome manual no passo seguinte */
+.doc-btn-hint {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 6px;
+    border-radius: 10px;
+    font-size: 0.66rem;
+    font-weight: 600;
+    color: var(--trt-blue-mid);
+    background: rgba(26, 58, 92, 0.08);
+    vertical-align: middle;
+}
+
+/* Campo opcional de nome manual injetado no topo de step-polo */
+.custom-doc-name-box {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 9px 10px;
+    margin-bottom: 6px;
+    background: #f8fafc;
+    border: 1px solid var(--border-color);
+    border-left: 3px solid var(--trt-blue);
+    border-radius: 6px;
+}
+.custom-doc-name-box .popup-label {
+    margin: 0;
+    color: var(--trt-blue);
+}
+.custom-doc-name-hint {
+    font-size: 0.70rem;
+    color: #64748b;
+    line-height: 1.35;
+}
+
+/* Botão neutro para salvar documento sem vincular polo específico */
+.chip-neutro {
+    color: #455a64;
+    border-color: #b0bec5;
+    background: #f5f7f8;
+}
 
 #classification-popup { position: fixed; background: white; border: 1px solid var(--border-color); border-radius: 10px; padding: 14px; box-shadow: var(--shadow-md); z-index: var(--z-classification-popup); display: none; flex-direction: column; gap: 8px; min-width: 420px; }
 .popup-label { font-size: 0.74rem; color: #999; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
