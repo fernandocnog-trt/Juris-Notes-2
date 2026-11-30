@@ -3674,21 +3674,37 @@ window.JurisIndexUtils = (function() {
     };
 })();
 
-function identificarFaseMetodologica(docNome) {
-    if (!docNome) return 4; 
-    
-    // 1. Busca na Single Source of Truth (SSOT) Global
-    if (window.DOC_CONFIG) {
-        const conf = window.DOC_CONFIG.find(d => d.label === docNome);
+function identificarFaseMetodologica(docNome, docBase = null) {
+    // 1. Busca O(1) via DocCatalog (prioriza docBase para documentos manuais)
+    if (window.DocCatalog && typeof window.DocCatalog.resolver === 'function') {
+        const conf = window.DocCatalog.resolver({ documento: docNome, docBase });
+        if (conf) return conf.fase;
+    } else if (Array.isArray(window.DOC_CONFIG)) {
+        const buscar = (chave) => {
+            if (!chave) return null;
+            const upper = String(chave).trim().toUpperCase();
+            return window.DOC_CONFIG.find(d => String(d.label || '').trim().toUpperCase() === upper) || null;
+        };
+        const conf = buscar(docBase) || buscar(docNome);
         if (conf) return conf.fase;
     }
-    
+
+    const alvo = docBase || docNome;
+    if (!alvo) return 4;
+
     // 2. Fallback de Segurança e Retrocompatibilidade (Backups antigos)
-    const upper = docNome.toUpperCase();
+    const upper = String(alvo).toUpperCase();
+
+    // Avalia LAUDO antes de IMPUGNAÇÃO para que "Impugnação ao Laudo Pericial" nunca caia na Fase 2
+    if (upper.includes('LAUDO')) return 4;
     if (upper.includes('RECURSO') || upper.includes('CONTRARRAZÕES') || upper.includes('AGRAVO') || upper.includes('CONTRAMINUTA')) return 1;
-    if (upper.includes('INICIAL') || upper.includes('CONTEST') || upper.includes('IMPUGNAÇÃO') || upper.includes('TÍTULO') || upper.includes('CÁLCULOS')) return 2;
+    if (
+        upper.includes('INICIAL') || upper.includes('CONTEST') ||
+        upper.includes('RECONVEN') || upper.includes('RAZÕES FINAIS') || upper.includes('RAZOES FINAIS') ||
+        upper.includes('IMPUGNAÇÃO') || upper.includes('TÍTULO') || upper.includes('CÁLCULOS')
+    ) return 2;
     if (upper.includes('SENTENÇA') || upper.includes('ACÓRDÃO') || upper.includes('DECISÃO') || upper.includes('EMBARGOS')) return 3;
-    
+
     return 4; // Fase 4: Provas e Outros (Padrão)
 }
 
@@ -3721,7 +3737,24 @@ window.excluirMarcadorExtracao = function(topicoId, docTipo, fronteira, onAfterD
     });
 };
 
-async function salvarAnotacao(tipo, conteudo, documento, polo, topicoId, comentario = '', targetParentIndex = null, anchorPageOverride = null) {
+/**
+ * Salva anotação como Nova Ideia ou agrupada em Ideia existente.
+ * Compatível com chamadas posicionais legadas (ex.: AudioManager injetado no DOMContentLoaded)
+ * e com objeto de opções no 7º parâmetro: { targetParentIndex, anchorPageOverride, docBase }.
+ */
+async function salvarAnotacao(
+    tipo, conteudo, documento, polo, topicoId,
+    comentario = '', targetOrOptions = null, anchorPageOverride = null
+) {
+    const isOptsObj = (targetOrOptions !== null && typeof targetOrOptions === 'object');
+    const targetParentIndex = isOptsObj ? (targetOrOptions.targetParentIndex ?? null) : targetOrOptions;
+    const resolvedAnchorPage = isOptsObj
+        ? (targetOrOptions.anchorPageOverride ?? anchorPageOverride)
+        : anchorPageOverride;
+    const docBase = (isOptsObj && typeof targetOrOptions.docBase === 'string' && targetOrOptions.docBase.trim())
+        ? targetOrOptions.docBase.trim()
+        : null;
+
     const capturedHighlights = (tipo === 'texto' || tipo === 'imagem') && _tempHighlightState.rects 
         ? structuredClone(_tempHighlightState.rects) : null;
     const capturedPagina = _tempHighlightState.paginaFisica;
@@ -3729,7 +3762,7 @@ async function salvarAnotacao(tipo, conteudo, documento, polo, topicoId, comenta
     const topicoAlvo = topicos.find(t => t.id === topicoId);
     if (!topicoAlvo) return;
 
-    const pageTarget = anchorPageOverride || (capturedPagina ? capturedPagina : (window.PdfEngine ? PdfEngine.getCurrentPage() : 1));
+    const pageTarget = resolvedAnchorPage || (capturedPagina ? capturedPagina : (window.PdfEngine ? PdfEngine.getCurrentPage() : 1));
     let metaDaPagina = { pjeId: null, flsNum: null };
     
     if (window.PdfEngine) {
@@ -3767,9 +3800,14 @@ async function salvarAnotacao(tipo, conteudo, documento, polo, topicoId, comenta
         comentario: comentario
     };
 
+    // Gravado antes da bifurcação Agrupar / Nova Ideia: preserva docBase também em itensCorrelacionados
+    if (docBase && docBase !== documento) {
+        novaExtracao.docBase = docBase;
+    }
+
     if (capturedHighlights) novaExtracao.highlightRects = capturedHighlights;
 
-    const faseNova = identificarFaseMetodologica(documento);
+    const faseNova = identificarFaseMetodologica(documento, novaExtracao.docBase);
 
     if (targetParentIndex !== null && targetParentIndex !== '') {
         let idxAlvo = parseInt(targetParentIndex, 10);
@@ -3806,7 +3844,7 @@ async function salvarAnotacao(tipo, conteudo, documento, polo, topicoId, comenta
         novaExtracao.itensCorrelacionados = [];
         
         const temFase2 = topicoAlvo.anotacoes.some(a => 
-            !window.JurisIndexUtils.ehCheckpoint(a) && identificarFaseMetodologica(a.documento) === 2
+            !window.JurisIndexUtils.ehCheckpoint(a) && identificarFaseMetodologica(a.documento, a.docBase) === 2
         );
         if (faseNova === 3 && !temFase2) {
             exibirToast("Atenção: Você avançou para a Sentença. Já verificou a Inicial/Contestação?", "aviso");
@@ -3828,7 +3866,7 @@ async function salvarAnotacao(tipo, conteudo, documento, polo, topicoId, comenta
                 break;
             }
 
-            if (identificarFaseMetodologica(itemAtual.documento) > faseNova) {
+            if (identificarFaseMetodologica(itemAtual.documento, itemAtual.docBase) > faseNova) {
                 insertIndex = i;
                 break;
             }

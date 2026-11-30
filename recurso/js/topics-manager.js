@@ -1268,7 +1268,9 @@ window.TopicsManager = (function () {
         const alignClass = isLeft ? 'align-left' : 'align-right';
         const isLast     = index === total - 1;
         
-        const faseDoCard = typeof identificarFaseMetodologica === 'function' ? identificarFaseMetodologica(anotacao.documento) : 4;
+        const faseDoCard = typeof identificarFaseMetodologica === 'function'
+            ? identificarFaseMetodologica(anotacao.documento, anotacao.docBase)
+            : 4;
         const bgZoneClass = `fase-${faseDoCard}`;
 
         let bgPoloClass = '';
@@ -1405,7 +1407,12 @@ window.TopicsManager = (function () {
                     if (sub.viewSource !== 'main' && anotacao.itensCorrelacionados) {
                         const cIdx = parseInt(sub.viewSource, 10);
                         if (!isNaN(cIdx) && anotacao.itensCorrelacionados[cIdx]) {
-                             faseSub = typeof identificarFaseMetodologica === 'function' ? identificarFaseMetodologica(anotacao.itensCorrelacionados[cIdx].documento) : 4;
+                            faseSub = typeof identificarFaseMetodologica === 'function'
+                                ? identificarFaseMetodologica(
+                                      anotacao.itensCorrelacionados[cIdx].documento,
+                                      anotacao.itensCorrelacionados[cIdx].docBase
+                                  )
+                                : 4;
                         }
                     }
                     
@@ -1474,7 +1481,7 @@ window.TopicsManager = (function () {
                         .map((ic, originalCIdx) => ({ ic, originalCIdx }))
                         .filter(obj => obj.ic.pilhaProcId === item.pilhaProcId);
                     
-                    const faseClass = `fase-${typeof identificarFaseMetodologica === 'function' ? identificarFaseMetodologica(item.documento) : 4}`;
+                    const faseClass = `fase-${typeof identificarFaseMetodologica === 'function' ? identificarFaseMetodologica(item.documento, item.docBase) : 4}`;
                     
                     let htmlTextosInternos = itensDestaPilhaObj.map(obj => {
                         const metaText = _obterMetaTexto(obj.ic);
@@ -1555,7 +1562,7 @@ window.TopicsManager = (function () {
                      ondragleave="DnDManager.dragLeave(event)"
                      ondragend="DnDManager.dragEnd(event)">
                     ${_htmlConectorCorrelacao('Arraste para reordenar')}
-                    <div class="annotation-card correlated-card fase-${typeof identificarFaseMetodologica === 'function' ? identificarFaseMetodologica(item.documento) : 4}">
+                    <div class="annotation-card correlated-card fase-${typeof identificarFaseMetodologica === 'function' ? identificarFaseMetodologica(item.documento, item.docBase) : 4}">
                         <div class="card-header card-header--tags">
                             ${_gerarGrupoTagsHeader(item.documento, item.polo)}
                             <span class="card-meta" style="cursor:pointer;" title="Clique: Copiar | Shift+Clique: Editar folha | Ctrl+Clique: Ir ao PDF" onclick="handleMetaClick(event, '${activeTabId}', ${index}, true, ${cIdx})">${itemMeta}</span>
@@ -1994,16 +2001,24 @@ window.TopicsManager = (function () {
                 if (an.tese && an.tese.trim() !== '') {
                     const fasesPresentes = new Set();
                     
-                    fasesPresentes.add(typeof identificarFaseMetodologica === 'function' ? identificarFaseMetodologica(an.documento) : 4);
+                    fasesPresentes.add(typeof identificarFaseMetodologica === 'function'
+                        ? identificarFaseMetodologica(an.documento, an.docBase)
+                        : 4);
                     
                     if (an.itensCorrelacionados?.length) {
-                        an.itensCorrelacionados.forEach(ic => fasesPresentes.add(typeof identificarFaseMetodologica === 'function' ? identificarFaseMetodologica(ic.documento) : 4));
+                        an.itensCorrelacionados.forEach(ic => fasesPresentes.add(
+                            typeof identificarFaseMetodologica === 'function'
+                                ? identificarFaseMetodologica(ic.documento, ic.docBase)
+                                : 4
+                        ));
                     }
 
                     if (an.itensCorrelacionados?.length) {
                         an.itensCorrelacionados.forEach(ic => {
                             if (ic.subAnotacoes && ic.subAnotacoes.length > 0) {
-                                fasesPresentes.add(typeof identificarFaseMetodologica === 'function' ? identificarFaseMetodologica(ic.documento) : 4);
+                                fasesPresentes.add(typeof identificarFaseMetodologica === 'function'
+                                    ? identificarFaseMetodologica(ic.documento, ic.docBase)
+                                    : 4);
                             }
                         });
                     }
