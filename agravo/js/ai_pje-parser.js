@@ -12,7 +12,7 @@ window.PjeParser = (function () {
         return str.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
     };
 
-    const PARSER_VERSION = 2;
+    const PARSER_VERSION = 3;
     const MAX_BUSCA_CAUDA_SUMARIO = 5;
     const MAX_PAGINAS_SUMARIO = 150;
     const MAX_LOOKAHEAD_PROXIMO_DOC = 8;
@@ -27,8 +27,9 @@ window.PjeParser = (function () {
     const REGEX_FALSO_POSITIVO_AGRAVO = /(CONTRAMINUTA|CONTRARRAZO|DESPACHO|DECISAO|SENTENCA|ACORDAO|CERTIDAO|INTIMACAO|TERMO|GUIA|CUSTAS|COMPROVANTE|ANEXO|DEPOSITO|DOCUMENTO DIVERSO)/;
     const REGEX_FALSO_POSITIVO_RECURSO_TRANCADO = /(AGRAVO DE INSTRUMENTO|CONTRAMINUTA|CONTRARRAZO|DESPACHO|DECISAO|SENTENCA|ACORDAO|CERTIDAO|INTIMACAO|TERMO|GUIA|CUSTAS|COMPROVANTE|ANEXO|DEPOSITO|DOCUMENTO DIVERSO)/;
     const REGEX_FALSO_POSITIVO_DECISAO = /(AGRAVO|RECURSO|CONTRAMINUTA|CONTRARRAZO|INTIMACAO|CERTIDAO|DESPACHO|EXPEDIENTE|IMPUGNACAO|MANIFESTACAO|PETICAO|TERMO|OFICIO|ALVARA|MANDADO|DOCUMENTO DIVERSO)/;
-    const REGEX_FALSO_POSITIVO_DENEGATORIA = /(AGRAVO|RECURSO|CONTRAMINUTA|CONTRARRAZO|INTIMACAO|CERTIDAO|EXPEDIENTE|IMPUGNACAO|MANIFESTACAO|PETICAO|TERMO|OFICIO|ALVARA|MANDADO|DOCUMENTO DIVERSO)/;
-    const REGEX_FALSO_POSITIVO_DENEGATORIA_FALLBACK = /(AGRAVO DE INSTRUMENTO|CONTRAMINUTA|CONTRARRAZO|INTIMACAO|CERTIDAO|EXPEDIENTE|IMPUGNACAO|MANIFESTACAO|PETICAO|TERMO|OFICIO|ALVARA|MANDADO|DOCUMENTO DIVERSO)/;
+    // Permite "Decisão/Despacho de Admissibilidade de Recurso Ordinário" e "...de Agravo de Petição" sem aceitar AI nem Petição isolada
+    const REGEX_FALSO_POSITIVO_DENEGATORIA = /(AGRAVO DE INSTRUMENTO|CONTRAMINUTA|CONTRARRAZO|INTIMACAO|CERTIDAO|EXPEDIENTE|IMPUGNACAO|MANIFESTACAO|(?<!AGRAVO\s+DE\s+)PETICAO|TERMO|OFICIO|ALVARA|MANDADO|DOCUMENTO DIVERSO)/;
+    const REGEX_FALSO_POSITIVO_DESPACHO = /(AGRAVO|RECURSO|CONTRAMINUTA|CONTRARRAZO|INTIMACAO|CERTIDAO|EXPEDIENTE|IMPUGNACAO|MANIFESTACAO|PETICAO|TERMO|OFICIO|ALVARA|MANDADO|DOCUMENTO DIVERSO)/;
 
     // Cede controle à thread principal entre páginas para manter a UI fluida
     const cederThreadPrincipal = () =>
@@ -193,6 +194,9 @@ window.PjeParser = (function () {
                 }
                 return { categoria: 'decisao_candidata', subtipo: 'decisao' };
             }
+            if (textoTipo.includes('DESPACHO') && !REGEX_FALSO_POSITIVO_DESPACHO.test(textoTipo)) {
+                return { categoria: 'decisao_candidata', subtipo: 'despacho' };
+            }
             // Fallback controlado para peças protocoladas sob tipo genérico ("Petição")
             if (REGEX_TIPO_GENERICO.test(textoTipo)) {
                 if (textoDocumento.includes('AGRAVO DE INSTRUMENTO') && !REGEX_FALSO_POSITIVO_AGRAVO.test(textoDocumento)) {
@@ -221,7 +225,7 @@ window.PjeParser = (function () {
         if (
             (textoCompleto.includes('DECISAO') || textoCompleto.includes('DESPACHO')) &&
             REGEX_DECISAO_DENEGATORIA.test(textoCompleto) &&
-            !REGEX_FALSO_POSITIVO_DENEGATORIA_FALLBACK.test(textoCompleto)
+            !REGEX_FALSO_POSITIVO_DENEGATORIA.test(textoCompleto)
         ) {
             return { categoria: 'decisao', subtipo: 'decisao_denegatoria' };
         }
@@ -236,6 +240,9 @@ window.PjeParser = (function () {
                 return { categoria: 'decisao', subtipo: 'embargos' };
             }
             return { categoria: 'decisao_candidata', subtipo: 'decisao' };
+        }
+        if (textoCompleto.includes('DESPACHO') && !REGEX_FALSO_POSITIVO_DESPACHO.test(textoCompleto)) {
+            return { categoria: 'decisao_candidata', subtipo: 'despacho' };
         }
         return null;
     }
@@ -535,8 +542,9 @@ window.PjeParser = (function () {
             if (classificacao.categoria === 'decisao') {
                 decisoesPorInicio.set(inicio, { ...registro, subtipo: classificacao.subtipo });
             } else if (classificacao.categoria === 'decisao_candidata') {
-                if (!decisoesCandidatasPorInicio.has(inicio)) {
-                    decisoesCandidatasPorInicio.set(inicio, registro);
+                const existente = decisoesCandidatasPorInicio.get(inicio);
+                if (!existente || (existente.subtipo === 'despacho' && classificacao.subtipo === 'decisao')) {
+                    decisoesCandidatasPorInicio.set(inicio, { ...registro, subtipo: classificacao.subtipo });
                 }
             } else if (classificacao.categoria === 'agravo_instrumento') {
                 if (!agravosPorInicio.has(inicio)) {
@@ -555,8 +563,9 @@ window.PjeParser = (function () {
         const todosAgravos = Array.from(agravosPorInicio.values()).sort(ordenarPorInicio);
         const todosRecursosTrancados = Array.from(recursosTrancadosPorInicio.values()).sort(ordenarPorInicio);
 
-        // Sem Decisão Denegatória explícita, promove a última "Decisão" genérica ocorrida
-        // entre o recurso trancado / sentença e o 1º Agravo de Instrumento (evita ruído de despachos antigos)
+        // Sem Decisão Denegatória explícita, prioriza a última "Decisão" genérica ocorrida
+        // entre o recurso trancado / sentença e o 1º Agravo de Instrumento;
+        // em último caso (somente com piso conhecido), aceita "Despacho" genérico nesse mesmo intervalo.
         const temDenegatoriaExplicita = todasDecisoesRaw.some(d => d.subtipo === 'decisao_denegatoria');
         if (!temDenegatoriaExplicita && todosAgravos.length > 0 && todasCandidatas.length > 0) {
             const primeiroAgravoInicio = todosAgravos[0].inicio;
@@ -571,13 +580,27 @@ window.PjeParser = (function () {
                 ultimaDecisaoMeritoAntes?.inicio ?? 0
             );
 
-            const candidataDenegatoria = [...todasCandidatas]
-                .reverse()
-                .find(c => c.inicio < primeiroAgravoInicio && c.inicio > pisoDenegatoria);
+            const candidatasReversas = [...todasCandidatas].reverse();
+            const candidataDenegatoria =
+                candidatasReversas.find(c =>
+                    c.subtipo !== 'despacho' &&
+                    c.inicio < primeiroAgravoInicio &&
+                    c.inicio > pisoDenegatoria
+                ) || (
+                    pisoDenegatoria > 0
+                        ? candidatasReversas.find(c =>
+                            c.subtipo === 'despacho' &&
+                            c.inicio < primeiroAgravoInicio &&
+                            c.inicio > pisoDenegatoria
+                        )
+                        : null
+                );
 
             if (candidataDenegatoria && !decisoesPorInicio.has(candidataDenegatoria.inicio)) {
                 decisoesPorInicio.set(candidataDenegatoria.inicio, {
-                    ...candidataDenegatoria,
+                    inicio: candidataDenegatoria.inicio,
+                    fim: candidataDenegatoria.fim,
+                    fimEstimado: candidataDenegatoria.fimEstimado,
                     subtipo: 'decisao_denegatoria'
                 });
             }

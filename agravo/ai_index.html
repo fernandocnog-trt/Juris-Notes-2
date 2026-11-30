@@ -536,7 +536,7 @@
             try {
                 // PASSO 1: Injeção Idempotente de Templates e Módulos (Assets de AI e Globais com isolamento de falhas)
                 const assets = [
-                    { html: 'ai_modais.html?v=1.1.0', js: null, id: 'modal-gerador-contexto', required: true },
+                    { html: 'ai_modais.html?v=1.1.1', js: null, id: 'modal-gerador-contexto', required: true },
                     // ATENÇÃO: Uso de '../' para voltar à raiz a partir da pasta do módulo AI
                     { html: '../ferramentas/juris-relatorio.template.html', js: '../ferramentas/juris-relatorio.js', id: 'modal-juris-relatorio', required: false },
                     { html: '../ferramentas/juris-prompts.template.html?v=2.2.0', js: '../ferramentas/juris-prompts.js?v=2.2.0', id: 'modal-juris-prompts', required: false },
@@ -573,9 +573,9 @@
                     "js/ai_annotation-actions.js?v=1.1.0",
                     "js/ai_export-manager.js?v=1.1.0",
                     "js/ai_pdf-engine.js?v=1.2.0",
-                    "js/ai_pje-parser.js?v=2.0.0",
+                    "js/ai_pje-parser.js?v=2.1.0",
                     "js/ai_text-capture-manager.js?v=1.0.1",
-                    "js/ai_app-core.js?v=1.5.0",
+                    "js/ai_app-core.js?v=1.5.1",
                     "js/ai_acervo-controller.js",
                     "js/ai_recommendation-service.js?v=1.1.0"
                 ];

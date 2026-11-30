@@ -429,8 +429,8 @@ window.ShortcutManager = (function() {
     };
     const baseRotulos = { 
         fav1: 'Favorito 1 (Ouro)', fav2: 'Favorito 2 (Fúcsia)', fav3: 'Favorito 3 (Pastel)', 
-        embargosAutora: 'Agravo (Recorrente)', embargosReu: 'Agravo (Recorrido 1)', 
-        embargosReu2: 'Agravo (Recorrido 2)', acordao: 'Decisão Denegatória' 
+        embargosAutora: 'Agravo (Autora)', embargosReu: 'Agravo (Ré 1)', 
+        embargosReu2: 'Agravo (Ré 2)', acordao: 'Decisão Denegatória' 
     };
 
     function init() {
@@ -1157,7 +1157,7 @@ window.PecaContextManager = (function () {
             melhor = escolherMelhor(melhor, {
                 prioridade: 1,
                 type: `decisao:${dec.subtipo}`,
-                fabKey: 'acordao',
+                fabKey: dec.subtipo === 'decisao_denegatoria' ? 'acordao' : null,
                 rotulo: ROTULOS_DECISAO[dec.subtipo] || 'Decisão Denegatória',
                 inicio: dec.inicio,
                 fim: dec.fim,
