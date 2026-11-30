@@ -68,7 +68,7 @@ window.BackupManager = (function () {
                 historicoPdf:      _historicoPdf,
                 possuiAudio:       possuiAudio,
                 balancaHtml:             window.BalancaManager ? window.BalancaManager.getHtmlState() : null,
-                versaoApp:               '7.6', // ATUALIZADO: Contexto de Peças ED (sumário + listas de intervalos)
+                versaoApp:               '7.7', // ATUALIZADO: Painel de Marcadores de Documentos ED (favoritosDocumentos)
                 ultimaAtualizacao:       Date.now(),
                 atalhosPdf:              atalhosCapturados,
                 contrato:                window.ContratoManager ? window.ContratoManager.getDados() : null,
@@ -78,7 +78,8 @@ window.BackupManager = (function () {
                 tarefas:                 window.TaskManager ? window.TaskManager.getTarefasState() : [],
                 marcosExtracaoGerais:    window.GeneralPinsManager ? window.GeneralPinsManager.getMarcos() : [],
                 pecasGeraisAutoVincular: window.GeneralPinsManager ? window.GeneralPinsManager.getAutoVincular() : [],
-                sumarioPecas:            window.PecaContextManager ? window.PecaContextManager.getState() : null
+                sumarioPecas:            window.PecaContextManager ? window.PecaContextManager.getState() : null,
+                favoritosDocumentos:     window.FavoritosPanelManager ? window.FavoritosPanelManager.getState() : []
             },
             dados: topicos
         }, null, 2);
@@ -357,6 +358,12 @@ window.BackupManager = (function () {
             } else {
                 window.ShortcutManager.reset();
             }
+        }
+
+        if (window.FavoritosPanelManager) {
+            const atalhos = pacote.metadata.atalhosPdf || null;
+            const favoritoLegado = atalhos ? (atalhos.fav3 ?? atalhos.favorito ?? null) : null;
+            window.FavoritosPanelManager.setState(pacote.metadata.favoritosDocumentos, favoritoLegado);
         }
         
         if (window.BalancaManager) {
