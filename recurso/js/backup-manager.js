@@ -84,7 +84,7 @@ window.BackupManager = (function () {
                 pdfHash:                 _pdfHash,
                 possuiAudio:             possuiAudio,
                 balancaHtml:             window.BalancaManager ? window.BalancaManager.getHtmlState() : null,
-                versaoApp:               '7.4', // ATUALIZADO: Contexto de Peças (sumário + listas de intervalos)
+                versaoApp:               '7.5', // ATUALIZADO: Painel de Marcadores de Documentos (favoritosDocumentos)
                 ultimaAtualizacao:       Date.now(),
                 atalhosPdf:              atalhosCapturados,
                 contrato:                window.ContratoManager ? window.ContratoManager.getDados() : null,
@@ -94,7 +94,8 @@ window.BackupManager = (function () {
                 tarefas:                 window.TaskManager ? window.TaskManager.getTarefasState() : [],
                 marcosExtracaoGerais:    window.GeneralPinsManager ? window.GeneralPinsManager.getMarcos() : [],
                 pecasGeraisAutoVincular: window.GeneralPinsManager ? window.GeneralPinsManager.getAutoVincular() : [],
-                sumarioPecas:            window.PecaContextManager ? window.PecaContextManager.getState() : null
+                sumarioPecas:            window.PecaContextManager ? window.PecaContextManager.getState() : null,
+                favoritosDocumentos:     window.FavoritosPanelManager ? window.FavoritosPanelManager.getState() : []
             },
             dados: topicos
         }, null, 2);
@@ -371,6 +372,11 @@ window.BackupManager = (function () {
             } else {
                 window.ShortcutManager.reset();
             }
+        }
+
+        if (window.FavoritosPanelManager) {
+            const favoritoLegado = pacote.metadata.atalhosPdf ? pacote.metadata.atalhosPdf.favorito : null;
+            window.FavoritosPanelManager.setState(pacote.metadata.favoritosDocumentos, favoritoLegado);
         }
         
         if (window.BalancaManager) {
