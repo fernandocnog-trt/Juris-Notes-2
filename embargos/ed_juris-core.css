@@ -595,10 +595,9 @@ body.theme-anotacoes-jasmine {
     border-style: solid !important;
 }
 
-/* ESTRELAS (Favoritos Livres) */
-.fab-shortcut.is-active-fav1 { background-color: #fbc02d !important; border-color: #f57f17 !important; color: white !important; } /* Ouro */
-.fab-shortcut.is-active-fav2 { background-color: #C51162 !important; border-color: #880E4F !important; color: white !important; } /* Fúcsia Intenso */
-.fab-shortcut.is-active-fav3 { background-color: #F8BBD0 !important; border-color: #F06292 !important; color: #880E4F !important; } /* Fúcsia Pastel */
+/* ESTRELAS (Atalhos Rápidos Livres — cores distintas do Hub Ouro e do Acórdão Fúcsia) */
+.fab-shortcut.is-active-fav1 { background-color: #00897B !important; border-color: #26A69A !important; color: white !important; } /* Petróleo */
+.fab-shortcut.is-active-fav2 { background-color: #6a1b9a !important; border-color: #9c27b0 !important; color: white !important; } /* Roxo */
 
 /* ALVOS (Embargos de Declaração) */
 .fab-shortcut.is-active-alvo-autora { background-color: #388e3c !important; border-color: #81c784 !important; color: white !important; } /* Verde Autora */
