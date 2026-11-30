@@ -36,7 +36,7 @@
 </script>
     
     <!-- 1. Estilos Base, Variáveis Globais e Estrutura Principal (Core) -->
-<link rel="stylesheet" href="ed_juris-core.css?v=2.3.0">
+<link rel="stylesheet" href="ed_juris-core.css?v=2.4.0">
 
 <!-- 2. Ferramentas Globais, PDF, Áudio e Modais (Ferramentas de Entrada) -->
 <link rel="stylesheet" href="ed_juris-reader-tools.css?v=3.3.0">
@@ -589,7 +589,7 @@
     <script>
         (async function AppBootstrapper() {
             try {
-                const APP_VERSION = '3.6.0'; // Incrementado para cache-busting atômico do módulo ED (Painel de Marcadores Rápidos no Botão Estrela)
+                const APP_VERSION = '3.6.1'; // Incrementado para cache-busting atômico do módulo ED (fix #fab-favorito em ed_modais.html)
                 const SHARED_TOOLS_VERSIONS = {
                     relatorio: '1.0.0', // Versionamento independente de ../ferramentas/juris-relatorio.*
                     prompts:   '2.2.0', // Mantém a mesma URL entre módulos para reaproveitar cache HTTP

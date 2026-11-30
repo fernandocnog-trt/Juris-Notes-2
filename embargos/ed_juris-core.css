@@ -50,6 +50,8 @@
     --z-abas-modal: 4005;
     --z-temas-backdrop: 4006;
     --z-temas-modal: 4007;
+    --z-favoritos-backdrop: 4012;
+    --z-favoritos-panel: 4013;
     /* Camadas do Repositório de Peças Gerais (acima do Hub 4011 e abaixo da Borracha 4020) */
     --z-geral-backdrop: 4014;
     --z-geral-modal: 4015;
