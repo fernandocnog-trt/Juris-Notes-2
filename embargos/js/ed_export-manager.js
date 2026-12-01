@@ -22,7 +22,6 @@ window.ExportManager = (function () {
     const TITULO_SECAO_AUDITORIA = '### 🛡️ [AUDITORIA DE QUALIDADE DO GABINETE]';
     const CHAVE_TESE_SEM_NOME = 'Tese Não Nomeada';
     const STORAGE_KEY_AUDITORIA = 'juris_ed_auditoria_critica_ia';
-    let _docConfigMapCache = null;
 
     /**
      * Fonte Única de Verdade (SSOT) dos regimes editoriais dos Nós de Ideia (Painel ED).
@@ -58,13 +57,23 @@ window.ExportManager = (function () {
         }
     }
 
-    function _obterMapaDocConfig() {
-        if (_docConfigMapCache) return _docConfigMapCache;
-        if (!Array.isArray(window.DOC_CONFIG)) return new Map();
-        _docConfigMapCache = new Map(
-            window.DOC_CONFIG.map(d => [String(d.label || '').trim().toUpperCase(), d])
-        );
-        return _docConfigMapCache;
+    /**
+     * Resolve a entrada do catálogo com fallback defensivo direto para window.DOC_CONFIG
+     * caso DocCatalog ainda não tenha sido carregado.
+     */
+    function _resolverEntradaCatalogo(item) {
+        if (window.DocCatalog && typeof window.DocCatalog.resolver === 'function') {
+            return window.DocCatalog.resolver(item);
+        }
+        if (Array.isArray(window.DOC_CONFIG) && item) {
+            const buscar = (chave) => {
+                if (!chave) return null;
+                const upper = String(chave).trim().toUpperCase();
+                return window.DOC_CONFIG.find(d => String(d.label || '').trim().toUpperCase() === upper) || null;
+            };
+            return buscar(item.docBase) || buscar(item.documento);
+        }
+        return null;
     }
 
     function _sanitizarContraInjecao(texto) {
@@ -87,8 +96,7 @@ window.ExportManager = (function () {
         const docUpper = String(item.documento || '').trim().toUpperCase();
         const poloUpper = String(item.polo || '').trim().toUpperCase();
 
-        const mapa = _obterMapaDocConfig();
-        const configEntry = mapa.get(docUpper) || null;
+        const configEntry = _resolverEntradaCatalogo(item);
         let natureza = configEntry ? configEntry.natureza : null;
 
         if (natureza === 'calculo_liquidacao') {
@@ -101,13 +109,29 @@ window.ExportManager = (function () {
         }
 
         if (!natureza) {
-            if (docUpper.includes('EMBARGOS') || docUpper.includes('RECURSO') || docUpper.includes('AGRAVO')) natureza = 'alegacao_recurso';
-            else if (docUpper.includes('CONTRAMINUTA') || docUpper.includes('CONTRARRAZ')) natureza = 'alegacao_contrarrazoes';
-            else if (docUpper.includes('INICIAL') || docUpper.includes('CONTESTA') || docUpper.includes('IMPUGNA') || docUpper.includes('MANIFESTA')) natureza = 'alegacao_postulatoria';
-            else if (docUpper.includes('SENTENÇA') || docUpper.includes('ACÓRDÃO')) natureza = 'decisao_recorrida';
-            else if (docUpper.includes('LAUDO') || docUpper.includes('AUDIÊNCIA') || docUpper.includes('ATA') || item.tipo === 'audio') natureza = 'prova_autos';
-            else if (poloUpper.includes('JUÍZO') || poloUpper.includes('TRIBUNAL') || poloUpper.includes('AUXILIAR')) natureza = 'ato_judicial_oficial';
-            else natureza = 'alegacao_postulatoria';
+            if (docUpper.includes('SENTENÇA') || docUpper.includes('ACÓRDÃO') || docUpper.includes('DECISÃO DE EMBARGOS')) {
+                natureza = 'decisao_recorrida';
+            } else if (docUpper.includes('CONTRAMINUTA') || docUpper.includes('CONTRARRAZ')) {
+                natureza = 'alegacao_contrarrazoes';
+            } else if (docUpper.includes('EMBARGOS À EXECUÇÃO') || docUpper.includes('EMBARGOS A EXECUCAO')) {
+                natureza = 'alegacao_postulatoria';
+            } else if (docUpper.includes('EMBARGOS') || docUpper.includes('RECURSO') || docUpper.includes('AGRAVO')) {
+                natureza = 'alegacao_recurso';
+            } else if (
+                docUpper.includes('INICIAL') || docUpper.includes('CONTESTA') ||
+                docUpper.includes('RECONVEN') || docUpper.includes('RAZÕES FINAIS') ||
+                docUpper.includes('RAZOES FINAIS') || docUpper.includes('IMPUGNA') ||
+                docUpper.includes('MANIFESTA')
+            ) {
+                // "Impugnação ao Laudo Pericial" entra corretamente aqui (alegação unilateral de parte)
+                natureza = 'alegacao_postulatoria';
+            } else if (docUpper.includes('LAUDO') || docUpper.includes('AUDIÊNCIA') || docUpper.includes('ATA') || item.tipo === 'audio') {
+                natureza = 'prova_autos';
+            } else if (poloUpper.includes('JUÍZO') || poloUpper.includes('TRIBUNAL') || poloUpper.includes('AUXILIAR')) {
+                natureza = 'ato_judicial_oficial';
+            } else {
+                natureza = 'alegacao_postulatoria';
+            }
         }
 
         const mapaCodigos = {
@@ -854,8 +878,10 @@ window.ExportManager = (function () {
                     ? (window.JurisUtils.obterBadgeTeseCompleto(an.vicio || topico.vicio, an.tese, false) || 'Auditoria Geral')
                     : (an.vicio || topico.vicio || 'Auditoria Geral');
 
-                const faseContexto = an.fase || an.documento || 'Não especificado';
-                const poloContexto = an.polo || 'N/A';
+                const docMestreSeguro = _sanitizarContraInjecao(an.documento || 'Elemento');
+                const poloMestreSeguro = _sanitizarContraInjecao(an.polo || 'Sem polo');
+                const faseContexto = _sanitizarContraInjecao(an.fase || an.documento || 'Não especificado');
+                const poloContexto = _sanitizarContraInjecao(an.polo || 'N/A');
 
                 const linhasCard = [
                     '<analise_de_evidencia>',
@@ -869,7 +895,7 @@ window.ExportManager = (function () {
                     '<contexto_processual_nao_vinculante>'
                 ];
 
-                const docLabel = `**[ESTATUTO: ${estatutoMestre}] [${an.documento || 'Elemento'}] (${poloContexto}) ${refCitacao}:**`;
+                const docLabel = `**[ESTATUTO: ${estatutoMestre}] [${docMestreSeguro}] (${poloMestreSeguro}) ${refCitacao}:**`;
 
                 if (an.tipo === 'texto') {
                     const conteudoSeguro = _sanitizarContraInjecao(an.conteudo);
@@ -900,7 +926,9 @@ window.ExportManager = (function () {
                         const numSub = corrIdx + 1;
                         const cRefCitacao = _formatarCitacaoOficial(corr.pjeId, corr.pagina);
                         const estatutoCorr = _obterEstatutoEpistemologico(corr);
-                        const cDocLabel = `  [CONFRONTO DIRETO ${numSub} — ESTATUTO: ${estatutoCorr}]: [${corr.documento || 'Doc'}] (${corr.polo || 'Polo'}) ${cRefCitacao}:`;
+                        const cDocSeguro = _sanitizarContraInjecao(corr.documento || 'Doc');
+                        const cPoloSeguro = _sanitizarContraInjecao(corr.polo || 'Sem polo');
+                        const cDocLabel = `  [CONFRONTO DIRETO ${numSub} — ESTATUTO: ${estatutoCorr}]: [${cDocSeguro}] (${cPoloSeguro}) ${cRefCitacao}:`;
 
                         if (corr.tipo === 'texto') {
                             const corrConteudoSeguro = _sanitizarContraInjecao(corr.conteudo || '');

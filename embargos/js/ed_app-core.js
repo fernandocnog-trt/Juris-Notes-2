@@ -3930,20 +3930,40 @@ window.JurisIndexUtils = (function() {
     };
 })();
 
-function identificarFaseMetodologica(docNome) {
-    if (!docNome) return 4; 
-    if (typeof DOC_CONFIG !== 'undefined') {
-        const conf = DOC_CONFIG.find(d => d.label === docNome);
+function identificarFaseMetodologica(docNome, docBase = null) {
+    // 1. Busca O(1) via DocCatalog (prioriza docBase para documentos manuais)
+    if (window.DocCatalog && typeof window.DocCatalog.resolver === 'function') {
+        const conf = window.DocCatalog.resolver({ documento: docNome, docBase });
+        if (conf) return conf.fase;
+    } else if (Array.isArray(window.DOC_CONFIG)) {
+        const buscar = (chave) => {
+            if (!chave) return null;
+            const upper = String(chave).trim().toUpperCase();
+            return window.DOC_CONFIG.find(d => String(d.label || '').trim().toUpperCase() === upper) || null;
+        };
+        const conf = buscar(docBase) || buscar(docNome);
         if (conf) return conf.fase;
     }
-    const upper = docNome.toUpperCase();
-    
-    // Regex e Lógica blindada contra colisão de ED vs Sentença
+
+    const alvo = docBase || docNome;
+    if (!alvo) return 4;
+
+    // 2. Fallback de Segurança e Retrocompatibilidade (Backups antigos — Semântica ED)
+    const upper = String(alvo).toUpperCase();
+
+    // Avalia LAUDO e DESPACHO antes de IMPUGNAÇÃO/DECISÃO para evitar falsos desvios de fase
+    if (upper.includes('LAUDO') || upper.includes('DESPACHO')) return 4;
     if (upper.includes('SENTENÇA') || upper.includes('ACÓRDÃO') || upper.includes('DECISÃO')) return 3;
-    if (upper.includes('EMBARGOS') || upper.includes('CONTRAMINUTA')) return 1; // Embargos só cai aqui se NÃO contiver Sentença/Acórdão
-    if (upper.includes('RECURSO') || upper.includes('CONTRARRAZÕES')) return 2; // Passa a ser Fase 2
-    if (upper.includes('INICIAL') || upper.includes('CONTEST') || upper.includes('IMPUGNAÇÃO')) return 2;
-    return 4; 
+    if (upper.includes('AGRAVO')) return 2; // Agravo de Petição e Contraminuta (ao Agravo) pertencem à Fase 2 no ED
+    if (upper.includes('EMBARGOS') || upper.includes('CONTRAMINUTA')) return 1;
+    if (
+        upper.includes('RECURSO') || upper.includes('CONTRARRAZÕES') ||
+        upper.includes('INICIAL') || upper.includes('CONTEST') ||
+        upper.includes('RECONVEN') || upper.includes('RAZÕES FINAIS') || upper.includes('RAZOES FINAIS') ||
+        upper.includes('IMPUGNAÇÃO') || upper.includes('TÍTULO') || upper.includes('CÁLCULOS')
+    ) return 2;
+
+    return 4;
 }
 
 /**
@@ -3976,7 +3996,27 @@ window.excluirMarcadorExtracao = function(topicoId, docTipo, fronteira, polo = '
     });
 };
 
-async function salvarAnotacao(tipo, conteudo, documento, polo, topicoId, comentario = '', targetParentIndex = null, anchorPageOverride = null, vicioAlegado = null) {
+/**
+ * Salva anotação como Nova Ideia ou agrupada em Ideia existente.
+ * Compatível com chamadas posicionais legadas (ex.: AudioManager injetado no DOMContentLoaded)
+ * e com objeto de opções no 7º parâmetro: { targetParentIndex, anchorPageOverride, vicioAlegado, docBase }.
+ */
+async function salvarAnotacao(
+    tipo, conteudo, documento, polo, topicoId,
+    comentario = '', targetOrOptions = null, anchorPageOverride = null, vicioAlegado = null
+) {
+    const isOptsObj = (targetOrOptions !== null && typeof targetOrOptions === 'object');
+    const targetParentIndex = isOptsObj ? (targetOrOptions.targetParentIndex ?? null) : targetOrOptions;
+    const resolvedAnchorPage = isOptsObj
+        ? (targetOrOptions.anchorPageOverride ?? anchorPageOverride)
+        : anchorPageOverride;
+    const resolvedVicioAlegado = isOptsObj
+        ? (targetOrOptions.vicioAlegado ?? vicioAlegado)
+        : vicioAlegado;
+    const docBase = (isOptsObj && typeof targetOrOptions.docBase === 'string' && targetOrOptions.docBase.trim())
+        ? targetOrOptions.docBase.trim()
+        : null;
+
     const capturedHighlights = (tipo === 'texto' || tipo === 'imagem') && _tempHighlightState.rects 
         ? structuredClone(_tempHighlightState.rects) : null;
     const capturedPagina = _tempHighlightState.paginaFisica;
@@ -3984,7 +4024,7 @@ async function salvarAnotacao(tipo, conteudo, documento, polo, topicoId, comenta
     const topicoAlvo = topicos.find(t => t.id === topicoId);
     if (!topicoAlvo) return;
 
-    const pageTarget = anchorPageOverride || (capturedPagina ? capturedPagina : (window.PdfEngine ? PdfEngine.getCurrentPage() : 1));
+    const pageTarget = resolvedAnchorPage || (capturedPagina ? capturedPagina : (window.PdfEngine ? PdfEngine.getCurrentPage() : 1));
     let metaDaPagina = { pjeId: null, flsNum: null };
     
     if (window.PdfEngine) {
@@ -4022,8 +4062,13 @@ async function salvarAnotacao(tipo, conteudo, documento, polo, topicoId, comenta
         comentario: comentario
     };
 
+    // Gravado antes da bifurcação Agrupar / Nova Ideia: preserva docBase também em itensCorrelacionados
+    if (docBase && docBase !== documento) {
+        novaExtracao.docBase = docBase;
+    }
+
     if (capturedHighlights) novaExtracao.highlightRects = capturedHighlights;
-    const faseNova = identificarFaseMetodologica(documento);
+    const faseNova = identificarFaseMetodologica(documento, novaExtracao.docBase);
 
     if (targetParentIndex !== null && targetParentIndex !== '') {
         let idxAlvo = parseInt(targetParentIndex, 10);
@@ -4048,9 +4093,9 @@ async function salvarAnotacao(tipo, conteudo, documento, polo, topicoId, comenta
             exibirToast(`Item agrupado à Ideia ${numVisual}.`);
         } else {
             // Caso o volume só possua o checkpoint_entrada e nenhuma ideia ainda, cria como 1ª ideia
-            if (vicioAlegado) {
-                novaExtracao.vicio = vicioAlegado;
-                if (!topicoAlvo.vicio) topicoAlvo.vicio = vicioAlegado;
+            if (resolvedVicioAlegado) {
+                novaExtracao.vicio = resolvedVicioAlegado;
+                if (!topicoAlvo.vicio) topicoAlvo.vicio = resolvedVicioAlegado;
             }
             novaExtracao.subAnotacoes = [];
             novaExtracao.itensCorrelacionados = [];
@@ -4061,10 +4106,10 @@ async function salvarAnotacao(tipo, conteudo, documento, polo, topicoId, comenta
         }
     } else {
         // --- NOVA LÓGICA DE INJEÇÃO E PROPAGAÇÃO DO VÍCIO ---
-        if (vicioAlegado) {
-            novaExtracao.vicio = vicioAlegado; // Injeta no Card
+        if (resolvedVicioAlegado) {
+            novaExtracao.vicio = resolvedVicioAlegado; // Injeta no Card
             // Propaga para o Tópico (Base para o Dashboard de Maturidade)
-            if (!topicoAlvo.vicio) topicoAlvo.vicio = vicioAlegado;
+            if (!topicoAlvo.vicio) topicoAlvo.vicio = resolvedVicioAlegado;
         }
 
         novaExtracao.subAnotacoes = [];
@@ -4072,7 +4117,7 @@ async function salvarAnotacao(tipo, conteudo, documento, polo, topicoId, comenta
         
         // Ajuste de Terminologia no Aviso de Pulo Metodológico (ignorando checkpoints)
         const temFase2 = topicoAlvo.anotacoes.some(a => 
-            !window.JurisIndexUtils.ehCheckpoint(a) && identificarFaseMetodologica(a.documento) === 2
+            !window.JurisIndexUtils.ehCheckpoint(a) && identificarFaseMetodologica(a.documento, a.docBase) === 2
         );
         if (faseNova === 3 && !temFase2) {
             exibirToast("Atenção: Cadê a peça de provocação original (RO/Contestação) para validar o ED?", "aviso");
