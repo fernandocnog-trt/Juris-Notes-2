@@ -9,6 +9,7 @@
 :root {
     /* DEFINIÇÃO GLOBAL SEMÂNTICA (Imutável) */
     --semantic-danger: #ef4444;      /* Botões de excluir/alerta */
+    --semantic-success: #1f7a4c;     /* Confirmação visual de cópia/sucesso */
     --semantic-info-bg: #e0f2fe;     /* Fundo de badges informativos */
     --semantic-info-text: #0369a1;   /* Texto de badges informativos */
 
@@ -76,6 +77,14 @@
     --theme-light-bg: rgba(174, 234, 0, 0.08);
     --theme-light-border: rgba(174, 234, 0, 0.4);
     --theme-text-on-primary: #000000;
+
+    /* Identidade e Tokens Derivados — Cartucho Bipartido (Agravo de Instrumento) */
+    --module-primary: #A3E635;
+    --module-border: #65a30d;
+    --cartridge-accent: color-mix(in srgb, var(--module-primary) 78%, #ffffff);
+    --cartridge-accent-hover: color-mix(in srgb, var(--module-primary) 64%, #ffffff);
+    --cartridge-ink-inactive: color-mix(in srgb, var(--module-border) 45%, #14263a);
+    --cartridge-text-active: #14263a;
 
     /* Tipografia Base e de Leitura Forense:
        - 'Inter': Sans-serif neo-grotesca com alta altura de 'x' e desambiguação OpenType.
@@ -388,7 +397,309 @@ body.theme-anotacoes-jasmine {
 .tab-btn:hover { color: var(--trt-blue); background: #e8ecef; }
 .tab-btn.active { background-color: var(--trt-blue); color: #ffffff; border-bottom: none; }
 
-/* Tag Identificadora de Módulo nas Abas */
+/* Foco acessível para abas legadas (sem .tab-slot) */
+.tab-btn:focus-visible {
+    outline: 2px solid var(--trt-blue-mid);
+    outline-offset: -2px;
+}
+
+.tab-btn.active:focus-visible {
+    outline-color: color-mix(in srgb, var(--cartridge-accent, var(--module-primary)) 70%, #ffffff);
+}
+
+/* ================================================
+   CARTUCHO BIPARTIDO DAS ABAS SUPERIORES (BOTÕES IRMÃOS — AI)
+   ================================================ */
+.tab-slot {
+    --cartridge-border-active: color-mix(in srgb, var(--cartridge-accent, var(--module-primary)) 56%, transparent);
+    --cartridge-border-inactive: color-mix(in srgb, var(--cartridge-ink-inactive, #385e26) 34%, transparent);
+    --cartridge-border-inactive-hover: color-mix(in srgb, var(--cartridge-ink-inactive, #385e26) 54%, transparent);
+    --cartridge-bg-inactive: color-mix(in srgb, var(--module-primary) 26%, transparent);
+    --cartridge-bg-inactive-hover: color-mix(in srgb, var(--module-primary) 40%, transparent);
+
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    border-radius: 8px 8px 0 0;
+    background: transparent;
+    color: #666;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.tab-slot:not(:has(.tab-btn.active)):hover {
+    color: var(--trt-blue);
+    background: #e8ecef;
+}
+
+.tab-slot:has(.tab-btn.active) {
+    background-color: var(--trt-blue);
+    color: #ffffff;
+}
+
+/* Foco por teclado com contraste WCAG >= 6.2:1 na aba inativa e >= 9.5:1 na ativa */
+.tab-slot:not(:has(.tab-btn.active)):has(.tab-btn:focus-visible) {
+    outline: 2px solid var(--trt-blue-mid);
+    outline-offset: -2px;
+}
+
+.tab-slot:has(.tab-btn.active):has(.tab-btn:focus-visible) {
+    outline: 2px solid color-mix(in srgb, var(--cartridge-accent, var(--module-primary)) 70%, #ffffff);
+    outline-offset: -2px;
+}
+
+/* Mantém position: static obrigatório para que .tab-btn::after ancore em .tab-slot */
+.tab-cartridge {
+    display: inline-grid;
+    grid-template-columns: minmax(0, auto) 0fr;
+    align-items: stretch;
+    height: 28px;
+    max-width: 100%;
+    min-width: 0;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    transition:
+        grid-template-columns 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+        border-color 0.22s ease,
+        background-color 0.22s ease,
+        box-shadow 0.22s ease;
+}
+
+.tab-cartridge.has-meta {
+    grid-template-columns: minmax(0, auto) 1fr;
+}
+
+/* Botão da aba integrado como metade esquerda do cartucho */
+.tab-slot .tab-btn {
+    flex: 0 1 auto;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    margin: 0;
+    border: none;
+    border-radius: 5px 0 0 5px;
+    background: transparent;
+    color: inherit;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+    cursor: pointer;
+}
+
+.tab-slot .tab-btn:hover,
+.tab-slot .tab-btn.active {
+    background: transparent;
+    color: inherit;
+}
+
+.tab-slot .tab-btn:focus-visible {
+    outline: none; /* O foco visual completo é exibido no .tab-slot */
+}
+
+/* Área clicável estendida para a aba inteira (abaixo do botão de cópia) */
+.tab-slot .tab-btn::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: 8px 8px 0 0;
+}
+
+.tab-cartridge__label {
+    display: block;
+    min-width: 0;
+    padding: 0 11px;
+    font-size: 0.88rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    line-height: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Trilho sem padding/borda que garante colapso real até 0px na coluna 0fr */
+.tab-cartridge__meta-track {
+    display: flex;
+    min-width: 0;
+    overflow: hidden;
+    border-radius: 0 5px 5px 0;
+    pointer-events: none; /* Selos estáticos delegam o clique para .tab-btn::after */
+}
+
+.tab-cartridge__meta-track--interactive {
+    position: relative;
+    z-index: 2; /* Acima de .tab-btn::after (z-index: 1), dispensando stopPropagation */
+    pointer-events: auto;
+}
+
+.tab-cartridge__meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 10px;
+    height: 100%;
+    border: none;
+    border-left: 1px solid transparent;
+    font-family: inherit;
+    line-height: 1;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease, filter 0.12s ease;
+}
+
+/* Garante precedência sobre display: inline-flex */
+.tab-cartridge__meta[hidden] {
+    display: none;
+}
+
+/* Metade direita estática: assinatura de módulo (AGRAVO) */
+.tab-cartridge__meta--static {
+    font-size: 0.66rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    user-select: none;
+}
+
+/* Metade direita interativa: botão nativo de cópia com algarismos tabulares */
+.tab-cartridge__meta--copyable {
+    font-size: 0.75rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    user-select: none;
+}
+
+.tab-cartridge__meta--copyable:focus-visible {
+    outline: 2px solid var(--cartridge-text-active, #14263a);
+    outline-offset: -3px;
+}
+
+.tab-cartridge__meta--copyable:active {
+    filter: brightness(0.94);
+}
+
+/* Ícones sobrepostos (Copiar / Check): zero reflow na troca */
+.tab-cartridge__copy-icon {
+    position: relative;
+    width: 12px;
+    height: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    pointer-events: none;
+}
+
+.tab-cartridge__copy-icon svg {
+    position: absolute;
+    inset: 0;
+    width: 12px;
+    height: 12px;
+    transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.tab-cartridge__copy-icon .icon-copy {
+    opacity: 0.55;
+    transform: scale(0.92);
+}
+
+.tab-cartridge__copy-icon .icon-check {
+    opacity: 0;
+    transform: scale(0.5);
+}
+
+.tab-cartridge__meta--copyable:hover .icon-copy,
+.tab-cartridge__meta--copyable:focus-visible .icon-copy {
+    opacity: 1;
+    transform: scale(1);
+}
+
+.tab-cartridge__meta--copyable.is-copied .icon-copy {
+    opacity: 0;
+    transform: scale(0.5);
+}
+
+.tab-cartridge__meta--copyable.is-copied .icon-check {
+    opacity: 1;
+    transform: scale(1);
+}
+
+/* Estado: Aba ATIVA (azul-marinho com verde-limão pastel luminoso) */
+.tab-slot:has(.tab-btn.active) .tab-cartridge.has-meta {
+    border-color: var(--cartridge-border-active);
+    background-color: rgba(255, 255, 255, 0.03);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+
+.tab-slot:has(.tab-btn.active) .tab-cartridge__meta {
+    background-color: var(--cartridge-accent, var(--module-primary));
+    color: var(--cartridge-text-active, var(--theme-text-on-primary));
+    border-left-color: var(--cartridge-border-active);
+}
+
+.tab-slot:has(.tab-btn.active) .tab-cartridge__meta--copyable:hover {
+    background-color: var(--cartridge-accent-hover, var(--module-border));
+}
+
+/* Estado: Aba INATIVA (cinza-azulado com verde pastel suave e contido) */
+.tab-slot:not(:has(.tab-btn.active)) .tab-cartridge.has-meta {
+    border-color: var(--cartridge-border-inactive);
+}
+
+.tab-slot:not(:has(.tab-btn.active)) .tab-cartridge__meta {
+    background-color: var(--cartridge-bg-inactive);
+    color: var(--cartridge-ink-inactive);
+    border-left-color: var(--cartridge-border-inactive);
+}
+
+.tab-slot:not(:has(.tab-btn.active)):hover .tab-cartridge.has-meta {
+    border-color: var(--cartridge-border-inactive-hover);
+}
+
+.tab-slot:not(:has(.tab-btn.active)):hover .tab-cartridge__meta {
+    background-color: var(--cartridge-bg-inactive-hover);
+}
+
+/* Ao mirar diretamente o botão copiável na aba inativa, ilumina para o verde-limão pastel */
+.tab-slot:not(:has(.tab-btn.active)) .tab-cartridge__meta--copyable:hover,
+.tab-slot:not(:has(.tab-btn.active)) .tab-cartridge__meta--copyable:focus-visible {
+    background-color: var(--cartridge-accent, var(--module-primary));
+    color: var(--cartridge-text-active, var(--theme-text-on-primary));
+    border-left-color: var(--cartridge-border-active);
+}
+
+/* Confirmação temporária de cópia (sem !important) */
+.tab-slot .tab-cartridge.has-meta .tab-cartridge__meta--copyable.is-copied,
+.tab-slot .tab-cartridge.has-meta .tab-cartridge__meta--copyable.is-copied:hover {
+    background-color: var(--semantic-success);
+    color: #ffffff;
+    border-left-color: rgba(255, 255, 255, 0.25);
+}
+
+/* Adaptação para janelas estreitas (ex.: tela dividida ao lado do PJe) */
+@media (max-width: 768px) {
+    .tab-cartridge { height: 26px; }
+    .tab-cartridge__label { padding: 0 8px; font-size: 0.82rem; }
+    .tab-cartridge__meta { padding: 0 7px; gap: 0; font-size: 0.7rem; }
+    .tab-cartridge__copy-icon { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tab-slot,
+    .tab-cartridge,
+    .tab-cartridge__meta,
+    .tab-cartridge__copy-icon svg {
+        transition: none;
+    }
+}
+
+/* @deprecated Mantido temporariamente por retrocompatibilidade */
 .tab-module-badge {
     padding: 3px 8px;
     border-radius: 12px;
@@ -400,7 +711,7 @@ body.theme-anotacoes-jasmine {
     line-height: 1;
 }
 
-/* Paleta de Cor: Embargos de Declaração */
+/* @deprecated Paleta de Cor legada: Embargos de Declaração */
 .badge-ed {
     background-color: #D500B5; /* Fúcsia */
     color: #FFFFFF;            /* Fonte Branca */
@@ -881,7 +1192,7 @@ body #btn-lembretes-tarefa.has-tasks:not(:disabled) svg {
     stroke: #000000;
 }
 
-/* Paleta de Cor: Agravo de Instrumento */
+/* @deprecated Paleta de Cor legada: Agravo de Instrumento */
 .badge-ai {
     background-color: #A3E635; /* Verde-Limão */
     color: #000000;            /* Fonte Preta */
