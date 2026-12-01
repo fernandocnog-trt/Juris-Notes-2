@@ -27,7 +27,10 @@ window.SplashScreenManager = (function() {
     let splashEl = null;
     let textEl = null;
     const DEFAULT_TEXT = "Organizar ideias. Fazer justiça.";
+    const SPLASH_FADE_CLEAR_MS = 320; // Ponto do fade-out de 480ms em que o cabeçalho já está nítido
     let initialLoadPromise = null;
+    let _hideStartedAt = 0;
+    const _pendingExitEntries = new Set();
 
     function init() {
         splashEl = document.getElementById('juris-splash');
@@ -35,21 +38,41 @@ window.SplashScreenManager = (function() {
         initialLoadPromise = new Promise(resolve => setTimeout(resolve, 1500));
     }
 
+    function _dispararSaidaPendente(delayMs) {
+        if (_pendingExitEntries.size === 0) return;
+        const entradas = Array.from(_pendingExitEntries);
+        _pendingExitEntries.clear();
+        entradas.forEach(entry => {
+            if (entry.cancelled) return;
+            entry.timerId = setTimeout(() => {
+                entry.timerId = null;
+                if (!entry.cancelled) entry.cb();
+            }, delayMs);
+        });
+    }
+
     async function showWithYield(mensagem = DEFAULT_TEXT) {
         if (!splashEl) return;
+        _hideStartedAt = 0;
         if (textEl) textEl.textContent = mensagem;
         splashEl.classList.remove('is-hidden');
         return new Promise(resolve => {
             requestAnimationFrame(() => {
                 requestAnimationFrame(() => {
-                    setTimeout(resolve, 50); 
+                    setTimeout(resolve, 50);
                 });
             });
         });
     }
 
     function hide() {
-        if (splashEl) splashEl.classList.add('is-hidden');
+        if (!splashEl) return;
+        const estavaAberta = !splashEl.classList.contains('is-hidden');
+        splashEl.classList.add('is-hidden');
+        if (estavaAberta) {
+            _hideStartedAt = performance.now();
+            _dispararSaidaPendente(240);
+        }
     }
 
     async function hideInitialLoad() {
@@ -57,7 +80,50 @@ window.SplashScreenManager = (function() {
         hide();
     }
 
-    return { init, showWithYield, hide, hideInitialLoad };
+    /**
+     * Executa `cb` somente quando a splash não estiver mais encobrindo a interface
+     * (cobre splash aberta, fade-out em curso de 480ms e splash já oculta).
+     * Retorna uma função `cancel()` para abortar a execução se o estado mudar antes.
+     */
+    function aguardarSaidaVisual(cb) {
+        const entry = { cb, cancelled: false, timerId: null, rafId: null };
+        const cancel = () => {
+            entry.cancelled = true;
+            _pendingExitEntries.delete(entry);
+            if (entry.timerId !== null) clearTimeout(entry.timerId);
+            if (entry.rafId !== null) cancelAnimationFrame(entry.rafId);
+        };
+
+        const prefereSemAnimacao = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (!splashEl || prefereSemAnimacao) {
+            cb();
+            return cancel;
+        }
+
+        const estaAberta = !splashEl.classList.contains('is-hidden');
+        if (estaAberta) {
+            _pendingExitEntries.add(entry);
+            return cancel;
+        }
+
+        const decorrido = _hideStartedAt > 0 ? (performance.now() - _hideStartedAt) : SPLASH_FADE_CLEAR_MS;
+        const restante = Math.max(0, Math.round(SPLASH_FADE_CLEAR_MS - decorrido));
+
+        if (restante > 16) {
+            entry.timerId = setTimeout(() => {
+                entry.timerId = null;
+                if (!entry.cancelled) cb();
+            }, restante);
+        } else {
+            entry.rafId = requestAnimationFrame(() => {
+                entry.rafId = null;
+                if (!entry.cancelled) cb();
+            });
+        }
+        return cancel;
+    }
+
+    return { init, showWithYield, hide, hideInitialLoad, aguardarSaidaVisual };
 })();
 
 /* ================================================
@@ -184,6 +250,147 @@ let _tempHighlightState = {
     rects: null,
     paginaFisica: null
 };
+
+/* ================================================
+   CARTUCHO DO NÚMERO DO PROCESSO (SINGLE LISTENER + SSOT)
+   ================================================ */
+let _numeroProcessoCurto = '';
+let _processoCopiedTimer = null;
+let _cancelarRevelacaoCartucho = null;
+
+/** Fonte única de verdade para módulos externos consultarem o número curto do processo. */
+window.getNumeroProcessoCurto = function() {
+    return _numeroProcessoCurto;
+};
+
+function _copiarTextoAreaTransferencia(texto) {
+    if (navigator.clipboard && window.isSecureContext) {
+        return navigator.clipboard.writeText(texto);
+    }
+    return new Promise((resolve, reject) => {
+        const textArea = document.createElement('textarea');
+        textArea.value = texto;
+        textArea.style.position = 'fixed';
+        textArea.style.opacity = '0';
+        document.body.appendChild(textArea);
+        textArea.focus();
+        textArea.select();
+        const executou = document.execCommand('copy');
+        document.body.removeChild(textArea);
+        if (executou) resolve();
+        else reject(new Error('Comando legado de cópia falhou'));
+    });
+}
+
+function inicializarCartuchoProcesso() {
+    const btnNumero = document.getElementById('tag-numero-processo');
+    if (!btnNumero || btnNumero.dataset.bound === 'true') return;
+    btnNumero.dataset.bound = 'true';
+
+    // Botão irmão de #tab-leitura: Enter/Espaço disparam click nativamente
+    // e o clique nunca atinge #tab-leitura (sem necessidade de stopPropagation).
+    btnNumero.addEventListener('click', async () => {
+        const numero = _numeroProcessoCurto || btnNumero.dataset.numero || '';
+        if (!numero) return;
+
+        try {
+            await _copiarTextoAreaTransferencia(numero);
+            btnNumero.classList.add('is-copied');
+
+            const liveRegion = document.getElementById('tab-copy-live-region');
+            if (liveRegion) {
+                liveRegion.textContent = '';
+                requestAnimationFrame(() => {
+                    liveRegion.textContent = `Número do processo ${numero} copiado.`;
+                });
+            }
+
+            clearTimeout(_processoCopiedTimer);
+            _processoCopiedTimer = setTimeout(() => {
+                btnNumero.classList.remove('is-copied');
+            }, 1600);
+
+            exibirToast(`Processo ${numero} copiado!`, 'sucesso');
+        } catch (err) {
+            console.warn('[AppCore] Erro no Clipboard API:', err);
+            exibirToast('Seu navegador bloqueou a cópia. Copie manualmente.', 'erro');
+        }
+    });
+}
+
+function definirNumeroProcesso(numeroCurto) {
+    const numero = typeof numeroCurto === 'string' ? numeroCurto.trim() : '';
+    if (!numero) {
+        limparNumeroProcesso();
+        return;
+    }
+
+    const btnNumero = document.getElementById('tag-numero-processo');
+    const valorEl = document.getElementById('tag-numero-processo-valor');
+    const cartucho = document.getElementById('cartridge-processo');
+    const track = document.getElementById('cartridge-processo-track');
+
+    _numeroProcessoCurto = numero;
+    if (!btnNumero) return;
+
+    clearTimeout(_processoCopiedTimer);
+    if (_cancelarRevelacaoCartucho) {
+        _cancelarRevelacaoCartucho();
+        _cancelarRevelacaoCartucho = null;
+    }
+
+    const jaEstavaExpandido = Boolean(cartucho && cartucho.classList.contains('has-meta'));
+
+    // Popula o dado e remove hidden imediatamente para manter SSOT e DOM sincronizados
+    if (valorEl) valorEl.textContent = numero;
+    btnNumero.dataset.numero = numero;
+    btnNumero.classList.remove('is-copied');
+    btnNumero.title = `Clique para copiar ${numero} (sem sair da aba atual)`;
+    btnNumero.setAttribute('aria-label', `Copiar número do processo ${numero}`);
+    btnNumero.hidden = false;
+    btnNumero.style.display = 'inline-flex';
+    if (track) track.inert = false;
+
+    if (!cartucho) return;
+
+    if (jaEstavaExpandido) {
+        cartucho.classList.add('has-meta');
+        return;
+    }
+
+    // Expande 0fr -> 1fr somente quando a splash já liberou a visualização da barra superior
+    _cancelarRevelacaoCartucho = SplashScreenManager.aguardarSaidaVisual(() => {
+        _cancelarRevelacaoCartucho = null;
+        if (_numeroProcessoCurto === numero) {
+            cartucho.classList.add('has-meta');
+        }
+    });
+}
+
+function limparNumeroProcesso() {
+    _numeroProcessoCurto = '';
+    clearTimeout(_processoCopiedTimer);
+    if (_cancelarRevelacaoCartucho) {
+        _cancelarRevelacaoCartucho();
+        _cancelarRevelacaoCartucho = null;
+    }
+
+    const btnNumero = document.getElementById('tag-numero-processo');
+    const valorEl = document.getElementById('tag-numero-processo-valor');
+    const cartucho = document.getElementById('cartridge-processo');
+    const track = document.getElementById('cartridge-processo-track');
+
+    if (cartucho) cartucho.classList.remove('has-meta');
+    if (track) track.inert = true;
+    if (valorEl) valorEl.textContent = '';
+
+    if (btnNumero) {
+        delete btnNumero.dataset.numero;
+        btnNumero.classList.remove('is-copied');
+        btnNumero.hidden = true;
+        btnNumero.style.display = 'none';
+    }
+}
 
 /* ================================================
    MOTOR GLOBAL DE SINCRONIZAÇÃO (Ponte)
@@ -2787,6 +2994,7 @@ function _analisarSumarioPjeSeNecessario(isRetomada) {
 document.addEventListener("DOMContentLoaded", () => {
     document.body.dataset.activeTab = 'leitura';
     SplashScreenManager.init();
+    inicializarCartuchoProcesso();
     
     if (window.TimeTrackerManager) {
         TimeTrackerManager.init({ getTopicos: () => topicos });
@@ -2847,42 +3055,7 @@ document.addEventListener("DOMContentLoaded", () => {
             iniciarSessaoBackup: (name, buffer) => BackupManager.iniciarSessao(name, buffer),
             habilitarFerramentas: habilitarFerramentasDeTrabalho,
             onProcessoIdentificado: (numeroCurto) => {
-                const tagProcesso = document.getElementById('tag-numero-processo');
-                if (tagProcesso) {
-                    tagProcesso.textContent = numeroCurto;
-                    tagProcesso.style.display = 'inline-block';
-                    tagProcesso.title = 'Clique para copiar';
-                    tagProcesso.classList.add('tag-clicavel-copia');
-
-                    // Clone profundo para prevenir vazamento de memória com listeners acumulados
-                    const novaTag = tagProcesso.cloneNode(true);
-                    tagProcesso.parentNode.replaceChild(novaTag, tagProcesso);
-
-                    // Evento de clique com Fallback de Clipboard
-                    novaTag.addEventListener('click', async () => {
-                        try {
-                            if (navigator.clipboard && window.isSecureContext) {
-                                await navigator.clipboard.writeText(numeroCurto);
-                            } else {
-                                // Fallback para ambientes sem contexto seguro (ex: file://)
-                                const textArea = document.createElement("textarea");
-                                textArea.value = numeroCurto;
-                                textArea.style.position = "fixed";
-                                textArea.style.opacity = "0";
-                                document.body.appendChild(textArea);
-                                textArea.focus();
-                                textArea.select();
-                                const executou = document.execCommand('copy');
-                                document.body.removeChild(textArea);
-                                if (!executou) throw new Error("Comando legado falhou");
-                            }
-                            exibirToast(`Processo ${numeroCurto} copiado!`, 'sucesso');
-                        } catch (err) {
-                            console.warn("Erro no Clipboard API:", err);
-                            exibirToast('Seu navegador bloqueou a cópia. Copie manualmente.', 'erro');
-                        }
-                    });
-                }
+                definirNumeroProcesso(numeroCurto);
                 // Define o nome de backup padrão SEM o sufixo arbitrário "_backup"
                 window._nomeArquivoSugerido = `${numeroCurto}.json`;
             },
@@ -3130,8 +3303,16 @@ function trocarAba(aba) {
     if (pdfStage) pdfStage.style.display                       = aba === 'leitura'   ? 'flex'  : 'none';
     document.getElementById('pdf-container').style.display     = aba === 'leitura'   ? 'flex'  : 'none';
     document.getElementById('history-container').style.display = aba === 'historico' ? 'block' : 'none';
-    document.getElementById('tab-leitura').classList.toggle('active',   aba === 'leitura');
-    document.getElementById('tab-historico').classList.toggle('active', aba === 'historico');
+    const tabLeituraEl = document.getElementById('tab-leitura');
+    const tabHistoricoEl = document.getElementById('tab-historico');
+    if (tabLeituraEl) {
+        tabLeituraEl.classList.toggle('active', aba === 'leitura');
+        tabLeituraEl.setAttribute('aria-pressed', String(aba === 'leitura'));
+    }
+    if (tabHistoricoEl) {
+        tabHistoricoEl.classList.toggle('active', aba === 'historico');
+        tabHistoricoEl.setAttribute('aria-pressed', String(aba === 'historico'));
+    }
 
     // O mapa pode ter sido re-renderizado com a aba oculta: realinha as conexões ao exibi-la
     if (aba === 'historico' && window.TopicsManager && typeof TopicsManager.redesenharMapa === 'function') {
@@ -3357,12 +3538,8 @@ function encerrarSessao() {
     if (badgePageEl) badgePageEl.title = 'Página sendo visualizada (clique para digitar uma página)';
     document.getElementById('pdf-upload').value = '';
 
-    // NOVO: Limpeza de Estado do Número do Processo (Evitar State Leak)
-    const tagProcesso = document.getElementById('tag-numero-processo');
-    if (tagProcesso) {
-        tagProcesso.textContent = '';
-        tagProcesso.style.display = 'none';
-    }
+    // Limpeza de Estado do Cartucho do Número do Processo (Evitar State Leak)
+    limparNumeroProcesso();
     window._nomeArquivoSugerido = null;
 
     ['btn-ferramenta-recorte', 'btn-ferramenta-texto', 'btn-ferramenta-texto-composto', 'btn-novo-topico', 'btn-encerrar-sessao', 'btn-ferramenta-audio', 'btn-ferramenta-extrator', 'btn-visao-estruturada', 'btn-visao-minuta', 'btn-atualizar-pdf', 'btn-dividir-topico', 'btn-transitar-volumes']
@@ -3406,6 +3583,7 @@ async function retomarProcesso() {
         if (window.TextCaptureManager) TextCaptureManager.limpar(true, true);
 
         topicos      = pacote.dados;
+        limparNumeroProcesso();
         modoRetomada = true;
         _sessaoPossuiAudio = pacote.metadata.possuiAudio ?? false;
 
@@ -3473,7 +3651,8 @@ async function novoProcesso(event) {
         exibirToast('Selecione um arquivo PDF válido.', 'erro');
         return;
     }
-    
+
+    limparNumeroProcesso();
     window._nomeArquivoSugerido = file.name.replace(/\.[^/.]+$/, "").toLowerCase() + ".json";
 
     if (window.PdfEngine) {
@@ -4964,6 +5143,8 @@ window.substituirPdfSessaoAtiva = async function(event) {
         await BackupManager.atualizarHashPdf(arrayBuffer);
         
         if (window.PdfEngine) {
+            // Invariante: NÃO chamar limparNumeroProcesso() no retorno de diligência, pois o processo é o mesmo.
+            // Caso a capa do PDF atualizado contenha CNJ válido, onProcessoIdentificado atualizará o valor.
             await PdfEngine.carregarPDF(file, true); // true preserva fichário e overrides
             if (typeof salvarBackupAutomatico === 'function') await salvarBackupAutomatico();
             const overridesAtivos = typeof PdfEngine.getOverridesCount === 'function' ? PdfEngine.getOverridesCount() : 0;

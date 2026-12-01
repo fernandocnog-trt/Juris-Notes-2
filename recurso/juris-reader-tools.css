@@ -765,25 +765,38 @@ body.modo-extrator-ativo #crop-overlay { display: block; cursor: crosshair; back
 /* Expansão Total das Abas Principais (Processo/Anotações) */
 .tabs-nav {
     flex: 1;
+    min-width: 0; /* Garante encolhimento real da barra em janelas estreitas */
     display: flex;
     gap: 4px;
-    align-self: stretch; /* Garante que o bloco de abas encoste no teto e no piso do cabeçalho */
-    margin-right: 12px; /* NOVO: Descola a última aba da ilha de ferramentas, criando um respiro visual */
+    align-self: stretch;
+    margin-right: 12px;
 }
 
-.tabs-nav .tab-btn {
-    flex: 1;
-    max-width: none; 
-    height: 100%; /* Força as abas a ocuparem 100% da altura disponível */
+/* Combinador filho direto (>): mantém suporte a abas legadas sem interferir em .tab-slot .tab-btn */
+.tabs-nav > .tab-btn,
+.tabs-nav > .tab-slot {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+    height: 100%;
     margin: 0;
-    padding: 0 16px; /* Padding vertical zerado: o Flexbox fará a centralização perfeita sozinho */
-    font-size: 0.95rem;
+    padding: 0 16px;
     display: flex;
     justify-content: center;
     align-items: center;
-    white-space: nowrap;
     overflow: hidden;
+}
+
+.tabs-nav > .tab-btn {
+    font-size: 0.95rem;
+    white-space: nowrap;
     text-overflow: ellipsis;
+}
+
+@media (max-width: 768px) {
+    .tabs-nav > .tab-slot {
+        padding: 0 6px;
+    }
 }
 
 /* Separador Físico da Ilha de Ferramentas */
