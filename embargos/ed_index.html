@@ -39,7 +39,7 @@
 <link rel="stylesheet" href="ed_juris-core.css?v=2.4.0">
 
 <!-- 2. Ferramentas Globais, PDF, Áudio e Modais (Ferramentas de Entrada) -->
-<link rel="stylesheet" href="ed_juris-reader-tools.css?v=3.3.0">
+<link rel="stylesheet" href="ed_juris-reader-tools.css?v=3.4.0">
 
 <!-- 3. Fichário, Timeline, Fases Metodológicas e Acervo (Síntese e Saída) -->
 <link rel="stylesheet" href="ed_juris-timeline-cards.css?v=3.2.2">
@@ -589,7 +589,7 @@
     <script>
         (async function AppBootstrapper() {
             try {
-                const APP_VERSION = '3.6.2'; // Fix agrupamento multi-link PJe + projeção 1D coluna Tipo + resiliência PecaContextManager
+                const APP_VERSION = '3.7.0'; // Expansão do catálogo de documentos ED, DocCatalog O(1), nome manual com datalist e clique único com Shift+Clique
                 const SHARED_TOOLS_VERSIONS = {
                     relatorio: '1.0.0', // Versionamento independente de ../ferramentas/juris-relatorio.*
                     prompts:   '2.2.0', // Mantém a mesma URL entre módulos para reaproveitar cache HTTP
@@ -673,7 +673,9 @@
                     'PecaContextManager.atualizarEstadoNavegacao',
                     'FavoritosPanelManager.init',
                     'FavoritosPanelManager.getState',
-                    'FavoritosPanelManager.setState'
+                    'FavoritosPanelManager.setState',
+                    'DocCatalog.resolver',
+                    'DocCatalog.listarNomesManuais'
                 ];
 
                 const contratosAusentes = CONTRATOS_CRITICOS.filter((caminho) => {
