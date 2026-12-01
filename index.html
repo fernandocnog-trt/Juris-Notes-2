@@ -230,8 +230,8 @@
             box-shadow: 0 0 8px rgba(255, 215, 0, 0.22);
             transform-origin: left center;
             transform: scaleX(0);
-            /* Fase 1: curva única contínua até 84% */
-            transition: transform 0.95s cubic-bezier(0.16, 1, 0.3, 1) 0.2s;
+            /* Fase 1 desacelerada para acompanhar ~4.1s sem estagnar antes da hora */
+            transition: transform 3.6s cubic-bezier(0.22, 1, 0.36, 1) 0.25s;
         }
 
         .splash-subtitle {
@@ -278,11 +278,11 @@
 
         /* Garantia #2: Failsafe CSS duplo caso o script principal do <body> falhe */
         .splash-run:not(.splash-done) .juris-splash {
-            animation: splash-failsafe-hide 0.5s ease 4.5s forwards;
+            animation: splash-failsafe-hide 0.5s ease 7.5s forwards;
         }
 
         .splash-run:not(.splash-done) .hub-container {
-            animation: splash-failsafe-show 0.6s ease 4.6s forwards;
+            animation: splash-failsafe-show 0.6s ease 7.6s forwards;
         }
 
         @keyframes splash-glow-breathe {
@@ -699,9 +699,9 @@
             var reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
             var FONT_CAP_MS = 450;
-            var MIN_DISPLAY_MS = reducedMotion ? 300 : 1150;
-            var MAX_WAIT_MS = 3000;
-            var HUB_OVERLAP_MS = reducedMotion ? 0 : 140;
+            var MIN_DISPLAY_MS = reducedMotion ? 350 : 4100; // +~3s em relação aos 1150ms anteriores (ajuste fino livre: ex. 3000 a 4200)
+            var MAX_WAIT_MS = 6000;                          // Sempre maior que MIN_DISPLAY_MS + margem de rede
+            var HUB_OVERLAP_MS = reducedMotion ? 0 : 160;
 
             var finishing = false;
             var dismissed = false;

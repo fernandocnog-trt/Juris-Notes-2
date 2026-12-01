@@ -43,6 +43,337 @@
 
 <!-- 3. Fichário, Timeline, Fases Metodológicas e Acervo (Síntese e Saída) -->
 <link rel="stylesheet" href="juris-timeline-cards.css?v=3.2.0">
+
+    <!-- Preload prioritário do logotipo para a Splash Screen -->
+    <link rel="preload" as="image" href="../imagens/logo.png" fetchpriority="high">
+
+    <!-- CSS Crítico da Splash Screen (unificado para RO, ED e AI via data-module) -->
+    <style id="juris-splash-critical">
+        #juris-splash.juris-splash {
+            --splash-accent: #FFD700;
+            --splash-accent-rgb: 255, 215, 0;
+            --splash-badge-text: #000000;
+
+            position: fixed;
+            inset: 0;
+            z-index: 99999;
+            background: radial-gradient(
+                circle at 50% 44%,
+                #244e7a 0%,
+                #1e4268 38%,
+                #1a3a5c 78%
+            );
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            margin: 0;
+            padding: 24px;
+            box-sizing: border-box;
+            opacity: 1;
+            visibility: visible;
+            transition: opacity 0.48s cubic-bezier(0.65, 0, 0.35, 1),
+                        visibility 0.48s cubic-bezier(0.65, 0, 0.35, 1);
+        }
+
+        /* Identidade cromática automática por módulo */
+        #juris-splash[data-module="ro"] {
+            --splash-accent: #FFD700;
+            --splash-accent-rgb: 255, 215, 0;
+            --splash-badge-text: #000000;
+        }
+        #juris-splash[data-module="ed"] {
+            --splash-accent: #D500B5;
+            --splash-accent-rgb: 213, 0, 181;
+            --splash-badge-text: #ffffff;
+        }
+        #juris-splash[data-module="ai"] {
+            --splash-accent: #A3E635;
+            --splash-accent-rgb: 163, 230, 53;
+            --splash-badge-text: #000000;
+        }
+
+        #juris-splash .splash-ambient-glow {
+            position: absolute;
+            width: min(440px, 88vw);
+            height: min(440px, 88vw);
+            border-radius: 50%;
+            background: radial-gradient(
+                circle,
+                rgba(var(--splash-accent-rgb), 0.11) 0%,
+                rgba(37, 82, 127, 0.14) 45%,
+                transparent 72%
+            );
+            pointer-events: none;
+            animation: jn-splash-breathe 2.6s ease-in-out infinite alternate;
+        }
+
+        #juris-splash .splash-content {
+            position: relative;
+            z-index: 2;
+            text-align: center;
+            color: #ffffff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            max-width: 440px;
+            width: 100%;
+            transition: opacity 0.34s cubic-bezier(0.4, 0, 1, 1),
+                        transform 0.4s cubic-bezier(0.4, 0, 1, 1);
+        }
+
+        #juris-splash.is-hidden {
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+        }
+
+        #juris-splash.is-hidden .splash-content {
+            opacity: 0;
+            transform: translateY(-8px) scale(0.97);
+        }
+
+        /* Emblema com anel orbital fino na cor oficial do módulo */
+        #juris-splash .splash-logo-wrap {
+            position: relative;
+            width: clamp(154px, 38vw, 178px);
+            height: clamp(154px, 38vw, 178px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 18px;
+        }
+
+        #juris-splash .splash-logo-ring {
+            position: absolute;
+            inset: 0;
+            border-radius: 50%;
+            border: 1px solid rgba(255, 255, 255, 0.13);
+            opacity: 0;
+        }
+
+        #juris-splash .splash-logo-ring::before {
+            content: '';
+            position: absolute;
+            inset: -1px;
+            border-radius: 50%;
+            padding: 1.5px;
+            background: conic-gradient(
+                from 0deg,
+                transparent 0deg 250deg,
+                var(--splash-accent) 332deg,
+                #ffffff 360deg
+            );
+            -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+            -webkit-mask-composite: xor;
+            mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+            mask-composite: exclude;
+            animation: jn-splash-orbit 2.1s linear infinite;
+            will-change: transform;
+        }
+
+        #juris-splash .splash-logo {
+            width: clamp(104px, 26vw, 124px);
+            max-height: clamp(104px, 26vw, 124px);
+            height: auto;
+            object-fit: contain;
+            position: relative;
+            z-index: 2;
+            margin: 0;
+            filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.35));
+            opacity: 0;
+            animation: none;
+        }
+
+        /* Selo discreto do módulo selecionado */
+        #juris-splash .splash-module-pill {
+            font-family: 'Inter', system-ui, sans-serif;
+            font-size: 0.68rem;
+            font-weight: 800;
+            letter-spacing: 1.8px;
+            text-transform: uppercase;
+            padding: 4px 12px;
+            border-radius: 999px;
+            background-color: var(--splash-accent);
+            color: var(--splash-badge-text);
+            box-shadow: 0 4px 14px rgba(var(--splash-accent-rgb), 0.25);
+            margin-bottom: 10px;
+            opacity: 0;
+        }
+
+        /* Máscara editorial para o título (protege a perna do "J" na Playfair Display) */
+        #juris-splash .splash-title-mask {
+            overflow: hidden;
+            padding: 0.08em 0.35em 0.26em;
+        }
+
+        #juris-splash .splash-title {
+            font-family: 'Playfair Display', serif;
+            font-size: 2.1rem;
+            font-weight: 700;
+            line-height: 1.25;
+            margin: 0;
+            letter-spacing: 1.5px;
+            color: #f8fafc;
+            text-shadow: 0 2px 20px rgba(10, 26, 44, 0.45);
+            opacity: 0;
+            transform: translateY(115%);
+            animation: none;
+        }
+
+        /* Barra Hairline de Progresso Real */
+        #juris-splash .splash-progress-track {
+            width: 210px;
+            height: 2.5px;
+            background: rgba(255, 255, 255, 0.14);
+            border-radius: 999px;
+            margin: 10px 0 16px 0;
+            overflow: hidden;
+            opacity: 0;
+        }
+
+        #juris-splash .splash-progress-bar {
+            width: 100%;
+            height: 100%;
+            border-radius: 999px;
+            background: linear-gradient(90deg, var(--splash-accent) 0%, #ffffff 100%);
+            box-shadow: 0 0 10px rgba(var(--splash-accent-rgb), 0.35);
+            transform-origin: left center;
+            transform: scaleX(0);
+        }
+
+        /* Frase de impacto mantida com acabamento editorial em Source Serif 4 */
+        #juris-splash .splash-slogan {
+            font-family: 'Source Serif 4', 'Playfair Display', Georgia, serif;
+            font-style: italic;
+            font-size: 1.06rem;
+            font-weight: 400;
+            letter-spacing: 0.35px;
+            line-height: 1.45;
+            color: rgba(226, 232, 240, 0.94);
+            margin: 0;
+            opacity: 0;
+            animation: none;
+        }
+
+        /* Botões de recuperação (visíveis somente se ocorrer erro crítico no Bootstrapper) */
+        #juris-splash .splash-error-actions {
+            margin-top: 20px;
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+
+        #juris-splash .splash-error-actions[hidden] {
+            display: none;
+        }
+
+        #juris-splash .splash-error-btn {
+            font-family: 'Inter', system-ui, sans-serif;
+            font-size: 0.82rem;
+            font-weight: 600;
+            padding: 8px 16px;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            background: rgba(255, 255, 255, 0.1);
+            color: #ffffff;
+            text-decoration: none;
+            cursor: pointer;
+            transition: background 0.2s ease, border-color 0.2s ease;
+        }
+
+        #juris-splash .splash-error-btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+            border-color: rgba(255, 255, 255, 0.4);
+        }
+
+        /* Estado de erro crítico */
+        #juris-splash.is-error .splash-logo-ring::before {
+            animation-play-state: paused;
+        }
+        #juris-splash.is-error .splash-progress-bar {
+            background: #f87171;
+            box-shadow: 0 0 10px rgba(248, 113, 113, 0.45);
+        }
+        #juris-splash.is-error .splash-slogan {
+            font-family: 'Inter', system-ui, sans-serif;
+            font-style: normal;
+            font-size: 0.88rem;
+            color: #fecaca;
+            opacity: 1;
+        }
+
+        /* Coreografia disparada após .splash-play */
+        .splash-play #juris-splash .splash-logo {
+            animation: jn-splash-logo 0.68s cubic-bezier(0.16, 1, 0.3, 1) 0s forwards;
+        }
+        .splash-play #juris-splash .splash-logo-ring {
+            animation: jn-splash-ring 0.72s cubic-bezier(0.16, 1, 0.3, 1) 0.05s forwards;
+        }
+        .splash-play #juris-splash .splash-module-pill {
+            animation: jn-splash-up 0.5s cubic-bezier(0.16, 1, 0.3, 1) 0.12s forwards;
+        }
+        .splash-play #juris-splash .splash-title {
+            animation: jn-splash-rise 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.18s forwards;
+        }
+        .splash-play #juris-splash .splash-progress-track {
+            animation: jn-splash-fade 0.35s ease 0.26s forwards;
+        }
+        .splash-play #juris-splash .splash-slogan {
+            animation: jn-splash-up 0.62s cubic-bezier(0.16, 1, 0.3, 1) 0.34s forwards;
+        }
+
+        @keyframes jn-splash-breathe {
+            from { transform: scale(0.93); opacity: 0.65; }
+            to   { transform: scale(1.07); opacity: 1; }
+        }
+        @keyframes jn-splash-orbit {
+            from { transform: rotate(0deg); }
+            to   { transform: rotate(360deg); }
+        }
+        @keyframes jn-splash-logo {
+            from { opacity: 0; transform: scale(0.9) translateY(6px); }
+            to   { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        @keyframes jn-splash-ring {
+            from { opacity: 0; transform: scale(0.86); }
+            to   { opacity: 1; transform: scale(1); }
+        }
+        @keyframes jn-splash-rise {
+            from { opacity: 0; transform: translateY(115%); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes jn-splash-up {
+            from { opacity: 0; transform: translateY(8px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes jn-splash-fade {
+            from { opacity: 0; }
+            to   { opacity: 1; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            #juris-splash .splash-ambient-glow,
+            #juris-splash .splash-logo-ring::before {
+                animation: none !important;
+            }
+            #juris-splash .splash-logo,
+            #juris-splash .splash-logo-ring,
+            #juris-splash .splash-module-pill,
+            #juris-splash .splash-title,
+            #juris-splash .splash-progress-track,
+            #juris-splash .splash-slogan {
+                animation: none !important;
+                opacity: 1 !important;
+                transform: none !important;
+            }
+            #juris-splash.juris-splash,
+            #juris-splash .splash-content {
+                transition-duration: 0.18s !important;
+            }
+        }
+    </style>
 </head>
 <body data-module="ro">
     
@@ -162,13 +493,36 @@
     <!-- ========================================== -->
     <!-- SPLASH SCREEN JURIS NOTES                  -->
     <!-- ========================================== -->
-    <div id="juris-splash" class="juris-splash">
+    <div id="juris-splash" class="juris-splash" data-module="ro" role="status" aria-live="polite" aria-label="Juris Notes — Carregando painel">
+        <div class="splash-ambient-glow" aria-hidden="true"></div>
         <div class="splash-content">
-            <img src="../imagens/logo.png" alt="Juris Notes Logo" class="splash-logo">
-            <!-- NOVA LINHA: Injeção do Título da Aplicação -->
-            <h1 class="splash-title">Juris Notes</h1>
+            <div class="splash-logo-wrap" aria-hidden="true">
+                <div class="splash-logo-ring"></div>
+                <img src="../imagens/logo.png" alt="" class="splash-logo" fetchpriority="high" decoding="async" onerror="this.style.display='none'">
+            </div>
+
+            <span class="splash-module-pill" aria-hidden="true">RECURSO</span>
+
+            <div class="splash-title-mask" aria-hidden="true">
+                <p class="splash-title">Juris Notes</p>
+            </div>
+
+            <div class="splash-progress-track" aria-hidden="true">
+                <div class="splash-progress-bar"></div>
+            </div>
+
             <p id="splash-dynamic-text" class="splash-slogan">Organizar ideias. Fazer justiça.</p>
-            <div class="splash-loader"></div>
+
+            <noscript>
+                <p style="font-family: Inter, sans-serif; font-size: 0.85rem; color: #fecaca; margin-top: 14px;">
+                    Ative o JavaScript no navegador para utilizar o Juris Notes.
+                </p>
+            </noscript>
+
+            <div class="splash-error-actions" hidden>
+                <button type="button" class="splash-error-btn" onclick="location.reload()">Tentar Novamente</button>
+                <a href="../index.html" class="splash-error-btn">Voltar ao Hub</a>
+            </div>
         </div>
     </div>
 
@@ -611,12 +965,16 @@
     <!-- 1.5 Bibliotecas Externas (Fora do Bootstrapper para evitar bloqueios de segurança do navegador) -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/morphdom/2.7.4/morphdom-umd.min.js"></script>
 
+    <!-- Controlador Unificado da Splash Screen dos Módulos -->
+    <script src="../ferramentas/juris-splash.js?v=1.0.0"></script>
+
     <!-- 2. Bootstrapper de Inicialização Diferida -->
     <script>
         (async function AppBootstrapper() {
-            // 1. NOVO: Marcamos o tempo exato em que o carregamento começou
-            const bootStartTime = Date.now(); 
-            
+            const splashCtrl = window.JurisSplash
+                ? window.JurisSplash.init({ minTimeMs: 2400 })
+                : null;
+
             try {
                 // PASSO 1: Injeção Idempotente de Templates e Módulos (Assets Dinâmicos com isolamento de falhas)
                 const assets = [
@@ -626,8 +984,13 @@
                     { html: '../ferramentas/juris-pangea.template.html?v=2.3.0', js: '../ferramentas/juris-pangea.js?v=2.3.0', id: 'modal-pangea-gab', required: false }
                 ];
 
+                if (splashCtrl) splashCtrl.setTotalSteps(assets.length + 21);
+
                 for (const asset of assets) {
-                    if (document.getElementById(asset.id)) continue;
+                    if (document.getElementById(asset.id)) {
+                        if (splashCtrl) splashCtrl.advance();
+                        continue;
+                    }
                     try {
                         const res = await fetch(asset.html);
                         if (!res.ok) throw new Error(`Status HTTP ${res.status} em ${asset.html}`);
@@ -637,6 +1000,8 @@
                     } catch (assetErr) {
                         if (asset.required) throw assetErr;
                         console.warn(`⚠️ Ferramenta opcional indisponível (${asset.id}):`, assetErr);
+                    } finally {
+                        if (splashCtrl) splashCtrl.advance();
                     }
                 }
                 
@@ -668,47 +1033,38 @@
                     await new Promise((resolve, reject) => {
                         const script = document.createElement('script');
                         script.src = src;
-                        script.async = false; 
+                        script.async = false;
                         script.onload = resolve;
                         script.onerror = () => reject(new Error(`O arquivo não foi encontrado ou foi bloqueado: ${src}`));
                         document.body.appendChild(script);
                     });
+                    if (splashCtrl) splashCtrl.advance();
                 }
 
                 // PASSO 3: Disparo de Gatilho de Inicialização
                 window.document.dispatchEvent(new Event('DOMContentLoaded', { bubbles: true, cancelable: true }));
                 window.dispatchEvent(new Event('load', { bubbles: true, cancelable: true }));
 
-                // PASSO 4: Coreografia do Splash Screen garantida
-                const MIN_SPLASH_TIME = 2200; // Tempo mínimo de tela (2.2 segundos) para as animações CSS terminarem
-                const elapsedTime = Date.now() - bootStartTime;
-                // Calcula quanto tempo ainda precisamos esperar (se o carregamento foi muito rápido)
-                const timeToWait = Math.max(0, MIN_SPLASH_TIME - elapsedTime);
-
-                setTimeout(() => {
+                // PASSO 4: Conclusão coordenada da Splash Screen
+                if (splashCtrl) {
+                    splashCtrl.advance();
+                    await splashCtrl.finish();
+                } else {
                     const splash = document.getElementById('juris-splash');
-                    if (splash) {
-                        const finalizeSplash = (e) => {
-                            if (e && e.propertyName !== 'opacity' && e.propertyName !== 'visibility') return;
-                            splash.style.display = 'none';
-                            splash.remove(); 
-                        };
+                    if (splash) splash.remove();
+                }
 
-                        splash.addEventListener('transitionend', finalizeSplash, { once: true });
-                        splash.classList.add('is-hidden');
-
-                        // Failsafe: se a aba estiver em segundo plano e a animação não rodar
-                        setTimeout(() => {
-                            if (document.body.contains(splash)) finalizeSplash();
-                        }, 600);
-                    }
-                    console.log('🚀 Juris Notes inicializado com sucesso via Bootstrapper.');
-                }, timeToWait);
+                console.log('🚀 Juris Notes inicializado com sucesso via Bootstrapper.');
 
             } catch (error) {
                 console.error('🚨 Erro Crítico na Inicialização:', error.message || error);
-                const splashText = document.getElementById('splash-dynamic-text');
-                if(splashText) splashText.innerText = "Erro ao carregar o sistema: " + (error.message || "Verifique o Console (F12).");
+                const msg = 'Erro ao carregar o sistema: ' + (error.message || 'Verifique o Console (F12).');
+                if (splashCtrl) {
+                    splashCtrl.fail(msg);
+                } else {
+                    const splashText = document.getElementById('splash-dynamic-text');
+                    if (splashText) splashText.innerText = msg;
+                }
             }
         })();
     </script>
