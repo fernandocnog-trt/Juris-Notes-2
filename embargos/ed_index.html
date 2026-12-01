@@ -36,10 +36,10 @@
 </script>
     
     <!-- 1. Estilos Base, Variáveis Globais e Estrutura Principal (Core) -->
-<link rel="stylesheet" href="ed_juris-core.css?v=2.4.0">
+<link rel="stylesheet" href="ed_juris-core.css?v=2.5.0">
 
 <!-- 2. Ferramentas Globais, PDF, Áudio e Modais (Ferramentas de Entrada) -->
-<link rel="stylesheet" href="ed_juris-reader-tools.css?v=3.4.0">
+<link rel="stylesheet" href="ed_juris-reader-tools.css?v=3.5.0">
 
 <!-- 3. Fichário, Timeline, Fases Metodológicas e Acervo (Síntese e Saída) -->
 <link rel="stylesheet" href="ed_juris-timeline-cards.css?v=3.2.2">
@@ -714,13 +714,47 @@
     <div class="main-content">
         <div class="tabs" role="navigation" aria-label="Navegação Principal">
             
+            <!-- Envelopamento das Abas de Navegação (Cartucho Bipartido — Botões Irmãos — ED) -->
             <div class="tabs-nav">
-                <button class="tab-btn active" id="tab-leitura" onclick="trocarAba('leitura')">
-                    Processo <span id="tag-numero-processo" class="tab-module-badge badge-ed" style="display: none; margin-left: 6px; font-size: 0.65rem;"></span>
-                </button>
-                <button class="tab-btn" id="tab-historico" onclick="trocarAba('historico')">
-                    Anotações <span class="tab-module-badge badge-ed">EMBARGOS DE DECLARAÇÃO</span>
-                </button>
+                <div class="tab-slot" data-tab="leitura">
+                    <div class="tab-cartridge" id="cartridge-processo">
+                        <button type="button"
+                                class="tab-btn active"
+                                id="tab-leitura"
+                                aria-pressed="true"
+                                onclick="trocarAba('leitura')">
+                            <span class="tab-cartridge__label">Processo</span>
+                        </button>
+                        <span class="tab-cartridge__meta-track tab-cartridge__meta-track--interactive"
+                              id="cartridge-processo-track"
+                              inert>
+                            <button type="button"
+                                    id="tag-numero-processo"
+                                    class="tab-cartridge__meta tab-cartridge__meta--copyable"
+                                    aria-label="Copiar número do processo"
+                                    hidden
+                                    style="display: none;"><span class="tab-cartridge__value" id="tag-numero-processo-valor"></span><span class="tab-cartridge__copy-icon" aria-hidden="true"><svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><svg class="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span></button>
+                        </span>
+                    </div>
+                </div>
+
+                <div class="tab-slot" data-tab="historico">
+                    <div class="tab-cartridge has-meta" id="cartridge-anotacoes">
+                        <button type="button"
+                                class="tab-btn"
+                                id="tab-historico"
+                                aria-pressed="false"
+                                aria-label="Anotações — Embargos de Declaração"
+                                onclick="trocarAba('historico')">
+                            <span class="tab-cartridge__label">Anotações</span>
+                        </button>
+                        <span class="tab-cartridge__meta-track">
+                            <span class="tab-cartridge__meta tab-cartridge__meta--static" aria-hidden="true"><span class="tab-cartridge__static-text">EMBARGOS DE DECLARAÇÃO</span></span>
+                        </span>
+                    </div>
+                </div>
+
+                <span id="tab-copy-live-region" class="sr-only" aria-live="polite" aria-atomic="true"></span>
             </div>
             
             <!-- Nova Ilha de Ferramentas Minimalista no Header (ED) -->
@@ -950,7 +984,7 @@
                 : null;
 
             try {
-                const APP_VERSION = '3.7.0'; // Expansão do catálogo de documentos ED, DocCatalog O(1), nome manual com datalist e clique único com Shift+Clique
+                const APP_VERSION = '3.8.0'; // Cartucho bipartido das abas superiores (botões irmãos, fúcsia ED e sincronização com splash)
                 const SHARED_TOOLS_VERSIONS = {
                     relatorio: '1.0.0', // Versionamento independente de ../ferramentas/juris-relatorio.*
                     prompts:   '2.2.0', // Mantém a mesma URL entre módulos para reaproveitar cache HTTP
