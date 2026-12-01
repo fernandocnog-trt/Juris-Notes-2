@@ -13,6 +13,30 @@
     <!-- Ícones / Favicon -->
     <link rel="icon" href="imagens/favicon.ico">
 
+    <!-- Pré-carregamento prioritário do emblema da Splash -->
+    <link rel="preload" as="image" href="imagens/logo.png" fetchpriority="high">
+
+    <!-- Garantia #1: se o JavaScript estiver desabilitado, o Hub abre imediatamente -->
+    <noscript>
+        <style>
+            .juris-splash { display: none !important; }
+        </style>
+    </noscript>
+
+    <!-- Gate síncrono pré-pintura: decide se roda a Splash ou pula sem flash na mesma sessão -->
+    <script>
+        (function () {
+            var root = document.documentElement;
+            var seen = false;
+            try {
+                seen = sessionStorage.getItem('jn-splash') === '1';
+            } catch (e) {
+                /* Modo privado restrito: mantém fluxo normal sem interromper a carga */
+            }
+            root.classList.add(seen ? 'splash-skip' : 'splash-run');
+        })();
+    </script>
+
     <style>
         :root {
             /* Cores Base do Sistema Extraídas do seu CSS */
@@ -34,7 +58,8 @@
         body {
             margin: 0;
             padding: 0;
-            height: 100vh;
+            min-height: 100vh;
+            min-height: 100dvh;
             background-color: var(--trt-blue); /* Fundo Escuro Oficial */
             font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
             -webkit-font-smoothing: antialiased;
@@ -42,36 +67,318 @@
             display: flex;
             flex-direction: column;
             align-items: center;
-            justify-content: center;
-            overflow-y: auto; /* CORREÇÃO: Evita corte dos cards em telas menores */
+            overflow-y: auto;
             color: #ffffff; /* Texto claro por padrão */
         }
 
         /* Splash Screen */
-        .juris-splash {
-            position: fixed; inset: 0; z-index: 9999;
-            background-color: var(--trt-blue);
-            display: flex; align-items: center; justify-content: center;
-            transition: opacity 0.6s ease, visibility 0.6s ease;
+        /* Pulo imediato em retornos na mesma sessão (zero flash) */
+        .splash-skip .juris-splash {
+            display: none !important;
         }
-        .juris-splash.is-hidden { opacity: 0; visibility: hidden; pointer-events: none; }
-        .splash-content { text-align: center; color: #ffffff; display: flex; flex-direction: column; align-items: center; }
-        .splash-logo { width: 140px; height: auto; animation: fade-in 1s forwards; }
-        .splash-title { font-family: 'Playfair Display', serif; font-size: 1.8rem; font-weight: 700; margin-top: 12px; letter-spacing: 1.5px; }
-        .splash-content p { font-family: 'Inter', system-ui, sans-serif; font-size: 0.92rem; color: #cbd5e1; margin-top: 4px; }
-        
-        @keyframes fade-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+        .juris-splash {
+            position: fixed;
+            inset: 0;
+            z-index: 9999;
+            /* Gradiente converge exatamente para --trt-blue nas bordas: zero salto de luminosidade */
+            background: radial-gradient(
+                circle at 50% 44%,
+                #244e7a 0%,
+                #1e4268 38%,
+                var(--trt-blue, #1a3a5c) 78%
+            );
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            transition: opacity 0.45s cubic-bezier(0.65, 0, 0.35, 1),
+                        visibility 0.45s cubic-bezier(0.65, 0, 0.35, 1);
+        }
+
+        /* Luz ambiente suave que dá profundidade sem pesar na GPU */
+        .splash-ambient-glow {
+            position: absolute;
+            width: min(440px, 88vw);
+            height: min(440px, 88vw);
+            border-radius: 50%;
+            background: radial-gradient(
+                circle,
+                rgba(255, 215, 0, 0.08) 0%,
+                rgba(37, 82, 127, 0.14) 45%,
+                transparent 72%
+            );
+            pointer-events: none;
+            animation: splash-glow-breathe 2.4s ease-in-out infinite alternate;
+        }
+
+        .splash-content {
+            position: relative;
+            z-index: 2;
+            text-align: center;
+            color: #ffffff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            transition: opacity 0.32s cubic-bezier(0.4, 0, 1, 1),
+                        transform 0.38s cubic-bezier(0.4, 0, 1, 1);
+        }
+
+        /* Saída coordenada: conteúdo recua sutilmente enquanto o fundo dissolve */
+        .juris-splash.is-hidden {
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+        }
+
+        .juris-splash.is-hidden .splash-content {
+            opacity: 0;
+            transform: translateY(-8px) scale(0.97);
+        }
+
+        /* Emblema com dimensões fluidas: preserva imponência do logo e garante CLS = 0 */
+        .splash-logo-wrap {
+            position: relative;
+            width: clamp(158px, 42vw, 184px);
+            height: clamp(158px, 42vw, 184px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 18px;
+        }
+
+        .splash-logo-ring {
+            position: absolute;
+            inset: 0;
+            border-radius: 50%;
+            border: 1px solid rgba(255, 255, 255, 0.13);
+            opacity: 0;
+        }
+
+        /* Filete luminoso vazado via mask-composite; único elemento com will-change contínuo */
+        .splash-logo-ring::before {
+            content: '';
+            position: absolute;
+            inset: -1px;
+            border-radius: 50%;
+            padding: 1.5px;
+            background: conic-gradient(
+                from 0deg,
+                transparent 0deg 250deg,
+                rgba(255, 215, 0, 0.88) 332deg,
+                #ffffff 360deg
+            );
+            -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+            -webkit-mask-composite: xor;
+            mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+            mask-composite: exclude;
+            animation: splash-orbit 2.1s linear infinite;
+            will-change: transform;
+        }
+
+        .splash-logo {
+            width: clamp(108px, 28vw, 128px);
+            max-height: clamp(108px, 28vw, 128px);
+            height: auto;
+            object-fit: contain;
+            position: relative;
+            z-index: 2;
+            filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.35));
+            opacity: 0;
+        }
+
+        /* Máscara editorial com respiro inferior generoso para proteger a perna do "J" da Playfair */
+        .splash-title-mask {
+            overflow: hidden;
+            padding: 0.08em 0.35em 0.28em;
+        }
+
+        .splash-title {
+            font-family: 'Playfair Display', serif;
+            font-size: 2.15rem;
+            font-weight: 700;
+            line-height: 1.25;
+            margin: 0;
+            letter-spacing: 1.6px;
+            color: #f8fafc;
+            text-shadow: 0 2px 20px rgba(10, 26, 44, 0.45);
+            opacity: 0;
+            transform: translateY(115%);
+        }
+
+        /* Barra Hairline Tricolor em Duas Fases (sem keyframes -> sem engasgo ou conflito de cascata) */
+        .splash-progress-track {
+            width: 196px;
+            height: 2px;
+            background: rgba(255, 255, 255, 0.13);
+            border-radius: 999px;
+            margin: 10px 0 12px 0;
+            overflow: hidden;
+            opacity: 0;
+        }
+
+        .splash-progress-bar {
+            width: 100%;
+            height: 100%;
+            border-radius: 999px;
+            background: linear-gradient(
+                90deg,
+                var(--color-ro-bg, #FFD700) 0%,
+                var(--color-ed-bg, #D500B5) 50%,
+                var(--color-ai-bg, #A3E635) 100%
+            );
+            box-shadow: 0 0 8px rgba(255, 215, 0, 0.22);
+            transform-origin: left center;
+            transform: scaleX(0);
+            /* Fase 1: curva única contínua até 84% */
+            transition: transform 0.95s cubic-bezier(0.16, 1, 0.3, 1) 0.2s;
+        }
+
+        .splash-subtitle {
+            font-family: 'Inter', system-ui, sans-serif;
+            font-size: 0.78rem;
+            font-weight: 400;
+            text-transform: uppercase;
+            letter-spacing: 2.5px;
+            color: rgba(203, 213, 225, 0.88);
+            margin: 0;
+            opacity: 0;
+        }
+
+        /* Coreografia disparada apenas após .splash-play (fonte carregada ou cap atingido) */
+        .splash-play .splash-logo-ring {
+            animation: splash-ring-in 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.04s forwards;
+        }
+
+        .splash-play .splash-logo {
+            animation: splash-logo-reveal 0.68s cubic-bezier(0.16, 1, 0.3, 1) 0s forwards;
+        }
+
+        .splash-play .splash-title {
+            animation: splash-title-rise 0.62s cubic-bezier(0.16, 1, 0.3, 1) 0.14s forwards;
+        }
+
+        .splash-play .splash-progress-track {
+            animation: splash-fade-only 0.35s ease 0.2s forwards;
+        }
+
+        .splash-play .splash-progress-bar {
+            transform: scaleX(0.84);
+        }
+
+        /* Fase 2: ativada pelo JS somente quando tempo mínimo + recursos estiverem prontos */
+        .splash-play .splash-progress-bar.is-complete {
+            transform: scaleX(1);
+            transition: transform 0.22s cubic-bezier(0.25, 1, 0.5, 1) 0s;
+        }
+
+        .splash-play .splash-subtitle {
+            animation: splash-subtitle-in 0.52s ease 0.26s forwards;
+        }
+
+        /* Garantia #2: Failsafe CSS duplo caso o script principal do <body> falhe */
+        .splash-run:not(.splash-done) .juris-splash {
+            animation: splash-failsafe-hide 0.5s ease 4.5s forwards;
+        }
+
+        .splash-run:not(.splash-done) .hub-container {
+            animation: splash-failsafe-show 0.6s ease 4.6s forwards;
+        }
+
+        @keyframes splash-glow-breathe {
+            from { transform: scale(0.93); opacity: 0.65; }
+            to   { transform: scale(1.07); opacity: 1; }
+        }
+
+        @keyframes splash-ring-in {
+            from { opacity: 0; transform: scale(0.86); }
+            to   { opacity: 1; transform: scale(1); }
+        }
+
+        @keyframes splash-orbit {
+            from { transform: rotate(0deg); }
+            to   { transform: rotate(360deg); }
+        }
+
+        @keyframes splash-logo-reveal {
+            from { opacity: 0; transform: scale(0.9) translateY(6px); }
+            to   { opacity: 1; transform: scale(1) translateY(0); }
+        }
+
+        @keyframes splash-title-rise {
+            from { opacity: 0; transform: translateY(115%); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+
+        @keyframes splash-fade-only {
+            from { opacity: 0; }
+            to   { opacity: 1; }
+        }
+
+        @keyframes splash-subtitle-in {
+            from { opacity: 0; transform: translateY(6px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+
+        @keyframes splash-failsafe-hide {
+            to { opacity: 0; visibility: hidden; pointer-events: none; }
+        }
+
+        @keyframes splash-failsafe-show {
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+
+        /* Acessibilidade: respeito à preferência de movimento reduzido */
+        @media (prefers-reduced-motion: reduce) {
+            .splash-ambient-glow,
+            .splash-logo-ring::before {
+                animation: none !important;
+            }
+            .splash-logo-ring,
+            .splash-logo,
+            .splash-title,
+            .splash-progress-track,
+            .splash-subtitle {
+                animation: none !important;
+                opacity: 1 !important;
+                transform: none !important;
+            }
+            .splash-progress-bar {
+                transition-duration: 0.01ms !important;
+                transition-delay: 0ms !important;
+                transform: scaleX(1) !important;
+            }
+            .juris-splash,
+            .splash-content,
+            .hub-container {
+                transition-duration: 0.18s !important;
+            }
+        }
 
         /* Painel do Hub */
         .hub-container {
             text-align: center;
-            max-width: 1200px; /* CORREÇÃO: Alargado para caber 3 cards na grade */
+            max-width: 1200px;
             width: 100%;
-            padding: 20px;
-            animation: fade-in 1s ease 0.5s both;
+            box-sizing: border-box;
+            padding: 24px 20px;
+            margin: auto 0; /* Centraliza com segurança sem cortar o topo em viewports baixos */
             display: flex;
             flex-direction: column;
             align-items: center;
+        }
+
+        /* O Hub só inicia oculto quando o <head> confirmou JS ativo e splash ativa */
+        .splash-run .hub-container {
+            opacity: 0;
+            transform: translateY(12px) scale(0.988);
+            transition: opacity 0.55s cubic-bezier(0.16, 1, 0.3, 1),
+                        transform 0.55s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        .splash-run.splash-done .hub-container {
+            opacity: 1;
+            transform: translateY(0) scale(1);
         }
 
         .hub-header {
@@ -295,11 +602,31 @@
 <body>
 
     <!-- Splash Screen Inicial -->
-    <div id="juris-splash" class="juris-splash">
+    <div id="juris-splash" class="juris-splash" role="status" aria-live="polite" aria-label="Juris Notes — Carregando Módulos">
+        <div class="splash-ambient-glow" aria-hidden="true"></div>
         <div class="splash-content">
-            <img src="imagens/logo.png" alt="Juris Notes Logo" class="splash-logo" onerror="this.style.display='none'">
-            <h1 class="splash-title">Juris Notes</h1>
-            <p style="font-weight: 300; letter-spacing: 1.5px;">Carregando Módulos...</p>
+            <div class="splash-logo-wrap" aria-hidden="true">
+                <div class="splash-logo-ring"></div>
+                <!-- Dica opcional de deploy: adicione width/height intrínsecos reais de logo.png -->
+                <img
+                    src="imagens/logo.png"
+                    alt=""
+                    class="splash-logo"
+                    fetchpriority="high"
+                    decoding="async"
+                    onerror="this.style.display='none'"
+                >
+            </div>
+
+            <div class="splash-title-mask" aria-hidden="true">
+                <p class="splash-title">Juris Notes</p>
+            </div>
+
+            <div class="splash-progress-track" aria-hidden="true">
+                <div class="splash-progress-bar"></div>
+            </div>
+
+            <p class="splash-subtitle" aria-hidden="true">Carregando Módulos...</p>
         </div>
     </div>
 
@@ -356,12 +683,163 @@
     </div>
 
     <script>
-        // Remove a Splash Screen suavemente após 1.5 segundos
-        document.addEventListener("DOMContentLoaded", () => {
-            setTimeout(() => {
-                document.getElementById('juris-splash').classList.add('is-hidden');
-            }, 1500);
-        });
+        (function initSplashScreen() {
+            var root = document.documentElement;
+            var splash = document.getElementById('juris-splash');
+            var hub = document.querySelector('.hub-container');
+
+            /* Se a splash foi pulada pelo <head> ou o elemento não existe, apenas limpa o DOM */
+            if (!splash || root.classList.contains('splash-skip')) {
+                if (splash && splash.parentNode) splash.remove();
+                root.classList.add('splash-done');
+                return;
+            }
+
+            var bar = splash.querySelector('.splash-progress-bar');
+            var reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+            var FONT_CAP_MS = 450;
+            var MIN_DISPLAY_MS = reducedMotion ? 300 : 1150;
+            var MAX_WAIT_MS = 3000;
+            var HUB_OVERLAP_MS = reducedMotion ? 0 : 140;
+
+            var finishing = false;
+            var dismissed = false;
+            var cleaned = false;
+
+            function markSessionSeen() {
+                try {
+                    sessionStorage.setItem('jn-splash', '1');
+                } catch (e) {
+                    /* Ignora indisponibilidade de storage em modo privado */
+                }
+            }
+
+            function releaseHub() {
+                if (hub) hub.inert = false;
+                root.classList.add('splash-done');
+            }
+
+            function dismissSplash() {
+                if (dismissed) return;
+                dismissed = true;
+
+                markSessionSeen();
+                splash.classList.add('is-hidden');
+
+                /* Entrada sobreposta do Hub durante a dissolução da splash */
+                if (HUB_OVERLAP_MS === 0) {
+                    releaseHub();
+                } else {
+                    setTimeout(releaseHub, HUB_OVERLAP_MS);
+                }
+
+                function cleanup() {
+                    if (cleaned) return;
+                    cleaned = true;
+                    splash.removeEventListener('transitionend', onTransitionEnd);
+                    if (splash.parentNode) splash.remove();
+                }
+
+                function onTransitionEnd(event) {
+                    if (event.target === splash && event.propertyName === 'opacity') {
+                        cleanup();
+                    }
+                }
+
+                splash.addEventListener('transitionend', onTransitionEnd);
+                setTimeout(cleanup, 650);
+            }
+
+            function completeBarAndDismiss() {
+                if (finishing) return;
+                finishing = true;
+
+                if (reducedMotion || !bar) {
+                    dismissSplash();
+                    return;
+                }
+
+                var barDone = false;
+                function proceed() {
+                    if (barDone) return;
+                    barDone = true;
+                    bar.removeEventListener('transitionend', onBarEnd);
+                    dismissSplash();
+                }
+
+                function onBarEnd(event) {
+                    if (event.target === bar && event.propertyName === 'transform') {
+                        proceed();
+                    }
+                }
+
+                bar.addEventListener('transitionend', onBarEnd);
+                bar.classList.add('is-complete');
+                setTimeout(proceed, 260);
+            }
+
+            try {
+                /* Impede foco via teclado nos cards do Hub enquanto a splash cobre a tela */
+                if (hub) hub.inert = true;
+
+                /* Garantia absoluta em JS: mesmo que alguma Promise jamais resolva, libera a tela */
+                var safetyTimer = setTimeout(completeBarAndDismiss, MAX_WAIT_MS);
+
+                /* Carregamento explícito da fonte do título (mais confiável que document.fonts.ready) */
+                var fontLoad = (document.fonts && typeof document.fonts.load === 'function')
+                    ? document.fonts.load('700 1em "Playfair Display"').catch(function () {})
+                    : Promise.resolve();
+
+                var fontGate = Promise.race([
+                    fontLoad,
+                    new Promise(function (resolve) { setTimeout(resolve, FONT_CAP_MS); })
+                ]);
+
+                var windowLoaded = document.readyState === 'complete'
+                    ? Promise.resolve()
+                    : new Promise(function (resolve) {
+                        window.addEventListener('load', resolve, { once: true });
+                    });
+
+                /* Inicia a coreografia somente após o gate da fonte e commit do primeiro frame */
+                fontGate.then(function () {
+                    requestAnimationFrame(function () {
+                        requestAnimationFrame(function () {
+                            root.classList.add('splash-play');
+
+                            var minTime = new Promise(function (resolve) {
+                                setTimeout(resolve, MIN_DISPLAY_MS);
+                            });
+
+                            Promise.all([minTime, windowLoaded, fontLoad]).then(function () {
+                                clearTimeout(safetyTimer);
+                                completeBarAndDismiss();
+                            });
+                        });
+                    });
+                });
+            } catch (err) {
+                /* Fail-safe de exceção: nunca deixa o usuário preso ou com Hub inert */
+                dismissSplash();
+            }
+        })();
+    </script>
+
+    <!-- Pré-carregamento preditivo sob demanda (só baixa o módulo quando o mouse passa sobre o card) -->
+    <script type="speculationrules">
+    {
+        "prefetch": [
+            {
+                "urls": [
+                    "recurso/ro_index.html",
+                    "embargos/ed_index.html",
+                    "agravo/ai_index.html"
+                ],
+                "eagerness": "moderate"
+            }
+        ]
+    }
     </script>
 </body>
 </html>
