@@ -34,28 +34,43 @@
     --shadow-sm:    0 2px 6px rgba(0,0,0,0.07);
     --shadow-md:    0 4px 16px rgba(0,0,0,0.12);
 
-    /* Mapeamento de Z-Index (Prevenção de Quebras de Sobreposição) */
+    /* Design Tokens — Backdrops Unificados (Família 2C — Slate Escuro) */
+    --backdrop-bg: rgba(15, 23, 42, 0.75);
+    --backdrop-fallback-bg: rgba(15, 23, 42, 0.88);
+    --backdrop-blur: blur(4px);
+    /* Inclui background-color para transição suave sem flash escuro ao desempilhar modais */
+    --backdrop-transition: opacity 0.25s ease, visibility 0.25s ease, background-color 0.25s ease;
+
+    /* Mapeamento Centralizado de Z-Index (Prevenção de Quebras de Sobreposição) */
     --z-base: 1;
     --z-crop-overlay: 100;
     --z-scroll-fab: 950;
     --z-floating-panel: 1000;
     --z-classification-popup: 2000;
+    --z-audio-backdrop: 2499;
     --z-audio-player: 2500;
     --z-wizard-backdrop: 2999;
     --z-toast: 3000; /* Mantido em 3000 para preservar [data-tooltip]::after */
     --z-wizard-modal: 3000;
     --z-classification-audio: 3001;
     --z-context-menu: 4000;
+    --z-text-edit-backdrop: 4000;
     --z-text-edit-modal: 4001;
     --z-abas-modal-backdrop: 4004;
     --z-abas-modal: 4005;
     --z-temas-backdrop: 4006;
     --z-temas-modal: 4007;
+    --z-notebooklm-backdrop: 4008;
+    --z-notebooklm-modal: 4009;
+    --z-export-backdrop: 4010;
+    --z-export-modal: 4011;
     --z-favoritos-backdrop: 4012;
     --z-favoritos-panel: 4013;
     /* Camadas do Repositório de Peças Gerais (acima do Hub 4011 e abaixo da Borracha 4020) */
     --z-geral-backdrop: 4014;
     --z-geral-modal: 4015;
+    --z-filtro-backdrop: 4020;
+    --z-filtro-modal: 4021;
     /* Variáveis do Modo de Leitura e Outline */
     --z-reading-backdrop: 4048;
     --z-reading-modal: 4049;
@@ -64,11 +79,16 @@
     /* Camadas dedicadas para Juris Relatório e Juris Prompts (abaixo do JurisPrompt 5000) */
     --z-shared-tools-backdrop: 4060;
     --z-shared-tools-modal: 4061;
-    /* Hierarquia do JurisPrompt - Acima dos modais de conteúdo */
+    /* Hierarquia Elevada:
+       Nota: --z-backup-backdrop (5000) compartilha o teto com --z-juris-prompt (5000),
+       comportamento herdado seguro pois o gate de backup inicial bloqueia antes de
+       qualquer fluxo que invoque o JurisPrompt. */
+    --z-backup-backdrop: 5000;
+    --z-backup-modal: 5001;
     --z-juris-prompt: 5000;
     --z-safecut-backdrop: 6000;
     --z-safecut-modal: 6001;
-    /* NOVO: Camada exclusiva para notificações Toast (acima de qualquer modal/backdrop) */
+    /* Camada exclusiva para notificações Toast (acima de qualquer modal/backdrop) */
     --z-toast-feedback: 9000;
     --z-splash: 9999;
     
@@ -1310,14 +1330,15 @@ body.theme-processo-jasmine {
 .juris-prompt-backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(15, 23, 42, 0.6);
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
+    background: var(--backdrop-bg);
+    backdrop-filter: var(--backdrop-blur);
+    -webkit-backdrop-filter: var(--backdrop-blur);
     z-index: var(--z-juris-prompt);
-    
+
     opacity: 0;
     visibility: hidden;
-    transition: opacity 0.25s ease, visibility 0.25s ease;
+    pointer-events: none;
+    transition: var(--backdrop-transition);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1326,6 +1347,7 @@ body.theme-processo-jasmine {
 .juris-prompt-backdrop.is-active {
     opacity: 1;
     visibility: visible;
+    pointer-events: auto;
 }
 
 .juris-prompt-modal {
@@ -1498,3 +1520,125 @@ body.theme-processo-jasmine {
 .api-status-success { color: #2e7d32; font-weight: bold; }
 .api-status-error { color: #c62828; font-weight: bold; }
 .api-status-loading { color: #f57c00; font-style: italic; }
+
+/* ================================================
+   BACKDROP CANÔNICO UNIFICADO (FAMÍLIA 2C — SLATE)
+   ================================================ */
+.juris-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-abas-modal-backdrop);
+    background: var(--backdrop-bg);
+    backdrop-filter: var(--backdrop-blur);
+    -webkit-backdrop-filter: var(--backdrop-blur);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: var(--backdrop-transition);
+}
+
+.juris-backdrop.is-visible,
+.juris-backdrop.active,
+.juris-backdrop.is-active {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+}
+
+/* Modificador transitório (Etapa 1 -> removido na Etapa 3):
+   NÃO declara display: none para não quebrar scripts que reabrem via style.display = '' */
+.juris-backdrop--legacy {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+}
+
+/* Modificadores de camada com seletor composto (especificidade 0,0,2,0):
+   • Evita herança acidental de custom properties entre ancestrais e filhos;
+   • Vence .backdrop-seguro (0,0,1,0) carregado depois em ed_juris-reader-tools.css;
+   • Perde para element.style.zIndex (1,0,0,0) quando JurisBackdrop atuar na Etapa 2. */
+.juris-backdrop.juris-backdrop--wizard       { z-index: var(--z-wizard-backdrop); }
+.juris-backdrop.juris-backdrop--editor       { z-index: var(--z-text-edit-backdrop); }
+.juris-backdrop.juris-backdrop--temas        { z-index: var(--z-temas-backdrop); }
+.juris-backdrop.juris-backdrop--notebooklm   { z-index: var(--z-notebooklm-backdrop); }
+.juris-backdrop.juris-backdrop--export       { z-index: var(--z-export-backdrop); }
+.juris-backdrop.juris-backdrop--favoritos    { z-index: var(--z-favoritos-backdrop); }
+.juris-backdrop.juris-backdrop--geral        { z-index: var(--z-geral-backdrop); }
+.juris-backdrop.juris-backdrop--filtro       { z-index: var(--z-filtro-backdrop); }
+.juris-backdrop.juris-backdrop--shared-tools { z-index: var(--z-shared-tools-backdrop); }
+.juris-backdrop.juris-backdrop--backup       { z-index: var(--z-backup-backdrop); }
+.juris-backdrop.juris-backdrop--elevated     { z-index: var(--z-juris-prompt); }
+.juris-backdrop.juris-backdrop--safecut      { z-index: var(--z-safecut-backdrop); }
+
+/* ================================================
+   MODAIS DOCUMENTAIS: EFEITO TRANSLÚCIDO (COMPATIBILIDADE)
+   Fonte única de verdade (duplicata removida de ed_juris-reader-tools.css).
+   Preserva z-index 4000 para #text-edit-backdrop e módulos externos.
+   ================================================ */
+.modal-backdrop-modern {
+    position: fixed;
+    inset: 0;
+    background: var(--backdrop-bg);
+    backdrop-filter: var(--backdrop-blur);
+    -webkit-backdrop-filter: var(--backdrop-blur);
+    z-index: var(--z-text-edit-backdrop);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: var(--backdrop-transition);
+}
+
+.modal-backdrop-modern.active,
+.modal-backdrop-modern.is-visible {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+}
+
+/* Modificadores de elevação (Juris Prompts / ThesisGuard) */
+.modal-backdrop-modern.jp-elevated-backdrop {
+    z-index: var(--z-juris-prompt, 5000);
+}
+
+.doc-modal.jp-elevated-modal {
+    z-index: calc(var(--z-juris-prompt, 5000) + 1);
+}
+
+/* Resiliência: fallback quando o motor não suporta backdrop-filter */
+@supports not ((backdrop-filter: blur(4px)) or (-webkit-backdrop-filter: blur(4px))) {
+    .juris-backdrop,
+    .juris-prompt-backdrop,
+    .modal-backdrop-modern {
+        background: var(--backdrop-fallback-bg);
+    }
+}
+
+/* Empilhamento CSS (Etapa 1): quando um backdrop elevado está ativo, neutraliza
+   cor e blur dos backdrops inferiores (evita 93,75% de opacidade e duplo pass de GPU).
+   Especificidade (0,1,2,1) por conter seletores de ID em :is(), superando inclusive
+   os blocos @supports not de ambas as folhas de estilo sem uso de !important. */
+body:has(
+    .juris-prompt-backdrop.is-active,
+    .safe-cut-backdrop.is-active,
+    .jp-elevated-backdrop:is(.is-visible, .active)
+) :is(
+    .juris-backdrop:not(.safe-cut-backdrop):not(.jp-elevated-backdrop),
+    .backdrop-seguro:not(#reading-mode-backdrop),
+    .modal-backdrop-modern:not(.jp-elevated-backdrop),
+    #wizard-backdrop,
+    .mini-audio-backdrop,
+    .favoritos-panel-backdrop
+) {
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+/* Acessibilidade: respeita preferência de movimento reduzido */
+@media (prefers-reduced-motion: reduce) {
+    .juris-backdrop,
+    .juris-prompt-backdrop,
+    .modal-backdrop-modern {
+        transition: none;
+    }
+}
