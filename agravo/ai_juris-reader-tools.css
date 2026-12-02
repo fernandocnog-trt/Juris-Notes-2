@@ -475,7 +475,16 @@ button#btn-ferramenta-extrator.extrator-completo:not(:disabled) svg {
 .ann-action-delete:hover { background: #ffebee; color: #c62828; }
 .ann-action-btn.btn-intent.active-intent { background-color: #f5f5f5; border-left: 3px solid var(--trt-blue-mid); border-radius: 0 6px 6px 0; font-weight: bold; }
 
-#wizard-backdrop { display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.40); z-index: var(--z-wizard-backdrop); }
+#wizard-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-wizard-backdrop);
+    background: var(--backdrop-bg);
+    backdrop-filter: var(--backdrop-blur);
+    -webkit-backdrop-filter: var(--backdrop-blur);
+    transition: background-color 0.25s ease;
+}
 .crop-wizard-popup { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: white; border: 1px solid var(--border-color); border-radius: 12px; padding: 20px; box-shadow: 0 12px 48px rgba(0, 0, 0, 0.28); z-index: var(--z-wizard-modal); min-width: 420px; max-width: 90vw; max-height: 90vh; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
 .wizard-header { font-size: 1.05rem; font-weight: 800; color: var(--trt-blue); border-bottom: 2px solid var(--trt-light-bg); padding-bottom: 8px; margin-bottom: 4px; }
 .wizard-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 8px; padding-top: 12px; border-top: 1px solid #eee; }
@@ -1513,20 +1522,15 @@ body.fab-layout-vertical .scroll-fab-container {
    MODAL DE TAREFAS (EXPANDIDO E ERGONÔMICO)
    ========================================================= */
 
-/* Garantia de Backdrop isolado (Padrão visual unificado com blur 4px) */
+/* Garantia de Backdrop isolado (Padrão visual unificado 2C com blur 4px) */
 .backdrop-seguro {
     position: fixed;
     inset: 0;
-    background: rgba(15, 37, 61, 0.85);
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
+    background: var(--backdrop-bg);
+    backdrop-filter: var(--backdrop-blur);
+    -webkit-backdrop-filter: var(--backdrop-blur);
     z-index: var(--z-abas-modal-backdrop, 4004);
-}
-
-@supports not ((backdrop-filter: blur(4px)) or (-webkit-backdrop-filter: blur(4px))) {
-    .backdrop-seguro {
-        background: rgba(15, 37, 61, 0.93);
-    }
+    transition: background-color 0.25s ease;
 }
 
 /* Backdrop translúcido dedicado ao Juris Relatório e Juris Prompts (Camada 4060) */
@@ -1757,18 +1761,20 @@ MINI PLAYER DE ÁUDIO — MODAL FOCADO (AI CONTEXT)
 .mini-audio-backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(15, 23, 42, 0.55);
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
-    z-index: calc(var(--z-audio-player) - 1);
+    background: var(--backdrop-bg);
+    backdrop-filter: var(--backdrop-blur);
+    -webkit-backdrop-filter: var(--backdrop-blur);
+    z-index: var(--z-audio-backdrop);
     opacity: 0;
     visibility: hidden;
-    transition: opacity 0.22s ease, visibility 0.22s ease;
+    pointer-events: none;
+    transition: var(--backdrop-transition);
 }
 
 .mini-audio-backdrop.is-visible {
     opacity: 1;
     visibility: visible;
+    pointer-events: auto;
 }
 
 .mini-audio-modal {
@@ -1846,12 +1852,6 @@ MINI PLAYER DE ÁUDIO — MODAL FOCADO (AI CONTEXT)
     width: 100%;
     height: 44px;
     outline: none;
-}
-
-@supports not ((backdrop-filter: blur(4px)) or (-webkit-backdrop-filter: blur(4px))) {
-    .mini-audio-backdrop {
-        background: rgba(15, 23, 42, 0.72);
-    }
 }
 
 @media (max-width: 480px) {
@@ -2596,22 +2596,14 @@ MINI PLAYER DE ÁUDIO — MODAL FOCADO (AI CONTEXT)
     position: fixed;
     inset: 0;
     z-index: var(--z-geral-backdrop, 4014);
-    background: rgba(15, 23, 42, 0.56);
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
+    background: var(--backdrop-bg);
+    backdrop-filter: var(--backdrop-blur);
+    -webkit-backdrop-filter: var(--backdrop-blur);
     opacity: 0;
-    transition: opacity 0.2s ease;
+    transition: var(--backdrop-transition);
 }
 .extrator-geral-backdrop.is-visible {
     opacity: 1;
-}
-@supports not ((backdrop-filter: blur(4px)) or (-webkit-backdrop-filter: blur(4px))) {
-    .extrator-geral-backdrop {
-        background: rgba(15, 23, 42, 0.72);
-    }
-}
-@media (prefers-reduced-motion: reduce) {
-    .extrator-geral-backdrop { transition: none; }
 }
 
 #modal-extrator-geral.modal-extrator-geral {
@@ -2709,4 +2701,26 @@ MINI PLAYER DE ÁUDIO — MODAL FOCADO (AI CONTEXT)
     background: #eef2ff;
     border-style: dashed;
     box-shadow: 0 2px 8px rgba(79, 70, 229, 0.35);
+}
+
+/* ================================================
+   FALLBACKS E ACESSIBILIDADE DE BACKDROPS (CONSOLIDADO)
+   Mantido no fim do arquivo para vencer todas as regras anteriores na cascata.
+   ================================================ */
+@supports not ((backdrop-filter: blur(4px)) or (-webkit-backdrop-filter: blur(4px))) {
+    #wizard-backdrop,
+    .backdrop-seguro,
+    .mini-audio-backdrop,
+    .extrator-geral-backdrop {
+        background: var(--backdrop-fallback-bg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #wizard-backdrop,
+    .backdrop-seguro,
+    .mini-audio-backdrop,
+    .extrator-geral-backdrop {
+        transition: none;
+    }
 }

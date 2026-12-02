@@ -36,10 +36,10 @@
 </script>
     
     <!-- 1. Estilos Base, Variáveis Globais e Estrutura Principal (Core) -->
-<link rel="stylesheet" href="ai_juris-core.css?v=2.2.0">
+<link rel="stylesheet" href="ai_juris-core.css?v=2.3.0">
 
 <!-- 2. Ferramentas Globais, PDF, Áudio e Modais (Ferramentas de Entrada) -->
-<link rel="stylesheet" href="ai_juris-reader-tools.css?v=3.3.0">
+<link rel="stylesheet" href="ai_juris-reader-tools.css?v=3.4.0">
 
 <!-- 3. Fichário, Timeline, Fases Metodológicas e Acervo (Síntese e Saída) -->
 <link rel="stylesheet" href="ai_juris-timeline-cards.css?v=3.2.0">
@@ -930,7 +930,7 @@
             try {
                 // PASSO 1: Injeção Idempotente de Templates e Módulos (Assets de AI e Globais com isolamento de falhas)
                 const assets = [
-                    { html: 'ai_modais.html?v=1.1.1', js: null, id: 'modal-gerador-contexto', required: true },
+                    { html: 'ai_modais.html?v=1.2.0', js: null, id: 'modal-gerador-contexto', required: true },
                     // ATENÇÃO: Uso de '../' para voltar à raiz a partir da pasta do módulo AI
                     { html: '../ferramentas/juris-relatorio.template.html', js: '../ferramentas/juris-relatorio.js', id: 'modal-juris-relatorio', required: false },
                     { html: '../ferramentas/juris-prompts.template.html?v=2.2.0', js: '../ferramentas/juris-prompts.js?v=2.2.0', id: 'modal-juris-prompts', required: false },
