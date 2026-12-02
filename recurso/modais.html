@@ -152,7 +152,7 @@
 <div id="toast-feedback" class="toast-feedback"></div>
 
 <!-- MODAL TAREFAS -->
-<div id="tarefas-modal-backdrop" class="backdrop-seguro" style="display: none;" onclick="TaskManager.fecharModal()"></div>
+<div id="tarefas-modal-backdrop" class="juris-backdrop juris-backdrop--legacy backdrop-seguro" style="display: none;" onclick="TaskManager.fecharModal()"></div>
 <div id="modal-tarefas" class="crop-wizard-popup modal-tarefas-amplo fechavel-por-esc" style="display:none;">
     <div class="wizard-header wizard-header--flex">
         <span class="wizard-header__title">
@@ -172,7 +172,7 @@
 </div>
 
 <!-- MODAL NOTAS OCULTAS GLOBAIS -->
-<div id="notas-ocultas-modal-backdrop" class="backdrop-seguro" style="display: none;" onclick="TopicsManager.fecharModalNotasOcultas()"></div>
+<div id="notas-ocultas-modal-backdrop" class="juris-backdrop juris-backdrop--legacy backdrop-seguro" style="display: none;" onclick="TopicsManager.fecharModalNotasOcultas()"></div>
 <div id="modal-notas-ocultas" class="crop-wizard-popup modal-notas-ocultas-painel fechavel-por-esc" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="notas-ocultas-modal-title">
     <div class="wizard-header wizard-header--flex">
         <span class="wizard-header__title" id="notas-ocultas-modal-title">
@@ -222,7 +222,7 @@
 </div>
 
 <!-- CROP WIZARD -->
-<div id="wizard-backdrop" onclick="cancelarRecorteWizard()"></div>
+<div id="wizard-backdrop" class="juris-backdrop juris-backdrop--wizard juris-backdrop--legacy" onclick="cancelarRecorteWizard()"></div>
 <div id="crop-wizard-step1" class="crop-wizard-popup" style="display:none;">
     <div class="wizard-header">📁 Passo 1 de 2 — Destino da Miniatura</div>
     <p class="popup-label">Para qual tópico esta imagem será enviada?</p>
@@ -378,7 +378,7 @@
 </div>
 
 <!-- OUTROS MODAIS E BACKDROPS -->
-<div id="abas-modal-backdrop" class="backdrop-seguro" style="display: none; z-index: var(--z-abas-modal-backdrop);" onclick="fecharModalGerenciarAbas()"></div>
+<div id="abas-modal-backdrop" class="juris-backdrop juris-backdrop--legacy backdrop-seguro" style="display: none;" onclick="fecharModalGerenciarAbas()"></div>
 <div id="modal-gerenciar-abas" class="crop-wizard-popup" style="display:none; z-index: 4005;">
     <div class="wizard-header">📑 Gerenciar Abas (Tópicos)</div>
     <p class="popup-label">Selecione uma aba para editar ou excluir:</p>
@@ -387,7 +387,7 @@
 </div>
 
 <!-- MODAL GESTOR DE IA -->
-<div id="ia-modal-backdrop" class="backdrop-seguro" style="display: none; z-index: var(--z-temas-backdrop);" onclick="window.AIManager.fecharModal()"></div>
+<div id="ia-modal-backdrop" class="juris-backdrop juris-backdrop--temas juris-backdrop--legacy backdrop-seguro" style="display: none;" onclick="window.AIManager.fecharModal()"></div>
 <div id="modal-ia-config" class="crop-wizard-popup fechavel-por-esc" role="dialog" aria-modal="true" style="display:none; z-index: var(--z-temas-modal); min-width: 400px;">
     <div class="wizard-header" style="display: flex; align-items: center; gap: 8px;">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 20px; height: 20px; color: var(--trt-blue);">
@@ -444,7 +444,7 @@
     </div>
 </div>
 
-<div id="temas-modal-backdrop" class="backdrop-seguro" style="display: none; z-index: var(--z-temas-backdrop);" onclick="fecharModalTemas()"></div>
+<div id="temas-modal-backdrop" class="juris-backdrop juris-backdrop--temas juris-backdrop--legacy backdrop-seguro" style="display: none;" onclick="fecharModalTemas()"></div>
 <div id="modal-temas" class="crop-wizard-popup fechavel-por-esc" role="dialog" aria-modal="true" aria-labelledby="temas-modal-title" style="display:none; z-index: var(--z-temas-modal); min-width: 320px;">
     <div class="wizard-header" id="temas-modal-title">🎨 Configuração de Temas</div>
     
@@ -526,13 +526,13 @@
     </div>
 </div>
 
-<div id="ajuda-modal-backdrop" class="backdrop-seguro" style="display: none; z-index: var(--z-abas-modal-backdrop);" onclick="fecharModalAjuda()"></div>
+<div id="ajuda-modal-backdrop" class="juris-backdrop juris-backdrop--legacy backdrop-seguro" style="display: none;" onclick="fecharModalAjuda()"></div>
 <div id="modal-ajuda-intencoes" class="crop-wizard-popup" style="display:none; z-index: 4005; max-width: 800px; width: 90vw; height: 85vh; padding: 0; overflow: hidden;">
     <div class="wizard-header" style="padding: 16px 20px 8px; margin: 0; background: white;">🧠 Guia Metodológico: Nós de Ideia<button style="float:right; background:none; border:none; cursor:pointer; font-size:1.2rem; color:#999;" onclick="fecharModalAjuda()">✕</button></div>
     <iframe src="guia-ia.html" style="width: 100%; height: calc(100% - 60px); border: none; background: #fdfdfd;"></iframe>
 </div>
 
-<div id="reordenar-modal-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.40); z-index: 4004;" onclick="fecharModalReordenar()"></div>
+<div id="reordenar-modal-backdrop" class="juris-backdrop juris-backdrop--legacy" style="display: none;" onclick="fecharModalReordenar()"></div>
 <div id="modal-reordenar" class="crop-wizard-popup" style="display:none; z-index: 4005;">
     <div class="wizard-header">↕️ Reposicionar Item</div>
     <p class="popup-label">Digite a nova posição que este item deve assumir:</p>
@@ -544,7 +544,7 @@
     </div>
 </div>
 
-<div id="transferir-sub-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.40); z-index: 4004;" onclick="fecharModalTransferirSub()"></div>
+<div id="transferir-sub-backdrop" class="juris-backdrop juris-backdrop--legacy" style="display: none;" onclick="fecharModalTransferirSub()"></div>
 <div id="modal-transferir-sub" class="crop-wizard-popup" style="display:none; z-index: 4005;">
     <div class="wizard-header">🚀 Transferir Nó de Ideia</div>
     <p class="popup-label">Para qual Ideia Principal este nó deve ser enviado?</p>
@@ -581,7 +581,7 @@
 <div id="quick-intent-tooltip" class="quick-tooltip" style="display: none;"></div>
 
 <!-- MODAL SMART SHORTCUTS -->
-<div id="shortcut-modal-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.40); z-index: 4004;" onclick="ShortcutManager.fecharModal()"></div>
+<div id="shortcut-modal-backdrop" class="juris-backdrop juris-backdrop--legacy" style="display: none;" onclick="ShortcutManager.fecharModal()"></div>
 <div id="shortcut-modal" class="crop-wizard-popup" style="display:none; z-index: 4005; width: min(92vw, 420px);">
     <div class="wizard-header" id="shortcut-modal-header">📍 Configurar Atalho</div>
     <p class="popup-label" id="shortcut-modal-title">Página do documento:</p>
@@ -683,8 +683,8 @@
 </div>
 
 <!-- MODAL ATIVAR BACKUP -->
-<div id="backup-modal-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.85); z-index: 5000;"></div>
-<div id="modal-ativar-backup" class="crop-wizard-popup" style="display:none; z-index: 5001; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); min-width: 350px;">
+<div id="backup-modal-backdrop" class="juris-backdrop juris-backdrop--backup juris-backdrop--legacy" style="display: none;"></div>
+<div id="modal-ativar-backup" class="crop-wizard-popup" style="display:none; z-index: var(--z-backup-modal, 5001); position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); min-width: 350px;">
     <div class="wizard-header backup-header">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
         Ativar Salvamento Automático
@@ -869,7 +869,7 @@
 
 <!-- MODAL BALANÇA -->
 <input type="file" id="upload-html-balanca" accept=".html" style="display: none;" onchange="BalancaManager.processarUpload(event)">
-<div id="balanca-modal-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.40); z-index: var(--z-wizard-backdrop);" onclick="BalancaManager.fecharPainel()"></div>
+<div id="balanca-modal-backdrop" class="juris-backdrop juris-backdrop--wizard juris-backdrop--legacy" style="display: none;" onclick="BalancaManager.fecharPainel()"></div>
 <div id="balanca-painel" class="crop-wizard-popup" style="display:none; z-index: var(--z-wizard-modal); width: 92vw; height: 88vh; max-width: 1300px; padding: 0; overflow: hidden; flex-direction: column; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);">
     <div class="wizard-header" style="display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; background: white; margin: 0; border-bottom: 2px solid var(--border-color);">
         <span style="font-weight: 700; color: var(--trt-blue);">⚖️ Dossiê Recursal</span>
@@ -883,7 +883,7 @@
 </div>
 
 <!-- MODAL EDITAR PILHA -->
-<div id="pilha-modal-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.40); z-index: 4004;" onclick="TopicsManager.fecharModalPilha()"></div>
+<div id="pilha-modal-backdrop" class="juris-backdrop juris-backdrop--legacy" style="display: none;" onclick="TopicsManager.fecharModalPilha()"></div>
 <div id="modal-editar-pilha" class="crop-wizard-popup" style="display:none; z-index: 4005; max-width: 450px; width: 90%;">
     <div class="wizard-header">📚 Personalizar Grupo de Ideias</div>
     <p class="popup-label">Título do Grupo:</p>
@@ -901,7 +901,7 @@
 </div>
 
 <!-- MODAL CONTRATO DE TRABALHO (COM CONFRONTAÇÃO INTELIGENTE DE CONTROVÉRSIA) -->
-<div id="modal-contrato-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.40); z-index: 4004;" onclick="ContratoManager.fecharModal()"></div>
+<div id="modal-contrato-backdrop" class="juris-backdrop juris-backdrop--legacy" style="display: none;" onclick="ContratoManager.fecharModal()"></div>
 <div id="modal-contrato-config" class="crop-wizard-popup contrato-modal fechavel-por-esc" style="display:none; z-index: 4005;" role="dialog" aria-modal="true" aria-labelledby="contrato-header-label">
     
     <!-- Cabeçalho Fixo com Chave de Preferência no Canto Superior Direito -->
@@ -1137,7 +1137,7 @@
 </div>
 
 <!-- MODAL TIME TRACKER -->
-<div id="modal-tracker-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.25); z-index: 4004;" onclick="TimeTrackerManager.fecharModal()"></div>
+<div id="modal-tracker-backdrop" class="juris-backdrop juris-backdrop--legacy" style="display: none;" onclick="TimeTrackerManager.fecharModal()"></div>
 <div id="modal-tracker-config" class="crop-wizard-popup" style="display:none; z-index: 4005; min-width: 320px;">
     <div class="wizard-header" id="tracker-modal-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px; height:18px; margin-right:6px; vertical-align:middle;"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>Iniciar Contagem</div>
     <div id="tracker-start-step">
@@ -1162,7 +1162,7 @@
 </div>
 
 <!-- MODAL GERADOR CONTEXTO -->
-<div id="gerador-contexto-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.40); z-index: 4004;" onclick="fecharModalGeradorContexto()"></div>
+<div id="gerador-contexto-backdrop" class="juris-backdrop juris-backdrop--legacy" style="display: none;" onclick="fecharModalGeradorContexto()"></div>
 <div id="modal-gerador-contexto" class="crop-wizard-popup" style="display:none; z-index: 4005;">
     <div class="wizard-header" style="display: flex; justify-content: space-between; align-items: center;">
         <span style="display: flex; align-items: center; gap: 8px; color: var(--text-dark);"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 22px; height: 22px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><path d="M16 13H8"></path><path d="M16 17H8"></path><path d="M10 9H8"></path></svg>Gerador de Contexto para IA</span>
@@ -1276,8 +1276,8 @@
 </div>
 
 <!-- MODAL PROMPT NOTEBOOKLM -->
-<div id="prompt-notebooklm-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.40); z-index: 4008;" onclick="fecharModalPromptNotebookLM()"></div>
-<div id="modal-prompt-notebooklm" class="crop-wizard-popup fechavel-por-esc" role="dialog" aria-modal="true" aria-labelledby="titulo-modal-notebooklm" style="display:none; z-index: 4009; max-width: 780px; width: 92vw;">
+<div id="prompt-notebooklm-backdrop" class="juris-backdrop juris-backdrop--notebooklm juris-backdrop--legacy" style="display: none;" onclick="fecharModalPromptNotebookLM()"></div>
+<div id="modal-prompt-notebooklm" class="crop-wizard-popup fechavel-por-esc" role="dialog" aria-modal="true" aria-labelledby="titulo-modal-notebooklm" style="display:none; z-index: var(--z-notebooklm-modal, 4009); max-width: 780px; width: 92vw;">
     <div class="wizard-header" style="display: flex; justify-content: space-between; align-items: center;">
         <span id="titulo-modal-notebooklm">🤖 Exportação Concluída! Auditoria no NotebookLM</span>
         <button type="button" style="background: none; border: none; font-size: 1.2rem; cursor: pointer; color: #64748b;" onclick="fecharModalPromptNotebookLM()" aria-label="Fechar">✕</button>
@@ -1298,8 +1298,8 @@
 </div>
 
 <!-- MODAL IMPORTAR RENOMEAÇÕES EM LOTE (IA) -->
-<div id="importar-renomeacoes-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); z-index: 4010;" onclick="fecharModalImportarRenomeacoes()"></div>
-<div id="modal-importar-renomeacoes" class="crop-wizard-popup fechavel-por-esc" role="dialog" aria-modal="true" aria-labelledby="titulo-modal-importar-renomeacoes" style="display:none; z-index: 4011; max-width: 880px; width: 92vw;" onkeydown="if(event.key === 'Escape') fecharModalImportarRenomeacoes()">
+<div id="importar-renomeacoes-backdrop" class="juris-backdrop juris-backdrop--export juris-backdrop--legacy" style="display: none;" onclick="fecharModalImportarRenomeacoes()"></div>
+<div id="modal-importar-renomeacoes" class="crop-wizard-popup fechavel-por-esc" role="dialog" aria-modal="true" aria-labelledby="titulo-modal-importar-renomeacoes" style="display:none; z-index: var(--z-export-modal, 4011); max-width: 880px; width: 92vw;" onkeydown="if(event.key === 'Escape') fecharModalImportarRenomeacoes()">
     <div class="wizard-header" style="display: flex; justify-content: space-between; align-items: center;">
         <span id="titulo-modal-importar-renomeacoes">🔄 Importar Atualização de Nomes (De ➔ Para) e Homologar Lote</span>
         <button type="button" style="background: none; border: none; font-size: 1.2rem; cursor: pointer; color: #64748b;" onclick="fecharModalImportarRenomeacoes()" aria-label="Fechar">✕</button>
@@ -1367,7 +1367,7 @@
 </div>
 
 <!-- MODAL EXTRATOR -->
-<div id="extrator-modal-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.40); z-index: 4004;" onclick="cancelarMarcadorExtracao()"></div>
+<div id="extrator-modal-backdrop" class="juris-backdrop juris-backdrop--legacy" style="display: none;" onclick="cancelarMarcadorExtracao()"></div>
 <div id="extrator-wizard-popup" class="crop-wizard-popup" style="display:none; z-index: 4005;">
     <div class="wizard-header">📍 Definir Limite de Extração</div>
     <p class="popup-label">Destino do Alfinete:</p>
@@ -1408,8 +1408,8 @@
 </div>
 
 <!-- MODAL EXPORTAÇÃO AVANÇADA -->
-<div id="export-avancado-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.40); z-index: 4010;" onclick="ExportManager.fecharPainelExportacao()"></div>
-<div id="modal-exportacao-avancada" class="crop-wizard-popup" style="display:none; z-index: 4011; max-width: 600px; width: 90vw;">
+<div id="export-avancado-backdrop" class="juris-backdrop juris-backdrop--export juris-backdrop--legacy" style="display: none;" onclick="ExportManager.fecharPainelExportacao()"></div>
+<div id="modal-exportacao-avancada" class="crop-wizard-popup" style="display:none; z-index: var(--z-export-modal, 4011); max-width: 600px; width: 90vw;">
     <div class="wizard-header" style="display: flex; justify-content: space-between; align-items: center; gap: 10px;">
         <span style="display: flex; align-items: center; gap: 8px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 20px; height: 20px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>Hub de Exportação de Contexto (IA)</span>
         <div style="display: flex; align-items: center; gap: 8px;">
@@ -1481,8 +1481,8 @@
 </div>
 
 <!-- MODAL FILTRO REPETIÇÃO -->
-<div id="filtro-repeticao-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.50); z-index: 4020;" onclick="ExportManager.fecharModalFiltro()"></div>
-<div id="modal-filtro-repeticao" class="crop-wizard-popup" style="display:none; z-index: 4021; max-width: 550px; width: 90vw;">
+<div id="filtro-repeticao-backdrop" class="juris-backdrop juris-backdrop--filtro juris-backdrop--legacy" style="display: none;" onclick="ExportManager.fecharModalFiltro()"></div>
+<div id="modal-filtro-repeticao" class="crop-wizard-popup" style="display:none; z-index: var(--z-filtro-modal, 4021); max-width: 550px; width: 90vw;">
     <div class="wizard-header" style="display: flex; justify-content: space-between; align-items: center;">
         <span style="display: flex; align-items: center; gap: 8px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 20px; height: 20px;"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>Borracha Inteligente</span>
         <button style="background: none; border: none; font-size: 1.2rem; cursor: pointer; color: #64748b;" onclick="ExportManager.fecharModalFiltro()">✕</button>
@@ -1503,7 +1503,7 @@
 </div>
 
 <!-- MODO DE LEITURA -->
-<div id="reading-mode-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(15, 37, 61, 0.85); backdrop-filter: blur(4px); z-index: var(--z-reading-backdrop);" onclick="TopicsManager.fecharModoLeitura()"></div>
+<div id="reading-mode-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(15, 37, 61, 0.85); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); z-index: var(--z-reading-backdrop);" onclick="TopicsManager.fecharModoLeitura()"></div>
 <div id="reading-mode-modal" class="crop-wizard-popup" style="display:none; z-index: var(--z-reading-modal); max-width: 800px; width: 90vw; max-height: 85vh; flex-direction: column; padding: 0; overflow: hidden; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);">
     <div class="wizard-header" style="display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; background: #fdfdfd; border-bottom: 1px solid var(--border-color);">
         <span id="reading-mode-title" style="font-weight: 700; color: var(--trt-blue); font-size: 1.1rem; display: flex; align-items: center; gap: 10px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:20px; height:20px; flex-shrink:0;"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg><span id="reading-mode-title-text">Modo de Leitura</span></span>
@@ -1517,7 +1517,7 @@
 </div>
 
 <!-- VISÃO ESTRUTURADA -->
-<div id="outline-view-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(15, 37, 61, 0.85); backdrop-filter: blur(4px); z-index: var(--z-outline-backdrop);" onclick="OutlineViewManager.fechar()"></div>
+<div id="outline-view-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(15, 37, 61, 0.85); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); z-index: var(--z-outline-backdrop);" onclick="OutlineViewManager.fechar()"></div>
 <div id="outline-view-modal" class="doc-modal fechavel-por-esc" style="display:none;">
     <div class="doc-modal__header">
         <span class="doc-modal__title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>Visão Estruturada (Documento Linear)</span>
@@ -1533,7 +1533,7 @@
 </div>
 
 <!-- VISÃO DE MINUTA -->
-<div id="minuta-view-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(15, 37, 61, 0.85); backdrop-filter: blur(4px); z-index: var(--z-outline-backdrop);" onclick="MinutaViewManager.fechar()"></div>
+<div id="minuta-view-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(15, 37, 61, 0.85); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); z-index: var(--z-outline-backdrop);" onclick="MinutaViewManager.fechar()"></div>
 <div id="minuta-view-modal" class="doc-modal fechavel-por-esc" style="display:none;">
     <div class="doc-modal__header">
         <span class="doc-modal__title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>Visão de Minuta (Leitura Fluida)</span>
@@ -1549,7 +1549,7 @@
 </div>
 
 <!-- PILHA PROCESSUAL -->
-<div id="pilha-processual-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.50); z-index: 4004;" onclick="TopicsManager.fecharModalPilhaProcessual()"></div>
+<div id="pilha-processual-backdrop" class="juris-backdrop juris-backdrop--legacy" style="display: none;" onclick="TopicsManager.fecharModalPilhaProcessual()"></div>
 <div id="modal-pilha-processual" class="crop-wizard-popup" style="display:none; z-index: 4005; max-width: 500px; width: 90vw;">
     <div class="wizard-header">
         <span style="display:flex; align-items:center; gap:8px;">🗂️ Criar Pilha de Informação Processual</span>
