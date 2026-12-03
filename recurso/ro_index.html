@@ -527,8 +527,16 @@
     </div>
 
     <div class="sidebar">
-        <!-- LOGO ATUALIZADA COM ONCLICK -->
-        <div class="sidebar-logo-container" title="Menu Juris Notes" onclick="abrirMenuJuris(event)" style="cursor: pointer;">
+        <!-- LOGO: Âncora acessível para o Menu Juris Notes (suporte a clique e teclado) -->
+        <div class="sidebar-logo-container"
+             role="button"
+             tabindex="0"
+             aria-haspopup="menu"
+             aria-label="Menu Juris Notes"
+             title="Menu Juris Notes"
+             onclick="abrirMenuJuris(event)"
+             onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();abrirMenuJuris(event);}"
+             style="cursor: pointer;">
             <img src="../imagens/logo.png" alt="Logo" class="sidebar-logo" onerror="this.onerror=null; this.src='data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'48\' height=\'48\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%23ffffff\' stroke-width=\'2\'><path d=\'M14 2H6a2 2 0 0 0-2 2v16c0 1.1.9 2 2 2h12a2 2 0 0 0 2-2V8l-6-6z\'/></svg>'">
         </div>
         
@@ -1011,7 +1019,7 @@
             try {
                 // PASSO 1: Injeção Idempotente de Templates e Módulos (Assets Dinâmicos com isolamento de falhas)
                 const assets = [
-                    { html: 'modais.html?v=1.5.0', js: null, id: 'modal-gerador-contexto', required: true },
+                    { html: 'modais.html?v=1.6.0', js: null, id: 'modal-gerador-contexto', required: true },
                     { html: '../ferramentas/juris-relatorio.template.html', js: '../ferramentas/juris-relatorio.js', id: 'modal-juris-relatorio', required: false },
                     { html: '../ferramentas/juris-prompts.template.html?v=2.2.0', js: '../ferramentas/juris-prompts.js?v=2.2.0', id: 'modal-juris-prompts', required: false },
                     { html: '../ferramentas/juris-pangea.template.html?v=2.3.0', js: '../ferramentas/juris-pangea.js?v=2.3.0', id: 'modal-pangea-gab', required: false }
@@ -1020,15 +1028,15 @@
                 // Declarado ANTES de setTotalSteps para cálculo exato e sem TDZ (4 + 21 + 1 = 26 passos)
                 const scriptsParaCarregar = [
                     "js/store.js",
-                    "js/backdrop-manager.js?v=1.0.0",
+                    "js/backdrop-manager.js?v=1.1.0",
                     "js/pecas-service.js?v=1.1.0",
                     "js/backup-manager.js?v=2.4.0",
-                    "js/contrato-manager.js",
+                    "js/contrato-manager.js?v=2.3.0",
                     "js/thesis-guard.js",
                     "js/topics-manager.js?v=1.2.0",
                     "js/document-views.js",
-                    "js/balanca-manager.js",
-                    "js/interaction-tools.js?v=1.5.0",
+                    "js/balanca-manager.js?v=1.1.0",
+                    "js/interaction-tools.js?v=1.6.0",
                     "js/general-pins-manager.js?v=1.2.0",
                     "js/audio-manager.js?v=1.1.0",
                     "js/juris-editor.js",
@@ -1037,7 +1045,7 @@
                     "js/pdf-engine.js?v=1.2.0",
                     "js/pje-parser.js?v=2.0.0",
                     "js/text-capture-manager.js?v=1.0.1",
-                    "js/app-core.js?v=1.9.0",
+                    "js/app-core.js?v=2.0.0",
                     "js/acervo-controller.js?v=1.1.0",
                     "js/recommendation-service.js?v=1.1.0"
                 ];

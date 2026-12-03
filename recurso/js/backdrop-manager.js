@@ -1,5 +1,5 @@
 /* ================================================
-   backdrop-manager.js — v1.0.0
+   backdrop-manager.js — v1.1.0
    Controlador LIFO Centralizado de Backdrops e Camadas Modais
    ================================================ */
 window.JurisBackdrop = (function () {
@@ -121,10 +121,16 @@ window.JurisBackdrop = (function () {
         if (document.querySelector('.jcs-options-portal')) return true;
 
         const promptEl = document.getElementById('juris-prompt-backdrop');
-        if (promptEl && promptEl.classList.contains('is-active')) return true;
+        if (promptEl && promptEl.classList.contains('is-active') &&
+            !stack.some(e => e.backdropEl === promptEl || e.modalEl === promptEl)) {
+            return true;
+        }
 
         const favPanel = document.getElementById('favoritos-panel');
-        if (favPanel && favPanel.classList.contains('is-active')) return true;
+        if (favPanel && favPanel.classList.contains('is-active') &&
+            !stack.some(e => e.modalEl === favPanel || e.backdropEl === favPanel)) {
+            return true;
+        }
 
         const top = stack.length > 0 ? stack[stack.length - 1] : null;
         if (!top) return false;
@@ -151,14 +157,38 @@ window.JurisBackdrop = (function () {
     function _showBackdrop(entry) {
         const el = entry.backdropEl;
         if (!el) return;
-        // Backdrops são puramente decorativos: sempre aria-hidden="true"
-        el.setAttribute('aria-hidden', 'true');
+        // Backdrops isolados são decorativos (aria-hidden="true").
+        // Quando o backdrop envolve o próprio dialog (ex.: #juris-prompt-backdrop),
+        // remove-se aria-hidden para compatibilidade máxima com leitores de tela (WAI-ARIA 1.2).
+        const wrapsModal = Boolean(entry.modalEl && el.contains(entry.modalEl));
+        if (wrapsModal) {
+            el.removeAttribute('aria-hidden');
+        } else {
+            el.setAttribute('aria-hidden', 'true');
+        }
         if (entry.displayMode === 'legacy') {
             el.style.display = 'block';
         }
         if (entry.visibleClass) {
             el.classList.add(entry.visibleClass);
         }
+    }
+
+    function _applyInitialFocus(entry, spec) {
+        const modal = entry.modalEl;
+        if (!spec || !modal || modal.contains(document.activeElement)) return;
+
+        let alvo = spec === 'modal'
+            ? modal
+            : (typeof spec === 'string' ? modal.querySelector(spec) : spec);
+
+        if (!alvo || (alvo !== modal && !_isElementFocusableAndVisible(alvo))) {
+            alvo = modal;
+        }
+        if (alvo === modal && !modal.hasAttribute('tabindex')) {
+            modal.setAttribute('tabindex', '-1');
+        }
+        _restoreFocusSafely(alvo);
     }
 
     function _hideBackdrop(entry) {
@@ -185,13 +215,14 @@ window.JurisBackdrop = (function () {
         for (let i = 0; i < stack.length; i++) {
             const entry = stack[i];
             const isTop = (i === stack.length - 1);
-            const maxZ = _getCeilingForBaseZ(entry.baseZ);
 
-            let targetBackdropZ = entry.baseZ;
-            if (i > 0 && targetBackdropZ <= ceilingModalZ) {
-                targetBackdropZ = Math.min(ceilingModalZ + 1, maxZ - 1);
-            }
+            // Promoção de faixa: garante invariante visual (camada superior nunca fica abaixo da anterior)
+            const effectiveBaseZ = (i > 0 && entry.baseZ <= ceilingModalZ)
+                ? ceilingModalZ + 1
+                : entry.baseZ;
+            const maxZ = _getCeilingForBaseZ(effectiveBaseZ);
 
+            let targetBackdropZ = Math.min(effectiveBaseZ, maxZ - 1);
             let targetModalZ = Math.max(entry.modalNaturalZ, targetBackdropZ + 1);
             if (targetModalZ > maxZ) {
                 targetModalZ = maxZ;
@@ -250,8 +281,21 @@ window.JurisBackdrop = (function () {
         if (boundBackdrops.has(backdropEl)) return;
         boundBackdrops.add(backdropEl);
 
+        let pointerStartedInside = false;
+
+        // pointerdown cobre mouse, toque e caneta de forma unificada
+        backdropEl.addEventListener('pointerdown', (e) => {
+            pointerStartedInside = (e.target !== backdropEl);
+        });
+
         backdropEl.addEventListener('click', (e) => {
+            const startedInside = pointerStartedInside;
+            pointerStartedInside = false;
+
             if (e.target !== backdropEl) return;
+            // Protege contra drag-select de dentro do modal sem quebrar .click() sintético de QA
+            if (e.isTrusted && startedInside) return;
+
             const topEntry = stack.length > 0 ? stack[stack.length - 1] : null;
             if (!topEntry || topEntry.backdropEl !== backdropEl) return;
             if (!topEntry.closeOnBackdropClick) return;
@@ -347,6 +391,7 @@ window.JurisBackdrop = (function () {
         stack.push(entry);
         _showBackdrop(entry);
         _syncStack();
+        _applyInitialFocus(entry, config.initialFocus);
 
         _log('open', getStack());
         _emitChange('open', entry.id);
@@ -384,14 +429,19 @@ window.JurisBackdrop = (function () {
         const wasTop = (idx === stack.length - 1);
         const [entry] = stack.splice(idx, 1);
 
+        const activeEl = document.activeElement;
+        if (activeEl && (
+            (entry.modalEl && entry.modalEl.contains(activeEl)) ||
+            (entry.backdropEl && entry.backdropEl.contains(activeEl))
+        )) {
+            try { activeEl.blur(); } catch (_) {}
+        }
+
         if (entry.modalEl) {
             const modalStillUsed = stack.some(item => item.modalEl === entry.modalEl);
             if (!modalStillUsed) {
                 entry.modalEl.style.zIndex = entry.prevModalZIndex;
                 entry.modalEl.inert = false;
-            }
-            if (document.activeElement && entry.modalEl.contains(document.activeElement)) {
-                try { document.activeElement.blur(); } catch (_) {}
             }
         }
 
