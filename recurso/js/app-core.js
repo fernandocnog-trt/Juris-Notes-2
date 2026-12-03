@@ -150,8 +150,12 @@ window.JurisPrompt = (function() {
     }
 
     function _handleKeydown(e) {
+        if (e.isComposing) return;
         if (e.key === 'Escape') {
+            if (e.repeat) return;
             e.preventDefault();
+            e.stopPropagation();
+            e.stopImmediatePropagation();
             _fechar(null);
         } else if (e.key === 'Enter') {
             e.preventDefault();
@@ -205,7 +209,7 @@ window.JurisPrompt = (function() {
             _elementos.input.value = valorInicial || '';
 
             _elementos.backdrop.addEventListener('mousedown', _handleClick);
-            document.addEventListener('keydown', _handleKeydown);
+            document.addEventListener('keydown', _handleKeydown, true);
 
             _elementos.backdrop.classList.add('is-active');
 
@@ -223,7 +227,7 @@ window.JurisPrompt = (function() {
         
         _elementos.backdrop.classList.remove('is-active');
         _elementos.backdrop.removeEventListener('mousedown', _handleClick);
-        document.removeEventListener('keydown', _handleKeydown);
+        document.removeEventListener('keydown', _handleKeydown, true);
         _isBusy = false;
 
         setTimeout(() => {
@@ -3496,6 +3500,9 @@ function encerrarSessao() {
     _encerrarConfirmando = false;
 
     if (typeof modoRecorteAtivo !== 'undefined' && modoRecorteAtivo) desativarOverlayRecorte();
+    if (window.JurisBackdrop) {
+        window.JurisBackdrop.closeAll({ reason: 'session-end', force: true });
+    }
     if (typeof fecharTudoWizard === 'function') fecharTudoWizard();
     if (typeof fecharPopupClassificacao === 'function') fecharPopupClassificacao();
     if (window.AudioManager) window.AudioManager.encerrar();
@@ -4138,41 +4145,32 @@ document.getElementById('goto-page-input')?.addEventListener('keypress', functio
 });
 
 document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') {
-        if (typeof fecharPopupClassificacao === 'function') fecharPopupClassificacao();
-        if (typeof cancelarRecorteWizard === 'function') cancelarRecorteWizard();
+    if (e.key !== 'Escape' || e.defaultPrevented || e.repeat || e.isComposing) return;
 
-        const modalGeral = document.getElementById('modal-extrator-geral');
-        if (modalGeral && modalGeral.style.display === 'flex' && window.GeneralPinsManager) {
-            GeneralPinsManager.fecharModal();
-            return;
-        }
-        
-        // NOVO: Delegação genérica para fechamento de modais
-        const modaisFechaveis = document.querySelectorAll('.fechavel-por-esc');
-        modaisFechaveis.forEach(modal => {
-            // Adaptação para nossa nova checagem via classe is-active (em vez de style.display)
-            if (modal.style.display === 'flex' || modal.style.display === 'block' || modal.classList.contains('is-active') || (modal.previousElementSibling && modal.previousElementSibling.classList.contains('is-active'))) {
-                
-                // Infere o manager correto baseado no ID (Hardcoded seguro temporário para modais conhecidos)
-                if (modal.id === 'outline-view-modal' && window.OutlineViewManager) OutlineViewManager.fechar();
-                if (modal.id === 'minuta-view-modal' && window.MinutaViewManager) MinutaViewManager.fechar();
-                if (modal.id === 'modal-tarefas' && window.TaskManager) TaskManager.fecharModal();
-                if (modal.id === 'modal-notas-ocultas' && window.TopicsManager) TopicsManager.fecharModalNotasOcultas();
-                if (modal.id === 'modal-editar-tese' && typeof fecharModalTese === 'function') fecharModalTese();
-                if (modal.id === 'modal-contrato-config' && window.ContratoManager) ContratoManager.fecharModal();
-                
-                // NOVO: Delegar o fechamento ao TopicsManager (Tesoura e Trânsito entre Volumes)
-                if (modal.id === 'modal-predivisao' && window.TopicsManager) TopicsManager.fecharModalPreDivisao();
-                if (modal.id === 'modal-transitar-volumes' && window.TopicsManager) {
-                    TopicsManager.fecharModalTransitarVolumes();
-                }
-                if (modal.id === 'modal-redirecionar-nos-tese' && window.ThesisGuard) {
-                    ThesisGuard.desfazerOperacao();
-                }
-            }
-        });
+    const modalGeral = document.getElementById('modal-extrator-geral');
+    if (modalGeral && modalGeral.style.display === 'flex' && window.GeneralPinsManager) {
+        GeneralPinsManager.fecharModal();
+        return;
     }
+
+    // Delegação genérica para fechamento de modais (Etapa 3 — atua quando JurisBackdrop não consumiu o evento)
+    const modaisFechaveis = document.querySelectorAll('.fechavel-por-esc');
+    modaisFechaveis.forEach(modal => {
+        if (modal.style.display === 'flex' || modal.style.display === 'block' || modal.classList.contains('is-active') || (modal.previousElementSibling && modal.previousElementSibling.classList.contains('is-active'))) {
+            if (modal.id === 'outline-view-modal' && window.OutlineViewManager) OutlineViewManager.fechar();
+            if (modal.id === 'minuta-view-modal' && window.MinutaViewManager) MinutaViewManager.fechar();
+            if (modal.id === 'modal-tarefas' && window.TaskManager) TaskManager.fecharModal();
+            if (modal.id === 'modal-notas-ocultas' && window.TopicsManager) TopicsManager.fecharModalNotasOcultas();
+            if (modal.id === 'modal-contrato-config' && window.ContratoManager) ContratoManager.fecharModal();
+            if (modal.id === 'modal-predivisao' && window.TopicsManager) TopicsManager.fecharModalPreDivisao();
+            if (modal.id === 'modal-transitar-volumes' && window.TopicsManager) {
+                TopicsManager.fecharModalTransitarVolumes();
+            }
+            if (modal.id === 'modal-redirecionar-nos-tese' && window.ThesisGuard) {
+                ThesisGuard.desfazerOperacao();
+            }
+        }
+    });
 });
 
 document.addEventListener('click', function (e) {
@@ -4181,18 +4179,7 @@ document.addEventListener('click', function (e) {
         return; // Aborta a verificação de fechamento
     }
 
-    // 2. Lógica de Fechamento do Popup de Classificação
-    const popup = document.getElementById('classification-popup');
-    if (popup && popup.style.display === 'flex') {
-        const clicouForaDoPopup = !popup.contains(e.target);
-        const naoClicouEmBotao = !e.target.closest('.icon-btn');
-        
-        if (clicouForaDoPopup && naoClicouEmBotao) {
-            if (typeof fecharPopupClassificacao === 'function') fecharPopupClassificacao();
-        }
-    }
-    
-    // 3. Fechamento de Menus Contextuais
+    // 2. Fechamento de Menus Contextuais
     const menu = document.getElementById('annotation-context-menu');
     if (menu) menu.style.display = 'none';
 

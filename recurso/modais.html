@@ -1,5 +1,6 @@
 <!-- POPUP DE CLASSIFICAÇÃO -->
-<div id="classification-popup">
+<div id="classification-backdrop" class="juris-backdrop juris-backdrop--classification" aria-hidden="true"></div>
+<div id="classification-popup" role="dialog" aria-modal="true" aria-label="Classificar Anotação">
     <div id="popup-topic-color-feedback" style="height: 0; border-radius: 4px 4px 0 0; transition: height 0.2s, background-color 0.2s;"></div>
     
     <p class="popup-label" style="margin-top: 8px;">Tópico de Destino:</p>
@@ -191,7 +192,7 @@
 </div>
 
 <!-- MODAL EDITOR DE TEXTO -->
-<div id="text-edit-backdrop" class="modal-backdrop-modern" onclick="fecharModalEdicaoSeguro()"></div>
+<div id="text-edit-backdrop" class="modal-backdrop-modern" aria-hidden="true"></div>
 <div id="text-edit-modal" class="text-edit-modal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="edit-modal-title" onkeydown="handleModalEditorKeydown(event)">
     <div class="edit-header edit-header--flex">
         <span id="edit-modal-title">✏️ Editar Texto</span>
@@ -222,7 +223,7 @@
 </div>
 
 <!-- CROP WIZARD -->
-<div id="wizard-backdrop" class="juris-backdrop juris-backdrop--wizard juris-backdrop--legacy" onclick="cancelarRecorteWizard()"></div>
+<div id="wizard-backdrop" class="juris-backdrop juris-backdrop--wizard juris-backdrop--legacy" aria-hidden="true"></div>
 <div id="crop-wizard-step1" class="crop-wizard-popup" style="display:none;">
     <div class="wizard-header">📁 Passo 1 de 2 — Destino da Miniatura</div>
     <p class="popup-label">Para qual tópico esta imagem será enviada?</p>
@@ -532,7 +533,7 @@
     <iframe src="guia-ia.html" style="width: 100%; height: calc(100% - 60px); border: none; background: #fdfdfd;"></iframe>
 </div>
 
-<div id="reordenar-modal-backdrop" class="juris-backdrop juris-backdrop--legacy" style="display: none;" onclick="fecharModalReordenar()"></div>
+<div id="reordenar-modal-backdrop" class="juris-backdrop juris-backdrop--legacy" style="display: none;" aria-hidden="true"></div>
 <div id="modal-reordenar" class="crop-wizard-popup" style="display:none; z-index: 4005;">
     <div class="wizard-header">↕️ Reposicionar Item</div>
     <p class="popup-label">Digite a nova posição que este item deve assumir:</p>
@@ -544,7 +545,7 @@
     </div>
 </div>
 
-<div id="transferir-sub-backdrop" class="juris-backdrop juris-backdrop--legacy" style="display: none;" onclick="fecharModalTransferirSub()"></div>
+<div id="transferir-sub-backdrop" class="juris-backdrop juris-backdrop--legacy" style="display: none;" aria-hidden="true"></div>
 <div id="modal-transferir-sub" class="crop-wizard-popup" style="display:none; z-index: 4005;">
     <div class="wizard-header">🚀 Transferir Nó de Ideia</div>
     <p class="popup-label">Para qual Ideia Principal este nó deve ser enviado?</p>
@@ -1276,7 +1277,7 @@
 </div>
 
 <!-- MODAL PROMPT NOTEBOOKLM -->
-<div id="prompt-notebooklm-backdrop" class="juris-backdrop juris-backdrop--notebooklm juris-backdrop--legacy" style="display: none;" onclick="fecharModalPromptNotebookLM()"></div>
+<div id="prompt-notebooklm-backdrop" class="juris-backdrop juris-backdrop--notebooklm juris-backdrop--legacy" style="display: none;" aria-hidden="true"></div>
 <div id="modal-prompt-notebooklm" class="crop-wizard-popup fechavel-por-esc" role="dialog" aria-modal="true" aria-labelledby="titulo-modal-notebooklm" style="display:none; z-index: var(--z-notebooklm-modal, 4009); max-width: 780px; width: 92vw;">
     <div class="wizard-header" style="display: flex; justify-content: space-between; align-items: center;">
         <span id="titulo-modal-notebooklm">🤖 Exportação Concluída! Auditoria no NotebookLM</span>
@@ -1298,8 +1299,8 @@
 </div>
 
 <!-- MODAL IMPORTAR RENOMEAÇÕES EM LOTE (IA) -->
-<div id="importar-renomeacoes-backdrop" class="juris-backdrop juris-backdrop--export juris-backdrop--legacy" style="display: none;" onclick="fecharModalImportarRenomeacoes()"></div>
-<div id="modal-importar-renomeacoes" class="crop-wizard-popup fechavel-por-esc" role="dialog" aria-modal="true" aria-labelledby="titulo-modal-importar-renomeacoes" style="display:none; z-index: var(--z-export-modal, 4011); max-width: 880px; width: 92vw;" onkeydown="if(event.key === 'Escape') fecharModalImportarRenomeacoes()">
+<div id="importar-renomeacoes-backdrop" class="juris-backdrop juris-backdrop--export juris-backdrop--legacy" style="display: none;" aria-hidden="true"></div>
+<div id="modal-importar-renomeacoes" class="crop-wizard-popup fechavel-por-esc" role="dialog" aria-modal="true" aria-labelledby="titulo-modal-importar-renomeacoes" style="display:none; z-index: var(--z-export-modal, 4011); max-width: 880px; width: 92vw;">
     <div class="wizard-header" style="display: flex; justify-content: space-between; align-items: center;">
         <span id="titulo-modal-importar-renomeacoes">🔄 Importar Atualização de Nomes (De ➔ Para) e Homologar Lote</span>
         <button type="button" style="background: none; border: none; font-size: 1.2rem; cursor: pointer; color: #64748b;" onclick="fecharModalImportarRenomeacoes()" aria-label="Fechar">✕</button>
@@ -1367,7 +1368,7 @@
 </div>
 
 <!-- MODAL EXTRATOR -->
-<div id="extrator-modal-backdrop" class="juris-backdrop juris-backdrop--legacy" style="display: none;" onclick="cancelarMarcadorExtracao()"></div>
+<div id="extrator-modal-backdrop" class="juris-backdrop juris-backdrop--legacy" style="display: none;" aria-hidden="true"></div>
 <div id="extrator-wizard-popup" class="crop-wizard-popup" style="display:none; z-index: 4005;">
     <div class="wizard-header">📍 Definir Limite de Extração</div>
     <p class="popup-label">Destino do Alfinete:</p>

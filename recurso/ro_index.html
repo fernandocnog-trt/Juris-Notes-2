@@ -36,7 +36,7 @@
 </script>
     
     <!-- 1. Estilos Base, Variáveis Globais e Estrutura Principal (Core) -->
-<link rel="stylesheet" href="juris-core.css?v=2.4.0">
+<link rel="stylesheet" href="juris-core.css?v=2.5.0">
 
 <!-- 2. Ferramentas Globais, PDF, Áudio e Modais (Ferramentas de Entrada) -->
 <link rel="stylesheet" href="juris-reader-tools.css?v=3.6.0">
@@ -1011,13 +1011,38 @@
             try {
                 // PASSO 1: Injeção Idempotente de Templates e Módulos (Assets Dinâmicos com isolamento de falhas)
                 const assets = [
-                    { html: 'modais.html?v=1.4.0', js: null, id: 'modal-gerador-contexto', required: true },
+                    { html: 'modais.html?v=1.5.0', js: null, id: 'modal-gerador-contexto', required: true },
                     { html: '../ferramentas/juris-relatorio.template.html', js: '../ferramentas/juris-relatorio.js', id: 'modal-juris-relatorio', required: false },
                     { html: '../ferramentas/juris-prompts.template.html?v=2.2.0', js: '../ferramentas/juris-prompts.js?v=2.2.0', id: 'modal-juris-prompts', required: false },
                     { html: '../ferramentas/juris-pangea.template.html?v=2.3.0', js: '../ferramentas/juris-pangea.js?v=2.3.0', id: 'modal-pangea-gab', required: false }
                 ];
 
-                if (splashCtrl) splashCtrl.setTotalSteps(assets.length + 21);
+                // Declarado ANTES de setTotalSteps para cálculo exato e sem TDZ (4 + 21 + 1 = 26 passos)
+                const scriptsParaCarregar = [
+                    "js/store.js",
+                    "js/backdrop-manager.js?v=1.0.0",
+                    "js/pecas-service.js?v=1.1.0",
+                    "js/backup-manager.js?v=2.4.0",
+                    "js/contrato-manager.js",
+                    "js/thesis-guard.js",
+                    "js/topics-manager.js?v=1.2.0",
+                    "js/document-views.js",
+                    "js/balanca-manager.js",
+                    "js/interaction-tools.js?v=1.5.0",
+                    "js/general-pins-manager.js?v=1.2.0",
+                    "js/audio-manager.js?v=1.1.0",
+                    "js/juris-editor.js",
+                    "js/annotation-actions.js?v=1.2.0",
+                    "js/export-manager.js?v=3.3.0",
+                    "js/pdf-engine.js?v=1.2.0",
+                    "js/pje-parser.js?v=2.0.0",
+                    "js/text-capture-manager.js?v=1.0.1",
+                    "js/app-core.js?v=1.9.0",
+                    "js/acervo-controller.js?v=1.1.0",
+                    "js/recommendation-service.js?v=1.1.0"
+                ];
+
+                if (splashCtrl) splashCtrl.setTotalSteps(assets.length + scriptsParaCarregar.length + 1);
 
                 for (const asset of assets) {
                     if (document.getElementById(asset.id)) {
@@ -1037,30 +1062,8 @@
                         if (splashCtrl) splashCtrl.advance();
                     }
                 }
-                
+
                 // PASSO 2: Fila ordenada de scripts locais da aplicação
-                const scriptsParaCarregar = [
-                    "js/store.js",
-                    "js/pecas-service.js?v=1.1.0",
-                    "js/backup-manager.js?v=2.4.0",
-                    "js/contrato-manager.js",
-                    "js/thesis-guard.js",
-                    "js/topics-manager.js?v=1.2.0",
-                    "js/document-views.js",
-                    "js/balanca-manager.js",
-                    "js/interaction-tools.js?v=1.4.0",
-                    "js/general-pins-manager.js?v=1.2.0",
-                    "js/audio-manager.js",
-                    "js/juris-editor.js",
-                    "js/annotation-actions.js?v=1.1.0",
-                    "js/export-manager.js?v=3.3.0",
-                    "js/pdf-engine.js?v=1.2.0",
-                    "js/pje-parser.js?v=2.0.0",
-                    "js/text-capture-manager.js?v=1.0.1",
-                    "js/app-core.js?v=1.8.0",
-                    "js/acervo-controller.js",
-                    "js/recommendation-service.js?v=1.1.0"
-                ];
 
                 for (const src of scriptsParaCarregar) {
                     await new Promise((resolve, reject) => {

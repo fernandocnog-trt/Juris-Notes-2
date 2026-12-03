@@ -160,11 +160,21 @@ const DropdownManager = (function() {
                 optionsNodes[focusedIndex].selectFn();
             } else if (e.key === 'Escape') {
                 e.preventDefault();
+                e.stopPropagation();
                 fecharAtivo();
             }
         });
 
         document.body.appendChild(_activePortal);
+        if (window.JurisBackdrop && window.JurisBackdrop.isOpen()) {
+            const top = window.JurisBackdrop.getTop();
+            if (top && Number.isFinite(top.appliedModalZ)) {
+                const portalZ = parseInt(getComputedStyle(_activePortal).zIndex, 10) || 0;
+                if (portalZ <= top.appliedModalZ) {
+                    _activePortal.style.zIndex = String(top.appliedModalZ + 2);
+                }
+            }
+        }
         _activePortal.setAttribute('tabindex', '-1');
         _activePortal.focus();
     }
@@ -768,16 +778,26 @@ function iniciarRecorteWizard() {
     }
 
     if (topicos.length === 0) {
-        window.toggleModoFoco(false);
         exibirToast('Crie pelo menos um Tópico Recursal antes de realizar recortes.', 'aviso');
         return;
     }
 
-    window.toggleModoFoco(true);
     DropdownManager.renderizar('crop-topic-select', topicos, _ultimoTopicoUsadoId);
 
-    document.getElementById('wizard-backdrop').style.display  = 'block';
-    document.getElementById('crop-wizard-step1').style.display = 'flex';
+    const step1 = document.getElementById('crop-wizard-step1');
+    if (step1) step1.style.display = 'flex';
+
+    if (window.JurisBackdrop) {
+        window.JurisBackdrop.open({
+            id: 'crop-wizard-step1',
+            backdropEl: '#wizard-backdrop',
+            modalEl: step1,
+            onClose: () => cancelarRecorteWizard()
+        });
+    } else {
+        const bk = document.getElementById('wizard-backdrop');
+        if (bk) bk.style.display = 'block';
+    }
 }
 
 /**
@@ -792,10 +812,15 @@ function avancarParaRecorte() {
     }
 
     _wizardTopicoSelecionado = topicoId;
-    document.getElementById('crop-wizard-step1').style.display = 'none';
-    document.getElementById('wizard-backdrop').style.display   = 'none';
+    const step1 = document.getElementById('crop-wizard-step1');
+    if (step1) step1.style.display = 'none';
 
-    window.toggleModoFoco(false);
+    if (window.JurisBackdrop) {
+        window.JurisBackdrop.close('crop-wizard-step1', { restoreFocus: false });
+    } else {
+        const bk = document.getElementById('wizard-backdrop');
+        if (bk) bk.style.display = 'none';
+    }
 
     modoRecorteAtivo = true;
     const r = document.getElementById('pdf-container').getBoundingClientRect();
@@ -830,7 +855,6 @@ function desativarOverlayRecorte() {
  */
 function abrirConfirmacaoRecorteWizard() {
     desativarOverlayRecorte();
-    window.toggleModoFoco(true);
 
     // Garante que a sub-etapa inicial seja sempre a de escolha de Fase/Documento
     resetarSubEtapasWizardPasso2();
@@ -871,8 +895,20 @@ function abrirConfirmacaoRecorteWizard() {
         wizardHeader.style.height = '6px';
     }
 
-    document.getElementById('wizard-backdrop').style.display = 'block';
-    document.getElementById('crop-wizard-step2').style.display = 'flex';
+    const step2 = document.getElementById('crop-wizard-step2');
+    if (step2) step2.style.display = 'flex';
+
+    if (window.JurisBackdrop) {
+        window.JurisBackdrop.open({
+            id: 'crop-wizard-step2',
+            backdropEl: '#wizard-backdrop',
+            modalEl: step2,
+            onClose: () => cancelarRecorteWizard()
+        });
+    } else {
+        const bk = document.getElementById('wizard-backdrop');
+        if (bk) bk.style.display = 'block';
+    }
 }
 
 // REMOVIDO: function finalizarRecorteWizard(polo) (Código morto que referenciava #seletor-ideia-wizard inexistente)
@@ -895,8 +931,15 @@ function refazerRecorteArea() {
     };
 
     resetarSubEtapasWizardPasso2();
-    document.getElementById('crop-wizard-step2').style.display = 'none';
-    document.getElementById('wizard-backdrop').style.display   = 'none';
+    const step2 = document.getElementById('crop-wizard-step2');
+    if (step2) step2.style.display = 'none';
+
+    if (window.JurisBackdrop) {
+        window.JurisBackdrop.close('crop-wizard-step2', { restoreFocus: false });
+    } else {
+        const bk = document.getElementById('wizard-backdrop');
+        if (bk) bk.style.display = 'none';
+    }
     avancarParaRecorte();
 }
 
@@ -911,12 +954,20 @@ function cancelarRecorteWizard() {
 
 /** Utilitário interno: fecha os painéis visuais e zera todas as variáveis de estado do Wizard. */
 function fecharTudoWizard() {
-    window.toggleModoFoco(false);
     resetarSubEtapasWizardPasso2();
 
-    document.getElementById('crop-wizard-step1').style.display = 'none';
-    document.getElementById('crop-wizard-step2').style.display = 'none';
-    document.getElementById('wizard-backdrop').style.display   = 'none';
+    const step1 = document.getElementById('crop-wizard-step1');
+    const step2 = document.getElementById('crop-wizard-step2');
+    if (step1) step1.style.display = 'none';
+    if (step2) step2.style.display = 'none';
+
+    if (window.JurisBackdrop) {
+        window.JurisBackdrop.close('crop-wizard-step2');
+        window.JurisBackdrop.close('crop-wizard-step1');
+    } else {
+        const bk = document.getElementById('wizard-backdrop');
+        if (bk) bk.style.display = 'none';
+    }
 
     const commentInput = document.getElementById('crop-comment-input');
     if (commentInput) commentInput.value = '';
@@ -946,13 +997,16 @@ function fecharTudoWizard() {
    ================================================ */
 
 function fecharPopupClassificacao() {
-    window.toggleModoFoco(false);
     const popup = document.getElementById('classification-popup');
-    popup.style.display = 'none';
+    if (popup) popup.style.display = 'none';
 
-    document.getElementById('popup-step-polo').style.display = 'none';
-    document.getElementById('popup-step-doc').style.display = 'block';
-    document.getElementById('input-ideia-popup').value = '';
+    const stepPolo = document.getElementById('popup-step-polo');
+    const stepDoc = document.getElementById('popup-step-doc');
+    if (stepPolo) stepPolo.style.display = 'none';
+    if (stepDoc) stepDoc.style.display = 'block';
+
+    const inputIdeia = document.getElementById('input-ideia-popup');
+    if (inputIdeia) inputIdeia.value = '';
 
     const poloBoxPopup = document.getElementById('popup-polo-buttons-container');
     if (poloBoxPopup) poloBoxPopup.innerHTML = '';
@@ -965,17 +1019,20 @@ function fecharPopupClassificacao() {
     }
     pendingTipo = null;
     pendingConteudo = null;
-    
-    // NOVO: Limpa o estado global geométrico com segurança
+
     if (typeof _tempHighlightState !== 'undefined') {
         _tempHighlightState.rects = null;
         _tempHighlightState.paginaFisica = null;
     }
-    
+
     if (window.getSelection) window.getSelection().removeAllRanges();
-    
+
     const header = document.getElementById('popup-topic-color-feedback');
-    if(header) header.style.height = '0';
+    if (header) header.style.height = '0';
+
+    if (window.JurisBackdrop) {
+        window.JurisBackdrop.close('classification-popup');
+    }
 }
 
 function exibirPopupClassificacao(tipo, conteudo) {
@@ -983,7 +1040,6 @@ function exibirPopupClassificacao(tipo, conteudo) {
         exibirToast('Crie pelo menos um Tópico Recursal.', 'aviso');
         return;
     }
-    window.toggleModoFoco(true);
     pendingTipo = tipo;
     pendingConteudo = conteudo;
 
@@ -995,13 +1051,23 @@ function exibirPopupClassificacao(tipo, conteudo) {
 
     renderizarFasesModais('popup');
     const tabsPopup = document.getElementById('popup-phase-tabs');
-    if(tabsPopup && tabsPopup.firstElementChild) tabsPopup.firstElementChild.click();
+    if (tabsPopup && tabsPopup.firstElementChild) tabsPopup.firstElementChild.click();
 
     const popup = document.getElementById('classification-popup');
     popup.style.display = 'flex';
     popup.style.left = '50%';
     popup.style.top = '50%';
     popup.style.transform = 'translate(-50%, -50%)';
+
+    if (window.JurisBackdrop) {
+        window.JurisBackdrop.open({
+            id: 'classification-popup',
+            backdropEl: '#classification-backdrop',
+            modalEl: popup,
+            displayMode: 'class',
+            onClose: () => fecharPopupClassificacao()
+        });
+    }
 
     const txtArea = document.getElementById('comentario-input');
     txtArea.value = '';
@@ -1154,9 +1220,15 @@ window.salvarMarcadorExtracao = function() {
 };
 
 window.cancelarMarcadorExtracao = function() {
-    document.getElementById('extrator-modal-backdrop').style.display = 'none';
-    document.getElementById('extrator-wizard-popup').style.display = 'none';
-    
+    const popup = document.getElementById('extrator-wizard-popup');
+    if (popup) popup.style.display = 'none';
+    if (window.JurisBackdrop) {
+        window.JurisBackdrop.close('extrator-wizard');
+    } else {
+        const bk = document.getElementById('extrator-modal-backdrop');
+        if (bk) bk.style.display = 'none';
+    }
+
     const inputCustom = document.getElementById('extrator-doc-custom');
     if (inputCustom) {
         inputCustom.setAttribute('hidden', '');
@@ -1247,8 +1319,19 @@ overlay.addEventListener('mousedown', function (e) {
             selectFronteira.value = sugestao.fronteira || 'inicio';
         }
 
-        document.getElementById('extrator-modal-backdrop').style.display = 'block';
-        document.getElementById('extrator-wizard-popup').style.display = 'flex';
+        const extratorPopup = document.getElementById('extrator-wizard-popup');
+        if (extratorPopup) extratorPopup.style.display = 'flex';
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.open({
+                id: 'extrator-wizard',
+                backdropEl: '#extrator-modal-backdrop',
+                modalEl: extratorPopup,
+                onClose: () => cancelarMarcadorExtracao()
+            });
+        } else {
+            const bk = document.getElementById('extrator-modal-backdrop');
+            if (bk) bk.style.display = 'block';
+        }
         return; // Early return bloqueia a execução do Recorte
     }
 
@@ -1398,16 +1481,21 @@ overlay.addEventListener('mouseup', function (e) {
    ATALHOS DE TECLADO E ACESSIBILIDADE
    ================================================ */
 document.addEventListener('keydown', function(e) {
-    // Se a tecla for ESC e o overlay de recorte estiver ativo, abortamos o processo
-    if (e.key === 'Escape' && modoRecorteAtivo) {
-        // Limpa o quadrado em progresso, se houver
+    if (e.key !== 'Escape' || e.defaultPrevented || e.repeat || e.isComposing) return;
+    if (modoRecorteAtivo) {
+        e.preventDefault();
+        e.stopPropagation();
         if (cropBox) {
             cropBox.remove();
             cropBox = null;
         }
-        // Restaura todo o estado, desliga o foco e remove o overlay
         cancelarRecorteWizard();
         exibirToast('Recorte cancelado.', 'info');
+    } else if (modoExtratorAtivo) {
+        e.preventDefault();
+        e.stopPropagation();
+        cancelarMarcadorExtracao();
+        exibirToast('Marcação de extração cancelada.', 'info');
     }
 });
 

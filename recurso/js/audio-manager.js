@@ -231,8 +231,6 @@ window.AudioManager = (function() {
     }
 
     function abrirModalClassificacao() {
-        if (window.toggleModoFoco) window.toggleModoFoco(true);
-        
         const topicosAtuais = _deps.getTopicos();
         
         // Uso seguro via injeção de dependência
@@ -252,9 +250,20 @@ window.AudioManager = (function() {
         // alinhado com o ID real do elemento no DOM.
         document.getElementById('audio-degravacao').value = '';
 
-        const backdrop = document.getElementById('wizard-backdrop');
-        if (backdrop) backdrop.style.display = 'block';
-        document.getElementById('audio-classification-popup').style.display = 'flex';
+        const modal = document.getElementById('audio-classification-popup');
+        if (modal) modal.style.display = 'flex';
+
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.open({
+                id: 'audio-classification',
+                backdropEl: '#wizard-backdrop',
+                modalEl: modal,
+                onClose: () => cancelarAnotacao()
+            });
+        } else {
+            const backdrop = document.getElementById('wizard-backdrop');
+            if (backdrop) backdrop.style.display = 'block';
+        }
     }
 
     function onRoleChange() {
@@ -353,15 +362,15 @@ window.AudioManager = (function() {
     }
 
     function cancelarAnotacao() {
-        const playerAberto = isPlayerVisivel();
-        
-        if (window.toggleModoFoco && playerAberto === false) {
-            window.toggleModoFoco(false);
-        }
+        const modal = document.getElementById('audio-classification-popup');
+        if (modal) modal.style.display = 'none';
 
-        document.getElementById('audio-classification-popup').style.display = 'none';
-        const backdrop = document.getElementById('wizard-backdrop');
-        if (backdrop) backdrop.style.display = 'none';
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.close('audio-classification');
+        } else {
+            const backdrop = document.getElementById('wizard-backdrop');
+            if (backdrop) backdrop.style.display = 'none';
+        }
 
         _timeStart = null; _timeEnd = null;
         document.getElementById('audio-marker-start').innerText = `Início: ${formatTime(null)}`;
@@ -596,7 +605,10 @@ window.AudioManager = (function() {
 
         _mini.backdrop = document.createElement('div');
         _mini.backdrop.className = 'mini-audio-backdrop';
-        _mini.backdrop.addEventListener('click', fecharMiniPlayer);
+        _mini.backdrop.setAttribute('aria-hidden', 'true');
+        if (!window.JurisBackdrop) {
+            _mini.backdrop.addEventListener('click', fecharMiniPlayer);
+        }
 
         _mini.modal = document.createElement('div');
         _mini.modal.className = 'mini-audio-modal';
@@ -728,16 +740,29 @@ window.AudioManager = (function() {
             _mini.audio.load();
         }
 
-        _mini.backdrop.classList.add('is-visible');
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.open({
+                id: 'mini-audio-player',
+                backdropEl: _mini.backdrop,
+                modalEl: _mini.modal,
+                displayMode: 'class',
+                visibleClass: 'is-visible',
+                returnFocusEl: _mini.ultimoFoco,
+                onClose: (ctx) => fecharMiniPlayer(ctx)
+            });
+        } else {
+            _mini.backdrop.classList.add('is-visible');
+        }
         _mini.modal.classList.add('is-visible');
 
-        // Focus Trap Resiliente
+        // Focus Trap Resiliente (Escape delegado ao JurisBackdrop; Tab mantido)
         if (_mini.handlers.keydown) {
             document.removeEventListener('keydown', _mini.handlers.keydown, true);
         }
         _mini.handlers.keydown = function(e) {
-            if (e.key === 'Escape') {
+            if (!window.JurisBackdrop && e.key === 'Escape' && !e.repeat && !e.isComposing) {
                 e.preventDefault();
+                e.stopPropagation();
                 fecharMiniPlayer();
                 return;
             }
@@ -786,7 +811,7 @@ window.AudioManager = (function() {
         syncIndicatorState();
     }
 
-    function fecharMiniPlayer() {
+    function fecharMiniPlayer(ctx = {}) {
         if (!_mini.modal) return;
 
         if (_mini.audio) {
@@ -799,14 +824,21 @@ window.AudioManager = (function() {
             _mini.handlers.keydown = null;
         }
 
-        if (_mini.backdrop) _mini.backdrop.classList.remove('is-visible');
         if (_mini.modal) _mini.modal.classList.remove('is-visible');
+
+        const closedByManager = Boolean(
+            window.JurisBackdrop &&
+            window.JurisBackdrop.close('mini-audio-player', { restoreFocus: !ctx?.force })
+        );
+        if (!closedByManager && _mini.backdrop) {
+            _mini.backdrop.classList.remove('is-visible');
+        }
 
         _mini.modo = null;
         _mini.pending = null;
         syncIndicatorState();
 
-        if (_mini.ultimoFoco && document.contains(_mini.ultimoFoco)) {
+        if (!closedByManager && !ctx?.force && _mini.ultimoFoco && document.contains(_mini.ultimoFoco)) {
             _mini.ultimoFoco.focus();
         }
         _mini.ultimoFoco = null;

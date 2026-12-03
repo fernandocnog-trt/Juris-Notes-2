@@ -48,6 +48,7 @@
     --z-crop-overlay: 100;
     --z-scroll-fab: 950;
     --z-floating-panel: 1000;
+    --z-classification-backdrop: 1999;
     --z-classification-popup: 2000;
     --z-audio-backdrop: 2499;
     --z-audio-player: 2500;
@@ -1651,6 +1652,7 @@ body[data-active-tab="leitura"] #idea-markers-list {
    • Evita herança acidental de custom properties entre ancestrais e filhos;
    • Vence .backdrop-seguro (0,0,1,0) carregado depois em juris-reader-tools.css;
    • Perde para element.style.zIndex (1,0,0,0) quando JurisBackdrop atuar na Etapa 2. */
+.juris-backdrop.juris-backdrop--classification { z-index: var(--z-classification-backdrop); }
 .juris-backdrop.juris-backdrop--wizard     { z-index: var(--z-wizard-backdrop); }
 .juris-backdrop.juris-backdrop--editor     { z-index: var(--z-text-edit-backdrop); }
 .juris-backdrop.juris-backdrop--temas      { z-index: var(--z-temas-backdrop); }
@@ -1723,6 +1725,23 @@ body:has(
     .favoritos-panel-backdrop
 ) {
     background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+/* Desempilhamento LIFO universal (Etapa 2 — gerenciado por window.JurisBackdrop):
+   Especificidade (0,1,1,1) por conter #wizard-backdrop em :is(), superando #wizard-backdrop
+   e blocos @supports not de juris-reader-tools.css sem !important. */
+body :is(
+    .juris-backdrop,
+    .modal-backdrop-modern,
+    .backdrop-seguro,
+    #wizard-backdrop,
+    .mini-audio-backdrop,
+    .favoritos-panel-backdrop,
+    .safe-cut-backdrop
+).juris-backdrop--stacked-under {
+    background-color: transparent;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
 }
