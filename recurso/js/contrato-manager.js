@@ -1,5 +1,5 @@
 /* ================================================
-   contrato-manager.js — v2.2
+   contrato-manager.js — v2.3.0
    Gerenciador de Parâmetros Contratuais Globais +
    Confrontação Inteligente de Controvérsia (Apoio)
 
@@ -728,19 +728,42 @@ window.ContratoManager = (function () {
         _atualizarCtaEIndicadores();
         _renderizarEtapa(0, true);
 
-        document.getElementById('modal-contrato-backdrop').style.display = 'block';
-        document.getElementById('modal-contrato-config').style.display = 'flex';
+        const modal = document.getElementById('modal-contrato-config');
+        if (modal) modal.style.display = 'flex';
 
-        if (typeof window.toggleFocoModal === 'function') window.toggleFocoModal(true);
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.open({
+                id: 'contrato-config',
+                backdropEl: '#modal-contrato-backdrop',
+                modalEl: modal,
+                returnFocusEl: document.getElementById('btn-contrato-trabalho') || undefined,
+                onClose: ({ force }) => fecharModal({ silencioso: Boolean(force), restoreFocus: !force })
+            });
+        } else {
+            const bk = document.getElementById('modal-contrato-backdrop');
+            if (bk) bk.style.display = 'block';
+        }
     }
 
-    function fecharModal({ silencioso = false } = {}) {
+    function fecharModal(options = {}) {
+        const opts = (options && !(options instanceof Event)) ? options : {};
+        const silencioso = Boolean(opts.silencioso);
+        const restoreFocus = opts.restoreFocus !== undefined ? opts.restoreFocus : true;
+
         _resetarBotaoLimpar();
-        document.getElementById('modal-contrato-backdrop').style.display = 'none';
-        document.getElementById('modal-contrato-config').style.display = 'none';
+        const modal = document.getElementById('modal-contrato-config');
+        if (modal) modal.style.display = 'none';
         _renderizarEtapa(0, false);
 
-        if (typeof window.toggleFocoModal === 'function') window.toggleFocoModal(false);
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.close('contrato-config', { restoreFocus });
+        } else {
+            const bk = document.getElementById('modal-contrato-backdrop');
+            if (bk) bk.style.display = 'none';
+        }
+
+        // Limpeza defensiva idempotente durante a transição (M6)
+        document.querySelector('.main-content')?.classList.remove('pdf-foco-ativo');
 
         if (silencioso) {
             _cancelarPersistenciaPendente();
