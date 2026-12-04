@@ -41,9 +41,11 @@
     /* Inclui background-color para transição suave sem flash escuro ao desempilhar modais */
     --backdrop-transition: opacity 0.25s ease, visibility 0.25s ease, background-color 0.25s ease;
 
-    /* Mapeamento Centralizado de Z-Index (Prevenção de Quebras de Sobreposição)
-       Nota: --z-reading-backdrop (4030) e --z-reading-modal (4031) permanecem em
-       juris-timeline-cards.css até a migração atômica da Etapa 3. */
+    /* Design Tokens — Família 3 (Leitura / Visões Documentais — Azul Profundo) */
+    --backdrop-reading-bg: rgba(15, 37, 61, 0.85);
+    --backdrop-reading-fallback-bg: rgba(15, 37, 61, 0.94);
+
+    /* Mapeamento Centralizado de Z-Index (Prevenção de Quebras de Sobreposição) */
     --z-base: 1;
     --z-crop-overlay: 100;
     --z-scroll-fab: 950;
@@ -72,6 +74,8 @@
     --z-geral-modal: 4015;
     --z-filtro-backdrop: 4020;
     --z-filtro-modal: 4021;
+    --z-reading-backdrop: 4030;
+    --z-reading-modal: 4031;
     --z-outline-backdrop: 4050;
     --z-outline-modal: 4051;
     /* Hierarquia Elevada:
@@ -1664,6 +1668,14 @@ body[data-active-tab="leitura"] #idea-markers-list {
 .juris-backdrop.juris-backdrop--backup     { z-index: var(--z-backup-backdrop); }
 .juris-backdrop.juris-backdrop--elevated   { z-index: var(--z-juris-prompt); }
 .juris-backdrop.juris-backdrop--safecut    { z-index: var(--z-safecut-backdrop); }
+.juris-backdrop.juris-backdrop--reading {
+    background: var(--backdrop-reading-bg);
+    z-index: var(--z-reading-backdrop);
+}
+.juris-backdrop.juris-backdrop--document {
+    background: var(--backdrop-reading-bg);
+    z-index: var(--z-outline-backdrop);
+}
 
 /* ================================================
    MODAIS DOCUMENTAIS: EFEITO TRANSLÚCIDO (COMPATIBILIDADE)
@@ -1706,6 +1718,11 @@ body[data-active-tab="leitura"] #idea-markers-list {
     .modal-backdrop-modern {
         background: var(--backdrop-fallback-bg);
     }
+
+    .juris-backdrop.juris-backdrop--reading,
+    .juris-backdrop.juris-backdrop--document {
+        background: var(--backdrop-reading-fallback-bg);
+    }
 }
 
 /* Empilhamento CSS (Etapa 1): quando um backdrop elevado está ativo, neutraliza
@@ -1739,7 +1756,8 @@ body :is(
     #wizard-backdrop,
     .mini-audio-backdrop,
     .favoritos-panel-backdrop,
-    .safe-cut-backdrop
+    .safe-cut-backdrop,
+    .juris-prompt-backdrop
 ).juris-backdrop--stacked-under {
     background-color: transparent;
     backdrop-filter: none;

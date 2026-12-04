@@ -1,5 +1,5 @@
 /* ================================================
-   backdrop-manager.js — v1.1.0
+   backdrop-manager.js — v1.2.0
    Controlador LIFO Centralizado de Backdrops e Camadas Modais
    ================================================ */
 window.JurisBackdrop = (function () {
@@ -8,7 +8,7 @@ window.JurisBackdrop = (function () {
     const STACKED_UNDER_CLASS = 'juris-backdrop--stacked-under';
     const EXTERNAL_DIALOG_SELECTOR =
         '[role="dialog"], [role="alertdialog"], .crop-wizard-popup, .doc-modal, .safe-cut-modal';
-    const BG_INERT_SELECTORS = ['.sidebar', '.main-content', '#multi-capture-dock'];
+    const BG_INERT_SELECTORS = ['.sidebar', '.main-content', '#multi-capture-dock', '#scroll-fab-container'];
 
     const stack = [];
     const boundBackdrops = new WeakSet();
@@ -76,9 +76,14 @@ window.JurisBackdrop = (function () {
     }
 
     function _isElementVisible(el) {
-        if (!el || !el.isConnected) return false;
+        if (!el || !el.isConnected || el.inert) return false;
         const st = window.getComputedStyle(el);
-        if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) {
+        if (
+            st.display === 'none' ||
+            st.visibility === 'hidden' ||
+            st.pointerEvents === 'none' ||
+            parseFloat(st.opacity) === 0
+        ) {
             return false;
         }
         return el.getClientRects().length > 0;
@@ -550,6 +555,51 @@ window.JurisBackdrop = (function () {
         }));
     }
 
+    function audit() {
+        const issues = [];
+        const managedBackdrops = new Set(stack.map(e => e.backdropEl));
+
+        // 1. Invariante de Z-index monotônico e stacked-under
+        for (let i = 0; i < stack.length; i++) {
+            const cur = stack[i];
+            const isTop = (i === stack.length - 1);
+            if (cur.appliedBackdropZ >= cur.appliedModalZ) {
+                issues.push(`[${cur.id}] appliedBackdropZ (${cur.appliedBackdropZ}) >= appliedModalZ (${cur.appliedModalZ})`);
+            }
+            if (i > 0 && cur.appliedBackdropZ <= stack[i - 1].appliedModalZ) {
+                issues.push(`[${cur.id}] sobreposição Z com camada inferior "${stack[i - 1].id}"`);
+            }
+            if (!isTop && cur.backdropEl !== stack[stack.length - 1].backdropEl &&
+                !cur.backdropEl.classList.contains(STACKED_UNDER_CLASS)) {
+                issues.push(`[${cur.id}] backdrop inferior sem classe ${STACKED_UNDER_CLASS}`);
+            }
+            if (isTop && cur.backdropEl.classList.contains(STACKED_UNDER_CLASS)) {
+                issues.push(`[${cur.id}] backdrop do topo marcado indevidamente como ${STACKED_UNDER_CLASS}`);
+            }
+            if (!isTop && cur.modalEl && cur.modalEl !== stack[stack.length - 1].modalEl && !cur.modalEl.inert) {
+                issues.push(`[${cur.id}] modal enterrado sem inert=true`);
+            }
+        }
+
+        // 2. Consistência do inert de fundo
+        const expectedInert = stack.length > 0;
+        BG_INERT_SELECTORS.forEach(sel => {
+            const el = document.querySelector(sel);
+            if (el && Boolean(el.inert) !== expectedInert) {
+                issues.push(`BG "${sel}" com inert=${el.inert} (esperado ${expectedInert})`);
+            }
+        });
+
+        // 3. Backdrops visíveis órfãos fora da pilha
+        document.querySelectorAll('.juris-backdrop, .modal-backdrop-modern, .safe-cut-backdrop, .juris-prompt-backdrop, .favoritos-panel-backdrop, .mini-audio-backdrop').forEach(el => {
+            if (!managedBackdrops.has(el) && _isElementVisible(el)) {
+                issues.push(`Backdrop visível órfão fora da pilha: #${el.id || el.className}`);
+            }
+        });
+
+        return { ok: issues.length === 0, depth: stack.length, stack: getStack(), issues };
+    }
+
     return Object.freeze({
         open,
         replace,
@@ -560,6 +610,7 @@ window.JurisBackdrop = (function () {
         getTop,
         getStack,
         sync: _syncStack,
+        audit,
         setDebug: (flag) => { _debug = Boolean(flag); },
         isDebug: () => _debug
     });

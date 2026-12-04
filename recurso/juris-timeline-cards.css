@@ -811,8 +811,6 @@
    5. FASES METODOLÓGICAS E DASHBOARD
    ================================================ */
 :root {
-    --z-reading-backdrop: 4030;
-    --z-reading-modal: 4031;
     --fase-1-color: #2196F3; --fase-2-color: #4CAF50; --fase-3-color: #9C27B0; --fase-4-color: #FF9800;
     --fase-1-bg: #E4F3FD;    --fase-2-bg: #EBF6EB;    --fase-3-bg: #F4E7F6;    --fase-4-bg: #FFF4E5;  
 }
