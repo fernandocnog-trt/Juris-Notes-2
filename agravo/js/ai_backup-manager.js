@@ -65,13 +65,14 @@ window.BackupManager = (function () {
                 pdfHash:                 _pdfHash,
                 possuiAudio:             possuiAudio,
                 balancaHtml:             window.BalancaManager ? window.BalancaManager.getHtmlState() : null,
-                versaoApp:               '7.6', // ATUALIZADO: Contexto de Peças (sumário + listas de intervalos no módulo AI)
+                versaoApp:               '7.7', // ATUALIZADO: Painel de Marcadores de Documentos no módulo AI (favoritosDocumentos)
                 ultimaAtualizacao:       Date.now(),
                 atalhosPdf:              atalhosCapturados,
                 tarefas:                 window.TaskManager ? window.TaskManager.getTarefasState() : [],
                 marcosExtracaoGerais:    window.GeneralPinsManager ? window.GeneralPinsManager.getMarcos() : [],
                 pecasGeraisAutoVincular: window.GeneralPinsManager ? window.GeneralPinsManager.getAutoVincular() : [],
-                sumarioPecas:            window.PecaContextManager ? window.PecaContextManager.getState() : null
+                sumarioPecas:            window.PecaContextManager ? window.PecaContextManager.getState() : null,
+                favoritosDocumentos:     window.FavoritosPanelManager ? window.FavoritosPanelManager.getState() : []
             },
             dados: topicos
         }, null, 2);
@@ -287,6 +288,19 @@ window.BackupManager = (function () {
             } else {
                 window.ShortcutManager.reset();
             }
+        }
+
+        if (window.FavoritosPanelManager) {
+            const atalhos = pacote.metadata.atalhosPdf;
+            const favoritosLegados = atalhos
+                ? [
+                    { raw: atalhos.fav1, defaultLabel: 'Favorito 1' },
+                    { raw: atalhos.fav2, defaultLabel: 'Favorito 2' },
+                    { raw: atalhos.fav3, defaultLabel: 'Favorito 3' },
+                    { raw: atalhos.favorito, defaultLabel: 'Favorito' }
+                ].filter(entry => entry.raw !== null && entry.raw !== undefined)
+                : [];
+            window.FavoritosPanelManager.setState(pacote.metadata.favoritosDocumentos, favoritosLegados);
         }
         
         if (window.BalancaManager) {

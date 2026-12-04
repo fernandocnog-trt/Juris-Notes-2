@@ -1682,7 +1682,8 @@ body:has(
     .modal-backdrop-modern:not(.jp-elevated-backdrop),
     #wizard-backdrop,
     .mini-audio-backdrop,
-    .extrator-geral-backdrop
+    .extrator-geral-backdrop,
+    .favoritos-panel-backdrop
 ) {
     background: transparent;
     backdrop-filter: none;

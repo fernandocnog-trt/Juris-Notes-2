@@ -465,9 +465,10 @@
 <!-- FABS DE NAVEGAÇÃO -->
 <div id="scroll-fab-container" class="scroll-fab-container" style="display: none;">
     <div id="idea-markers-list"></div>
-    <button id="fab-fav3" class="fab-btn fab-shortcut is-empty" onclick="ShortcutManager.handleClick('fav3', event)" title="Favorito 3 (Pastel)" style="display:none;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg></button>
-    <button id="fab-fav2" class="fab-btn fab-shortcut is-empty" onclick="ShortcutManager.handleClick('fav2', event)" title="Favorito 2 (Fúcsia)" style="display:none;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg></button>
-    <button id="fab-fav1" class="fab-btn fab-shortcut is-empty" onclick="ShortcutManager.handleClick('fav1', event)" title="Favorito 1 (Ouro)" style="display:none;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg></button>
+    <button id="fab-favorito" type="button" class="fab-btn fab-favorito-hub" style="display:none;" aria-label="Marcadores de Documentos" aria-haspopup="dialog" aria-expanded="false" aria-controls="favoritos-panel" data-tooltip="Marcadores de Documentos">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+        <span id="fab-favorito-badge" class="fab-favorito-badge" hidden></span>
+    </button>
     <button id="fab-embargos-autora" class="fab-btn fab-shortcut is-empty" onclick="ShortcutManager.handleClick('embargosAutora', event)" title="Agravo (Autora)" style="display:none;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="2"></circle></svg></button>
     <button id="fab-embargos-reu" class="fab-btn fab-shortcut is-empty" onclick="ShortcutManager.handleClick('embargosReu', event)" title="Agravo (Ré 1)" style="display:none;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="2"></circle></svg></button>
     <button id="fab-embargos-reu2" class="fab-btn fab-shortcut is-empty" onclick="ShortcutManager.handleClick('embargosReu2', event)" title="Agravo (Ré 2)" style="display:none;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="2"></circle></svg></button>
@@ -513,6 +514,71 @@
         <button class="chip-btn chip-cancelar" onclick="ShortcutManager.fecharModal()">✕ Cancelar</button>
         <button class="chip-btn chip-autora" style="background: var(--trt-blue); color: white; border-color: var(--trt-blue);" onclick="ShortcutManager.salvarModal()">✔ Confirmar</button>
     </div>
+</div>
+
+<!-- PAINEL CENTRAL DE MARCADORES RÁPIDOS (BOTÃO ESTRELA) -->
+<div id="favoritos-panel-backdrop" class="favoritos-panel-backdrop" aria-hidden="true"></div>
+<div id="favoritos-panel" class="favoritos-panel" role="dialog" aria-modal="true" aria-labelledby="favoritos-panel-title" aria-hidden="true" data-ignore-outside="true" tabindex="-1" inert>
+    <header class="favoritos-panel__header">
+        <div class="favoritos-panel__title-group">
+            <span class="favoritos-panel__title-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+                </svg>
+            </span>
+            <h3 id="favoritos-panel-title" class="favoritos-panel__title">Marcadores</h3>
+            <span id="favoritos-panel-count" class="favoritos-panel__count" aria-label="Total de marcadores">0</span>
+        </div>
+        <div class="favoritos-panel__actions">
+            <button id="btn-fav-abrir-inclusao" type="button" class="favoritos-icon-btn favoritos-icon-btn--add" data-action="add" aria-label="Marcar página atual" title="Marcar página atual" aria-expanded="false" aria-controls="favoritos-add-bar">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="12" y1="5" x2="12" y2="19"></line>
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                </svg>
+            </button>
+            <button id="btn-fav-fechar" type="button" class="favoritos-icon-btn favoritos-icon-btn--close" data-action="close" aria-label="Fechar painel de marcadores" title="Fechar (Esc)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+            </button>
+        </div>
+    </header>
+
+    <div id="favoritos-add-bar" class="favoritos-add-bar" aria-hidden="true">
+        <span id="favoritos-add-page-badge" class="favoritos-page-pill" title="Página capturada automaticamente">fl. —</span>
+        <input id="favoritos-nome-input" type="text" class="favoritos-input" placeholder="Nome do documento..." maxlength="80" autocomplete="off" aria-label="Nome do documento para a página atual">
+        <button id="btn-fav-confirmar-inclusao" type="button" class="favoritos-icon-btn favoritos-icon-btn--confirm" data-action="confirm" aria-label="Salvar marcador" title="Salvar (Enter)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+        </button>
+        <button id="btn-fav-cancelar-inclusao" type="button" class="favoritos-icon-btn favoritos-icon-btn--cancel" data-action="cancel" aria-label="Cancelar inclusão" title="Cancelar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+        </button>
+    </div>
+
+    <div class="favoritos-search-wrap" role="search">
+        <span class="favoritos-search-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+        </span>
+        <input id="favoritos-search-input" type="search" class="favoritos-search-input" placeholder="Pesquisar documento ou página..." autocomplete="off" aria-label="Pesquisar documentos marcados">
+        <button id="btn-fav-limpar-busca" type="button" class="favoritos-icon-btn favoritos-icon-btn--clear" data-action="clear" aria-label="Limpar pesquisa" title="Limpar pesquisa" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+        </button>
+    </div>
+
+    <div id="favoritos-list" class="favoritos-list" role="list" aria-label="Documentos marcados"></div>
+    <div id="favoritos-empty-state" class="favoritos-empty-state" role="status">Nenhum documento marcado ainda.</div>
 </div>
 
 <!-- MODAL DE ATIVAÇÃO DE BACKUP OBRIGATÓRIO -->
