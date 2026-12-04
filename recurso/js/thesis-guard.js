@@ -10,6 +10,7 @@ window.ThesisGuard = (function () {
     let _itemAtual = null;
     let _loteMultiploAtivo = false;
     let _salvamentoAdiado = false;
+    let _nextQueueTimer = null;
 
     function _beforeUnloadHandler(e) {
         if (temDecisaoPendente()) {
@@ -428,9 +429,35 @@ window.ThesisGuard = (function () {
 
         aoTrocarDestinoUI(select.value);
 
-        backdrop.style.display = 'block';
-        requestAnimationFrame(() => backdrop.classList.add('active'));
         modal.style.display = 'flex';
+
+        if (window.JurisBackdrop) {
+            const elevatedZ = parseInt(
+                getComputedStyle(document.documentElement).getPropertyValue('--z-juris-prompt'),
+                10
+            ) || 5000;
+            window.JurisBackdrop.open({
+                id: 'thesis-guard',
+                backdropEl: backdrop,
+                modalEl: modal,
+                displayMode: 'class',
+                visibleClass: 'active',
+                baseZ: elevatedZ,
+                closeOnBackdropClick: false,
+                closeOnEsc: true,
+                initialFocus: '#select-destino-nos-tese',
+                onClose: ({ force }) => {
+                    if (force) {
+                        _abortarTransacoesPendentes();
+                    } else {
+                        desfazerOperacao();
+                    }
+                }
+            });
+        } else {
+            backdrop.style.display = 'block';
+            requestAnimationFrame(() => backdrop.classList.add('active'));
+        }
     }
 
     function aoTrocarDestinoUI(valorSelecionado) {
@@ -562,18 +589,51 @@ window.ThesisGuard = (function () {
         exibirToast('Alteração desfeita. O grupo de ideias e o Cartão de Tese foram restaurados.', 'info');
     }
 
-    function _fecharModal() {
+    function _abortarTransacoesPendentes() {
+        clearTimeout(_nextQueueTimer);
+        _nextQueueTimer = null;
+        _filaOrfaos = [];
+        _itemAtual = null;
+        _loteMultiploAtivo = false;
+        _salvamentoAdiado = false;
+        _atualizarListenerBeforeUnload();
+
+        const modal = document.getElementById('modal-redirecionar-nos-tese');
+        if (modal) modal.style.display = 'none';
+
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.close('thesis-guard', { restoreFocus: false });
+        } else {
+            const backdrop = document.getElementById('redirecionar-nos-tese-backdrop');
+            if (backdrop) {
+                backdrop.classList.remove('active');
+                backdrop.style.display = 'none';
+            }
+        }
+    }
+
+    function _fecharModal(options = {}) {
+        const restoreFocus = (options && options.restoreFocus !== undefined) ? options.restoreFocus : false;
         const backdrop = document.getElementById('redirecionar-nos-tese-backdrop');
         const modal = document.getElementById('modal-redirecionar-nos-tese');
-        if (backdrop) {
+        if (modal) modal.style.display = 'none';
+
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.close('thesis-guard', { restoreFocus });
+        } else if (backdrop) {
             backdrop.classList.remove('active');
             setTimeout(() => { backdrop.style.display = 'none'; }, 250);
         }
-        if (modal) modal.style.display = 'none';
 
         _itemAtual = null;
+        clearTimeout(_nextQueueTimer);
+        _nextQueueTimer = null;
+
         if (_filaOrfaos.length > 0) {
-            setTimeout(_processarProximoDaFila, 280);
+            _nextQueueTimer = setTimeout(() => {
+                _nextQueueTimer = null;
+                _processarProximoDaFila();
+            }, 280);
         } else {
             _loteMultiploAtivo = false;
             _atualizarListenerBeforeUnload();
@@ -612,6 +672,7 @@ window.ThesisGuard = (function () {
         CHAVE_SEM_TESE,
         temDecisaoPendente,
         registrarSalvamentoAdiado,
+        abortarTransacoesPendentes: _abortarTransacoesPendentes,
         obterChaveTese,
         limparTeseFantasmaDeCard,
         mesclarNosComSeguranca,

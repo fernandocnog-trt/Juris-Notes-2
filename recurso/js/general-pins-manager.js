@@ -84,7 +84,7 @@ window.GeneralPinsManager = (function () {
         _ultimoDestinoId = null;
         _ultimoMarcoInicio = null;
         clearTimeout(_confirmacaoTimer);
-        fecharModal();
+        fecharModal({ restoreFocus: false });
         atualizarIndicadoresUI();
     }
 
@@ -465,29 +465,46 @@ window.GeneralPinsManager = (function () {
 
         const backdrop = document.getElementById('extrator-geral-backdrop');
         const modal = document.getElementById('modal-extrator-geral');
-        if (backdrop) {
-            backdrop.style.display = 'block';
-            requestAnimationFrame(() => backdrop.classList.add('is-visible'));
-        }
         if (modal) modal.style.display = 'flex';
+
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.open({
+                id: 'extrator-geral',
+                backdropEl: backdrop,
+                modalEl: modal,
+                displayMode: 'class',
+                visibleClass: 'is-visible',
+                initialFocus: 'modal',
+                onClose: ({ force }) => fecharModal({ restoreFocus: !force })
+            });
+        } else if (backdrop) {
+            backdrop.classList.add('is-visible');
+            if (backdrop.style.display === 'none') backdrop.style.display = 'block';
+        }
     }
 
-    function fecharModal() {
+    function fecharModal(options = {}) {
+        const restoreFocus = (options && !(options instanceof Event) && options.restoreFocus !== undefined)
+            ? options.restoreFocus
+            : true;
         clearTimeout(_confirmacaoTimer);
         _limparConfirmacoesExclusao();
         const backdrop = document.getElementById('extrator-geral-backdrop');
         const modal = document.getElementById('modal-extrator-geral');
-        if (backdrop) {
-            backdrop.classList.remove('is-visible');
-            backdrop.style.display = 'none';
-        }
         if (modal) modal.style.display = 'none';
+
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.close('extrator-geral', { restoreFocus });
+        } else if (backdrop) {
+            backdrop.classList.remove('is-visible');
+            if (backdrop.style.display === 'block') backdrop.style.display = 'none';
+        }
     }
 
     function iniciarMarcacaoDireta() {
-        fecharModal();
+        fecharModal({ restoreFocus: false });
         if (window.ExportManager && typeof ExportManager.fecharPainelExportacao === 'function') {
-            ExportManager.fecharPainelExportacao();
+            ExportManager.fecharPainelExportacao({ restoreFocus: false });
         }
         _forcarDestinoGeral = true;
         if (typeof trocarAba === 'function') trocarAba('leitura');
@@ -537,7 +554,7 @@ window.GeneralPinsManager = (function () {
 
         if (vinculadas === 0) return;
 
-        fecharModal();
+        fecharModal({ restoreFocus: false });
         if (window.sincronizarHighlightsGerais) window.sincronizarHighlightsGerais();
         if (typeof salvarBackupAutomatico === 'function') salvarBackupAutomatico();
         if (window.atualizarStatusBotaoExtrator) window.atualizarStatusBotaoExtrator();
@@ -581,7 +598,7 @@ window.GeneralPinsManager = (function () {
             return;
         }
 
-        fecharModal();
+        fecharModal({ restoreFocus: false });
         await ExportManager.gerarExportacaoGeral(docTiposSelecionados);
     }
 

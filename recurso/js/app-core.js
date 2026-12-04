@@ -1,5 +1,5 @@
 /* ================================================
-   app-core.js — v2.0.0
+   app-core.js — v2.1.0
    ORQUESTRADOR CENTRAL E INFRAESTRUTURA DA APLICAÇÃO
    ================================================ */
 
@@ -152,9 +152,7 @@ window.JurisPrompt = (function() {
     function _handleKeydown(e) {
         if (e.isComposing || e.defaultPrevented) return;
         if (e.key === 'Escape') {
-            if (e.repeat) return;
-            // Dono exclusivo do Escape na fase de captura: protege modais da Fase 3A-2
-            // (ThesisGuard/SafeCut/Transitar) contra vazamento durante a transição.
+            if (window.JurisBackdrop || e.repeat) return; // No RO, Escape é 100% gerenciado por JurisBackdrop
             e.preventDefault();
             e.stopPropagation();
             e.stopImmediatePropagation();
@@ -4236,33 +4234,6 @@ function irParaPagina() {
 
 document.getElementById('goto-page-input')?.addEventListener('keypress', function (e) {
     if (e.key === 'Enter') irParaPagina();
-});
-
-document.addEventListener('keydown', function (e) {
-    if (e.key !== 'Escape' || e.defaultPrevented || e.repeat || e.isComposing) return;
-
-    const modalGeral = document.getElementById('modal-extrator-geral');
-    if (modalGeral && modalGeral.style.display === 'flex' && window.GeneralPinsManager) {
-        GeneralPinsManager.fecharModal();
-        return;
-    }
-
-    // Delegação genérica preservada exclusivamente para os modais da Fase 3A-2
-    const modaisFechaveis = document.querySelectorAll('.fechavel-por-esc');
-    modaisFechaveis.forEach(modal => {
-        if (modal.style.display === 'flex' || modal.style.display === 'block' || modal.classList.contains('is-active') || (modal.previousElementSibling && modal.previousElementSibling.classList.contains('is-active'))) {
-            if (modal.id === 'outline-view-modal' && window.OutlineViewManager) OutlineViewManager.fechar();
-            if (modal.id === 'minuta-view-modal' && window.MinutaViewManager) MinutaViewManager.fechar();
-            if (modal.id === 'modal-notas-ocultas' && window.TopicsManager) TopicsManager.fecharModalNotasOcultas();
-            if (modal.id === 'modal-predivisao' && window.TopicsManager) TopicsManager.fecharModalPreDivisao();
-            if (modal.id === 'modal-transitar-volumes' && window.TopicsManager) {
-                TopicsManager.fecharModalTransitarVolumes();
-            }
-            if (modal.id === 'modal-redirecionar-nos-tese' && window.ThesisGuard) {
-                ThesisGuard.desfazerOperacao();
-            }
-        }
-    });
 });
 
 document.addEventListener('click', function (e) {
