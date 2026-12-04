@@ -249,15 +249,38 @@ window.TopicsManager = (function () {
     let _textoLeituraAtualMarkdown = "";
     let _textoLeituraAtualHTML = "";
 
+    function _abrirOverlayModoLeitura(returnFocusEl = undefined) {
+        const modal = document.getElementById('reading-mode-modal');
+        const backdrop = document.getElementById('reading-mode-backdrop');
+        if (!modal || !backdrop) return;
+
+        modal.style.display = 'flex';
+
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.open({
+                id: 'reading-mode',
+                backdropEl: backdrop,
+                modalEl: modal,
+                displayMode: 'class',
+                visibleClass: 'is-visible',
+                initialFocus: 'modal',
+                returnFocusEl: returnFocusEl !== undefined ? returnFocusEl : document.activeElement,
+                onClose: ({ force }) => fecharModoLeitura({ restoreFocus: !force })
+            });
+        } else {
+            backdrop.classList.add('is-visible');
+            if (backdrop.style.display === 'none') backdrop.style.display = 'block';
+        }
+    }
+
     function abrirModoLeitura(btn) {
         const textoOriginal = btn.dataset.rawText || '';
         const tituloOriginal = btn.dataset.rawTitle || 'Anotação';
 
         const modal = document.getElementById('reading-mode-modal');
-        const backdrop = document.getElementById('reading-mode-backdrop');
         const tituloEl = document.getElementById('reading-mode-title-text');
         const conteudoEl = document.getElementById('reading-mode-content');
-        if (!modal || !backdrop || !tituloEl || !conteudoEl) return;
+        if (!modal || !tituloEl || !conteudoEl) return;
 
         _textoLeituraAtualMarkdown = textoOriginal;
         _textoLeituraAtualHTML = renderizarMarkdownSeguro(escaparHTML(textoOriginal));
@@ -265,18 +288,29 @@ window.TopicsManager = (function () {
         tituloEl.textContent = tituloOriginal;
         conteudoEl.innerHTML = _textoLeituraAtualHTML.replace(/\n/g, '<br>');
 
-        backdrop.style.display = 'block';
-        modal.style.display = 'flex';
+        _abrirOverlayModoLeitura(btn instanceof HTMLElement ? btn : undefined);
     }
 
-    function fecharModoLeitura() {
+    function fecharModoLeitura(options = {}) {
+        const restoreFocus = (options && !(options instanceof Event) && options.restoreFocus !== undefined)
+            ? options.restoreFocus
+            : true;
         const modal = document.getElementById('reading-mode-modal');
         const backdrop = document.getElementById('reading-mode-backdrop');
         if (modal) modal.style.display = 'none';
-        if (backdrop) backdrop.style.display = 'none';
+
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.close('reading-mode', { restoreFocus });
+        } else if (backdrop) {
+            backdrop.classList.remove('is-visible');
+            if (backdrop.classList.contains('juris-backdrop--legacy') || backdrop.style.display === 'block') {
+                backdrop.style.display = 'none';
+            }
+        }
     }
 
     document.addEventListener('keydown', (e) => {
+        if (window.JurisBackdrop || e.defaultPrevented || e.repeat || e.isComposing) return;
         const modal = document.getElementById('reading-mode-modal');
         if (e.key === 'Escape' && modal && modal.style.display === 'flex') {
             fecharModoLeitura();
@@ -2554,24 +2588,43 @@ window.TopicsManager = (function () {
             container.appendChild(fragment);
         }
 
-        if (window.RenderCycle) RenderCycle.bloquearScrollBody(true);
-        backdrop.style.display = 'block';
         modal.style.display = 'flex';
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.open({
+                id: 'notas-ocultas',
+                backdropEl: backdrop,
+                modalEl: modal,
+                initialFocus: '.hidden-note-topic-chip',
+                returnFocusEl: document.getElementById('hidden-notes-tracker') || undefined,
+                onClose: ({ force }) => fecharModalNotasOcultas({ restoreFocus: !force })
+            });
+        } else {
+            if (window.RenderCycle) RenderCycle.bloquearScrollBody(true);
+            backdrop.style.display = 'block';
+        }
     }
 
-    function fecharModalNotasOcultas() {
+    function fecharModalNotasOcultas(options = {}) {
+        const restoreFocus = (options && !(options instanceof Event) && options.restoreFocus !== undefined)
+            ? options.restoreFocus
+            : true;
         const backdrop = document.getElementById('notas-ocultas-modal-backdrop');
         const modal = document.getElementById('modal-notas-ocultas');
-        if (backdrop) backdrop.style.display = 'none';
         if (modal) modal.style.display = 'none';
-        if (window.RenderCycle) RenderCycle.bloquearScrollBody(false);
+
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.close('notas-ocultas', { restoreFocus });
+        } else {
+            if (backdrop) backdrop.style.display = 'none';
+            if (window.RenderCycle) RenderCycle.bloquearScrollBody(false);
+        }
     }
 
     /**
      * Navega até o tópico selecionado no modal e rola até sua primeira nota oculta pendente.
      */
     function selecionarTopicoNotaOculta(topicoId) {
-        fecharModalNotasOcultas();
+        fecharModalNotasOcultas({ restoreFocus: false });
 
         const estavaNaAbaLeitura = !document.getElementById('tab-historico').classList.contains('active');
         if (estavaNaAbaLeitura && typeof window.trocarAba === 'function') {
@@ -2747,11 +2800,9 @@ window.TopicsManager = (function () {
             }
         });
 
-        const modal = document.getElementById('reading-mode-modal');
         document.getElementById('reading-mode-title-text').textContent = `Leitura da Pilha ${numeroRomano}`;
         document.getElementById('reading-mode-content').innerHTML = htmlAgrupado || '<p style="color:#666; font-style:italic;">Nenhuma ideia encontrada para este grupo.</p>';
-        document.getElementById('reading-mode-backdrop').style.display = 'block';
-        modal.style.display = 'flex';
+        _abrirOverlayModoLeitura();
     }
 
     function abrirModoLeituraPilhaProcessual(topicoId, parentIndex, pilhaProcId) {
@@ -2822,11 +2873,9 @@ window.TopicsManager = (function () {
         _textoLeituraAtualHTML = htmlAcumulado;
         
         // Renderização Visual no Modal
-        const modal = document.getElementById('reading-mode-modal');
         document.getElementById('reading-mode-title-text').innerHTML = `🗂️ Leitura: ${docSeguro}`;
         document.getElementById('reading-mode-content').innerHTML = htmlAgrupado;
-        document.getElementById('reading-mode-backdrop').style.display = 'block';
-        modal.style.display = 'flex';
+        _abrirOverlayModoLeitura();
     }
 
     function desagruparPilha(topicoId, grupoId) {
@@ -2880,14 +2929,37 @@ window.TopicsManager = (function () {
             inputDesc.placeholder = "Deixe vazio para o sistema extrair os textos automaticamente.";
         }
 
-        document.getElementById('pilha-modal-backdrop').style.display = 'block';
-        document.getElementById('modal-editar-pilha').style.display = 'flex';
+        const modalPilha = document.getElementById('modal-editar-pilha');
+        if (modalPilha) modalPilha.style.display = 'flex';
+
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.open({
+                id: 'editar-pilha',
+                backdropEl: '#pilha-modal-backdrop',
+                modalEl: modalPilha,
+                initialFocus: '#input-pilha-titulo',
+                onClose: ({ force }) => fecharModalPilha({ restoreFocus: !force })
+            });
+        } else {
+            const bk = document.getElementById('pilha-modal-backdrop');
+            if (bk) bk.style.display = 'block';
+        }
     }
 
-    function fecharModalPilha() {
-        document.getElementById('pilha-modal-backdrop').style.display = 'none';
-        document.getElementById('modal-editar-pilha').style.display = 'none';
+    function fecharModalPilha(options = {}) {
+        const restoreFocus = (options && !(options instanceof Event) && options.restoreFocus !== undefined)
+            ? options.restoreFocus
+            : true;
+        const modalPilha = document.getElementById('modal-editar-pilha');
+        if (modalPilha) modalPilha.style.display = 'none';
         _contextoEdicaoPilha = null;
+
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.close('editar-pilha', { restoreFocus });
+        } else {
+            const bk = document.getElementById('pilha-modal-backdrop');
+            if (bk) bk.style.display = 'none';
+        }
     }
 
     function salvarEdicaoPilha() {
@@ -2913,7 +2985,7 @@ window.TopicsManager = (function () {
             }
         });
 
-        fecharModalPilha();
+        fecharModalPilha({ restoreFocus: false });
         renderizarFichario(topicos); // Dispara a view atualizada
         if (window.salvarBackupAutomatico) salvarBackupAutomatico(); // Grava JSON limpo
     }
@@ -2969,14 +3041,37 @@ window.TopicsManager = (function () {
         });
 
         document.getElementById('lista-checklist-pilha').innerHTML = html;
-        document.getElementById('pilha-processual-backdrop').style.display = 'block';
-        document.getElementById('modal-pilha-processual').style.display = 'flex';
+        const modalPilhaProc = document.getElementById('modal-pilha-processual');
+        if (modalPilhaProc) modalPilhaProc.style.display = 'flex';
+
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.open({
+                id: 'pilha-processual',
+                backdropEl: '#pilha-processual-backdrop',
+                modalEl: modalPilhaProc,
+                initialFocus: 'modal',
+                onClose: ({ force }) => fecharModalPilhaProcessual({ restoreFocus: !force })
+            });
+        } else {
+            const bk = document.getElementById('pilha-processual-backdrop');
+            if (bk) bk.style.display = 'block';
+        }
     }
 
-    function fecharModalPilhaProcessual() {
-        document.getElementById('pilha-processual-backdrop').style.display = 'none';
-        document.getElementById('modal-pilha-processual').style.display = 'none';
+    function fecharModalPilhaProcessual(options = {}) {
+        const restoreFocus = (options && !(options instanceof Event) && options.restoreFocus !== undefined)
+            ? options.restoreFocus
+            : true;
+        const modalPilhaProc = document.getElementById('modal-pilha-processual');
+        if (modalPilhaProc) modalPilhaProc.style.display = 'none';
         _pilhaProcContext = null;
+
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.close('pilha-processual', { restoreFocus });
+        } else {
+            const bk = document.getElementById('pilha-processual-backdrop');
+            if (bk) bk.style.display = 'none';
+        }
     }
 
     function salvarPilhaProcessual() {
@@ -2996,7 +3091,7 @@ window.TopicsManager = (function () {
             topico.anotacoes[_pilhaProcContext.parentIndex].itensCorrelacionados[idx].pilhaProcId = novaPilhaId;
         });
 
-        fecharModalPilhaProcessual();
+        fecharModalPilhaProcessual({ restoreFocus: false });
         renderizarFichario(topicos); 
         if(window.salvarBackupAutomatico) salvarBackupAutomatico();
         if(typeof exibirToast === 'function') exibirToast('Pilha Processual criada!', 'sucesso');
@@ -3395,21 +3490,41 @@ window.TopicsManager = (function () {
 
         _atualizarResumoSelecaoCorte();
 
-        if (window.RenderCycle) RenderCycle.bloquearScrollBody(true);
-
-        const backdrop = document.getElementById('safecut-backdrop');
-        if (backdrop) backdrop.classList.add('is-active');
-        
         const btnCortar = document.getElementById('btn-executar-tesoura');
         if (btnCortar) btnCortar.classList.remove('ready-to-cut');
+
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.open({
+                id: 'predivisao',
+                backdropEl: '#safecut-backdrop',
+                modalEl: '#modal-predivisao',
+                displayMode: 'class',
+                visibleClass: 'is-active',
+                initialFocus: '.btn-safe-backup',
+                returnFocusEl: document.getElementById('btn-dividir-topico') || undefined,
+                onClose: ({ force }) => fecharModalPreDivisao({ restoreFocus: !force })
+            });
+        } else {
+            if (window.RenderCycle) RenderCycle.bloquearScrollBody(true);
+            const backdrop = document.getElementById('safecut-backdrop');
+            if (backdrop) backdrop.classList.add('is-active');
+        }
     }
 
-    function fecharModalPreDivisao() {
-        const backdrop = document.getElementById('safecut-backdrop');
-        if (backdrop) backdrop.classList.remove('is-active');
+    function fecharModalPreDivisao(options = {}) {
+        const restoreFocus = (options && !(options instanceof Event) && options.restoreFocus !== undefined)
+            ? options.restoreFocus
+            : true;
         _alternarExpansaoListaCorte(false);
         _ultimoIndiceClicadoCorte = null;
-        if (window.RenderCycle) RenderCycle.bloquearScrollBody(false);
+
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.close('predivisao', { restoreFocus });
+        } else {
+            const backdrop = document.getElementById('safecut-backdrop');
+            if (backdrop) backdrop.classList.remove('is-active');
+            if (window.RenderCycle) RenderCycle.bloquearScrollBody(false);
+        }
     }
 
     async function baixarBackupPreCorte() {
@@ -3518,7 +3633,7 @@ window.TopicsManager = (function () {
         // Suprime a restauração do yOffset do Volume anterior para iniciar no topo do novo Volume
         suprimirProximaRestauracao();
         renderizarFichario(topicos);
-        fecharModalPreDivisao();
+        fecharModalPreDivisao({ restoreFocus: false });
 
         // Feedback visual tátil no primeiro grupo transferido sem conflitar com o _scrollGuard
         if (anotacoesTransferidas.length > 0) {
@@ -3829,25 +3944,44 @@ window.TopicsManager = (function () {
         _popularSelectsRotaTransito(familia, topicoAtual.id);
         _renderizarListaIdeiasOrigemTransito();
 
-        if (window.RenderCycle) RenderCycle.bloquearScrollBody(true);
-        const backdrop = document.getElementById('transitar-volumes-backdrop');
-        if (backdrop) backdrop.classList.add('is-active');
-
-        requestAnimationFrame(() => {
-            const selectOrigem = document.getElementById('select-transitar-origem');
-            if (selectOrigem) selectOrigem.focus({ preventScroll: true });
-        });
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.open({
+                id: 'transitar-volumes',
+                backdropEl: '#transitar-volumes-backdrop',
+                modalEl: '#modal-transitar-volumes',
+                displayMode: 'class',
+                visibleClass: 'is-active',
+                initialFocus: '#select-transitar-origem',
+                returnFocusEl: _transitarTriggerEl || document.getElementById('btn-transitar-volumes') || undefined,
+                onClose: ({ force }) => fecharModalTransitarVolumes({ restoreFocus: !force })
+            });
+        } else {
+            if (window.RenderCycle) RenderCycle.bloquearScrollBody(true);
+            const backdrop = document.getElementById('transitar-volumes-backdrop');
+            if (backdrop) backdrop.classList.add('is-active');
+            requestAnimationFrame(() => {
+                const selectOrigem = document.getElementById('select-transitar-origem');
+                if (selectOrigem) selectOrigem.focus({ preventScroll: true });
+            });
+        }
     }
 
-    function fecharModalTransitarVolumes() {
-        const backdrop = document.getElementById('transitar-volumes-backdrop');
-        if (backdrop) backdrop.classList.remove('is-active');
+    function fecharModalTransitarVolumes(options = {}) {
+        const restoreFocus = (options && !(options instanceof Event) && options.restoreFocus !== undefined)
+            ? options.restoreFocus
+            : true;
         _alternarExpansaoModalVolume('modal-transitar-volumes', 'btn-transitar-expand-list', 'transitar-ideas-list', false);
         _ultimoIndiceClicadoCorte = null;
-        if (window.RenderCycle) RenderCycle.bloquearScrollBody(false);
 
-        if (_transitarTriggerEl && typeof _transitarTriggerEl.focus === 'function') {
-            try { _transitarTriggerEl.focus({ preventScroll: true }); } catch (e) {}
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.close('transitar-volumes', { restoreFocus });
+        } else {
+            const backdrop = document.getElementById('transitar-volumes-backdrop');
+            if (backdrop) backdrop.classList.remove('is-active');
+            if (window.RenderCycle) RenderCycle.bloquearScrollBody(false);
+            if (restoreFocus && _transitarTriggerEl && typeof _transitarTriggerEl.focus === 'function') {
+                try { _transitarTriggerEl.focus({ preventScroll: true }); } catch (e) {}
+            }
         }
         _transitarTriggerEl = null;
     }
@@ -4110,7 +4244,7 @@ window.TopicsManager = (function () {
         }
 
         const primeiroUuidTransferido = cartoesTransferidos[0]?.uuid;
-        fecharModalTransitarVolumes();
+        fecharModalTransitarVolumes({ restoreFocus: false });
 
         // Muda activeTabId sem acionar suprimirProximaRestauracao() quando há card alvo,
         // evitando que restaurarScroll() dispare um scrollTo(0, 'smooth') concorrente.
@@ -4177,7 +4311,7 @@ window.TopicsManager = (function () {
         const idVoltar = topicoOrigem.id;
         _ultimoSnapshotTransito = null;
 
-        fecharModalTransitarVolumes();
+        fecharModalTransitarVolumes({ restoreFocus: false });
         activeTabId = idVoltar;
         suprimirProximaRestauracao();
 
