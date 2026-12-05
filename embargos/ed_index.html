@@ -36,7 +36,7 @@
 </script>
     
     <!-- 1. Estilos Base, Variáveis Globais e Estrutura Principal (Core) -->
-<link rel="stylesheet" href="ed_juris-core.css?v=2.6.0">
+<link rel="stylesheet" href="ed_juris-core.css?v=2.7.0">
 
 <!-- 2. Ferramentas Globais, PDF, Áudio e Modais (Ferramentas de Entrada) -->
 <link rel="stylesheet" href="ed_juris-reader-tools.css?v=3.6.0">
@@ -984,7 +984,7 @@
                 : null;
 
             try {
-                const APP_VERSION = '3.9.0'; // Unificação de backdrops (Etapa 1 — padrão 2C e cascata de camadas)
+                const APP_VERSION = '3.10.0'; // Controlador LIFO JurisBackdrop (Etapa 2 — ED)
                 const SHARED_TOOLS_VERSIONS = {
                     relatorio: '1.0.0', // Versionamento independente de ../ferramentas/juris-relatorio.*
                     prompts:   '2.2.0', // Mantém a mesma URL entre módulos para reaproveitar cache HTTP
@@ -1000,7 +1000,32 @@
                     { html: '../ferramentas/juris-pangea.template.html',    js: '../ferramentas/juris-pangea.js',    id: 'modal-pangea-gab',      version: SHARED_TOOLS_VERSIONS.pangea,    required: false }
                 ];
 
-                if (splashCtrl) splashCtrl.setTotalSteps(assets.length + 21);
+                // Declarado ANTES de setTotalSteps para cálculo exato e sem TDZ (4 + 21 + 1 = 26 passos)
+                const scriptsParaCarregar = [
+                    "js/ed_store.js",
+                    "js/ed_backdrop-manager.js",
+                    "js/ed_pecas-service.js",
+                    "js/ed_backup-manager.js",
+                    "js/ed_thesis-guard.js",
+                    "js/ed_topics-manager.js",
+                    "js/ed_document-views.js",
+                    "js/ed_balanca-manager.js",
+                    "js/ed_contrato-manager.js",
+                    "js/ed_interaction-tools.js",
+                    "js/ed_general-pins-manager.js",
+                    "js/ed_audio-manager.js",
+                    "js/ed_annotation-actions.js",
+                    "js/ed_juris-editor.js",
+                    "js/ed_export-manager.js",
+                    "js/ed_pdf-engine.js",
+                    "js/ed_pje-parser.js",
+                    "js/ed_recommendation-service.js",
+                    "js/ed_text-capture-manager.js",
+                    "js/ed_app-core.js",
+                    "js/ed_acervo-controller.js"
+                ];
+
+                if (splashCtrl) splashCtrl.setTotalSteps(assets.length + scriptsParaCarregar.length + 1);
 
                 for (const asset of assets) {
                     if (document.getElementById(asset.id)) {
@@ -1023,28 +1048,6 @@
                 }
 
                 // PASSO 2: Fila ordenada de scripts locais do módulo ED (versionamento atômico único)
-                const scriptsParaCarregar = [
-                    "js/ed_store.js",
-                    "js/ed_pecas-service.js",
-                    "js/ed_backup-manager.js",
-                    "js/ed_thesis-guard.js",
-                    "js/ed_topics-manager.js",
-                    "js/ed_document-views.js",
-                    "js/ed_balanca-manager.js",
-                    "js/ed_contrato-manager.js",
-                    "js/ed_interaction-tools.js",
-                    "js/ed_general-pins-manager.js",
-                    "js/ed_audio-manager.js",
-                    "js/ed_annotation-actions.js",
-                    "js/ed_juris-editor.js",
-                    "js/ed_export-manager.js",
-                    "js/ed_pdf-engine.js",
-                    "js/ed_pje-parser.js",
-                    "js/ed_recommendation-service.js",
-                    "js/ed_text-capture-manager.js",
-                    "js/ed_app-core.js",
-                    "js/ed_acervo-controller.js"
-                ];
 
                 for (const src of scriptsParaCarregar) {
                     await new Promise((resolve, reject) => {
@@ -1060,6 +1063,10 @@
 
                 // PASSO 2.1: Asserção de contratos públicos entre módulos (Fail-Fast não-bloqueante)
                 const CONTRATOS_CRITICOS = [
+                    'JurisBackdrop.open',
+                    'JurisBackdrop.replace',
+                    'JurisBackdrop.close',
+                    'JurisBackdrop.closeAll',
                     'JurisPecas.gerarChaveComposta',
                     'JurisPecas.normalizarChave',
                     'JurisPecas.agruparPares',
