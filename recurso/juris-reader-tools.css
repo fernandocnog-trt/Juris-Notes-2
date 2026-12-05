@@ -4936,3 +4936,362 @@ MINI PLAYER DE ÁUDIO — MODAL FOCADO
         transition: none;
     }
 }
+
+/* ================================================
+   DESENHO LIVRE NO PDF (CAMADA VETORIAL + DOCK VIDRO FOSCO)
+   ================================================ */
+#btn-ferramenta-desenho.has-hidden-drawings::after {
+    content: '';
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #fbc02d;
+    border: 1.5px solid var(--trt-blue);
+    pointer-events: none;
+}
+
+/* Camada SVG por página: passiva na leitura normal, interativa no modo desenho */
+.drawingLayer {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+    z-index: 3;
+    mix-blend-mode: multiply;
+    touch-action: none;
+    transition: opacity 0.18s ease;
+}
+
+.drawingLayer .pdf-drawing-stroke {
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+    transition: opacity 0.14s ease, filter 0.14s ease;
+}
+
+.drawingLayer .pdf-drawing-hit {
+    fill: none;
+    stroke: transparent;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+
+/* Modo Caneta Ativo: pausa seleção/links declarativamente e aplica cursor com cor/espessura atuais */
+body.modo-desenho-ativo .pdf-page-container .textLayer,
+body.modo-desenho-ativo .pdf-page-container .annotationLayer {
+    pointer-events: none;
+    user-select: none;
+}
+
+body.modo-desenho-ativo .pdf-page-container .drawingLayer {
+    pointer-events: auto;
+    z-index: 15;
+    cursor: var(--drawing-cursor, crosshair);
+}
+
+/* Modo Borracha por Clique: destaca o traço inteiro sob o cursor antes de apagar */
+body.modo-desenho-ativo.modo-desenho-borracha .pdf-page-container .drawingLayer {
+    cursor: default;
+}
+
+body.modo-desenho-ativo.modo-desenho-borracha .drawingLayer .pdf-drawing-hit {
+    pointer-events: stroke;
+    cursor: pointer;
+}
+
+body.modo-desenho-ativo.modo-desenho-borracha .drawingLayer .pdf-drawing-item:hover .pdf-drawing-stroke {
+    opacity: 0.38;
+    stroke-dasharray: 6 4;
+    filter: drop-shadow(0 0 2px rgba(239, 68, 68, 0.75));
+}
+
+/* Ocultação Temporária (C1 corrigido):
+   - Opacidade 0 em qualquer estado;
+   - Fora do modo desenho, libera cliques para leitura normal;
+   - Dentro do modo desenho com caneta, mantém pointer-events para auto-reexibir ao riscar;
+   - Com borracha ativa, especificidade (0,5,1) vence (0,4,1) e impede apagar traços invisíveis. */
+body.pdf-drawings-hidden .pdf-page-container .drawingLayer {
+    opacity: 0;
+}
+
+body.pdf-drawings-hidden:not(.modo-desenho-ativo) .pdf-page-container .drawingLayer {
+    pointer-events: none;
+}
+
+body.modo-desenho-ativo.modo-desenho-borracha.pdf-drawings-hidden .drawingLayer .pdf-drawing-hit {
+    pointer-events: none;
+}
+
+/* Dock Flutuante em Vidro Fosco (Espelha .floating-page-panel; folga lateral p/ FABs) */
+.pdf-drawing-dock {
+    position: absolute;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: var(--z-floating-panel);
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    max-width: calc(100% - 140px);
+    padding: 7px 10px;
+    background: rgba(255, 255, 255, 0.95);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    box-shadow: var(--shadow-md);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    transition: bottom 0.2s ease, opacity 0.18s ease, transform 0.2s cubic-bezier(0.25, 0.8, 0.25, 1);
+}
+
+.pdf-drawing-dock[hidden] {
+    display: none;
+}
+
+/* Reatividade 100% CSS (A1): sobe automaticamente quando o dock de captura composta está visível */
+body:has(#multi-capture-dock[data-visible="true"]) .pdf-drawing-dock {
+    bottom: 78px;
+}
+
+.drawing-dock-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.drawing-dock-sep {
+    width: 1px;
+    height: 22px;
+    background: var(--border-color);
+    flex-shrink: 0;
+}
+
+.drawing-dock-btn {
+    height: 30px;
+    min-width: 30px;
+    padding: 0 7px;
+    border-radius: 7px;
+    border: 1px solid var(--border-color);
+    background: #ffffff;
+    color: var(--trt-blue);
+    font-family: var(--font-ui);
+    font-size: 0.76rem;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    cursor: pointer;
+    user-select: none;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+
+.drawing-dock-btn svg {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+    pointer-events: none;
+}
+
+.drawing-dock-btn:hover:not(:disabled) {
+    background: var(--trt-light-bg);
+    border-color: var(--trt-blue-mid);
+}
+
+.drawing-dock-btn:active:not(:disabled) {
+    transform: scale(0.95);
+}
+
+.drawing-dock-btn:focus-visible,
+.drawing-color-swatch:focus-visible,
+.drawing-size-btn:focus-visible,
+.pdf-drawings-hidden-pill:focus-visible {
+    outline: 2px solid var(--trt-blue-mid);
+    outline-offset: 2px;
+}
+
+.drawing-dock-btn:disabled {
+    opacity: 0.36;
+    cursor: not-allowed;
+}
+
+.drawing-dock-btn.is-active {
+    background: var(--trt-blue);
+    border-color: var(--trt-blue);
+    color: #ffffff;
+}
+
+.drawing-dock-btn.is-active:hover:not(:disabled) {
+    background: var(--trt-blue-mid);
+    border-color: var(--trt-blue-mid);
+}
+
+/* Troca de ícones do botão Ocultar/Exibir via classe CSS (M1) */
+#btn-drawing-toggle-visibility .icon-eye-off {
+    display: none;
+}
+
+#btn-drawing-toggle-visibility.is-hidden-state .icon-eye-open {
+    display: none;
+}
+
+#btn-drawing-toggle-visibility.is-hidden-state .icon-eye-off {
+    display: block;
+}
+
+.drawing-dock-btn--danger {
+    color: #b91c1c;
+    border-color: #fecaca;
+    background: #fff5f5;
+}
+
+.drawing-dock-btn--danger:hover:not(:disabled) {
+    background: #fee2e2;
+    border-color: var(--semantic-danger);
+}
+
+/* Confirmação em 2 cliques para Limpar Página */
+.drawing-dock-btn--danger.is-arming {
+    background: var(--semantic-danger);
+    border-color: #b91c1c;
+    color: #ffffff;
+    box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.25);
+}
+
+.drawing-dock-btn--done {
+    padding: 0 11px;
+    background: var(--trt-blue);
+    border-color: var(--trt-blue);
+    color: #ffffff;
+}
+
+.drawing-dock-btn--done:hover:not(:disabled) {
+    background: var(--trt-blue-mid);
+    border-color: var(--trt-blue-mid);
+}
+
+/* Swatches das 5 cores */
+.drawing-color-swatch {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.95);
+    background: var(--swatch-color, #c62828);
+    box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.22);
+    cursor: pointer;
+    padding: 0;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.drawing-color-swatch:hover {
+    transform: scale(1.12);
+}
+
+.drawing-color-swatch.is-active {
+    transform: scale(1.14);
+    box-shadow: 0 0 0 2px var(--trt-blue);
+}
+
+/* Botões de Espessura */
+.drawing-size-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    border: 1px solid var(--border-color);
+    background: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.drawing-size-dot {
+    border-radius: 50%;
+    background: var(--trt-blue);
+    display: block;
+    pointer-events: none;
+}
+
+.drawing-size-btn:hover {
+    background: var(--trt-light-bg);
+    border-color: var(--trt-blue-mid);
+}
+
+.drawing-size-btn.is-active {
+    background: #e3f2fd;
+    border-color: var(--trt-blue);
+}
+
+/* Pílula Discreta de Reexibição (Vidro Fosco — Canto Inferior Esquerdo) */
+.pdf-drawings-hidden-pill {
+    position: absolute;
+    bottom: 18px;
+    left: 20px;
+    z-index: var(--z-floating-panel);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--border-color);
+    background: rgba(255, 255, 255, 0.92);
+    color: var(--trt-blue);
+    font-family: var(--font-ui);
+    font-size: 0.74rem;
+    font-weight: 700;
+    box-shadow: var(--shadow-sm);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.14s ease;
+}
+
+.pdf-drawings-hidden-pill svg {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+}
+
+.pdf-drawings-hidden-pill:hover {
+    background: #ffffff;
+    border-color: var(--trt-blue-mid);
+    transform: translateY(-1px);
+}
+
+.pdf-drawings-hidden-pill[hidden] {
+    display: none;
+}
+
+@media (max-width: 768px) {
+    .pdf-drawing-dock {
+        max-width: calc(100% - 24px);
+    }
+}
+
+@supports not ((backdrop-filter: blur(4px)) or (-webkit-backdrop-filter: blur(4px))) {
+    .pdf-drawing-dock,
+    .pdf-drawings-hidden-pill {
+        background: #ffffff;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .drawingLayer,
+    .drawingLayer .pdf-drawing-stroke,
+    .pdf-drawing-dock,
+    .drawing-dock-btn,
+    .drawing-color-swatch,
+    .pdf-drawings-hidden-pill {
+        transition: none;
+    }
+}

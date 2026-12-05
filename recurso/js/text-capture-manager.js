@@ -222,6 +222,7 @@ window.TextCaptureManager = (function () {
 
         if (qtd === 0 || !emLeitura) {
             dock.style.display = 'none';
+            dock.dataset.visible = 'false';
             return;
         }
 
@@ -244,6 +245,7 @@ window.TextCaptureManager = (function () {
         }
 
         dock.style.display = 'flex';
+        dock.dataset.visible = 'true';
     }
 
     async function acumular() {

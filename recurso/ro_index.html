@@ -683,6 +683,19 @@
                     </svg>
                 </button>
 
+                <button class="icon-btn"
+                        id="btn-ferramenta-desenho"
+                        onclick="window.PdfDrawingManager?.alternar()"
+                        title="Desenho Livre no PDF (Alt+L)"
+                        aria-pressed="false"
+                        disabled
+                        style="position: relative;">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 20h9"></path>
+                        <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+                    </svg>
+                </button>
+
                 <button class="icon-btn" id="btn-ferramenta-extrator" onclick="iniciarMarcadorExtracao()" title="Alfinete de Extração (Marcar Início/Fim para IA)" disabled>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
@@ -954,6 +967,130 @@
                 </div>
             </div>
 
+            <!-- Barra Flutuante Translúcida de Desenho Livre (Vidro Fosco — Padrão Paginador) -->
+            <div id="pdf-drawing-dock"
+                 class="pdf-drawing-dock"
+                 role="toolbar"
+                 aria-label="Ferramentas de desenho livre no PDF"
+                 data-ignore-outside="true"
+                 hidden>
+
+                <!-- Modo: Caneta / Borracha por clique -->
+                <div class="drawing-dock-group" role="group" aria-label="Ferramenta de desenho">
+                    <button type="button"
+                            id="btn-drawing-pen"
+                            class="drawing-dock-btn is-active"
+                            data-drawing-action="tool-pen"
+                            aria-pressed="true"
+                            title="Caneta livre (segure Shift para linha reta)">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M12 20h9"></path>
+                            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+                        </svg>
+                    </button>
+                    <button type="button"
+                            id="btn-drawing-eraser"
+                            class="drawing-dock-btn"
+                            data-drawing-action="tool-eraser"
+                            aria-pressed="false"
+                            title="Borracha por clique (clique em um traço para apagá-lo por inteiro)">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M20 20H7L3 16a2 2 0 0 1 0-2.83l9.9-9.9a2 2 0 0 1 2.83 0l5.44 5.44a2 2 0 0 1 0 2.83L13 19.7"></path>
+                            <path d="M9.5 6.5l8 8"></path>
+                        </svg>
+                    </button>
+                </div>
+
+                <span class="drawing-dock-sep" aria-hidden="true"></span>
+
+                <!-- 5 Cores de Alto Contraste (Branco e Jasmine) -->
+                <div class="drawing-dock-group drawing-dock-colors" role="group" aria-label="Cor do traço">
+                    <button type="button" class="drawing-color-swatch is-active" data-drawing-color="#c62828" style="--swatch-color: #c62828;" aria-label="Vermelho" aria-pressed="true" title="Vermelho (Alerta / Contradição)"></button>
+                    <button type="button" class="drawing-color-swatch" data-drawing-color="#1a3a5c" style="--swatch-color: #1a3a5c;" aria-label="Azul Marinho" aria-pressed="false" title="Azul Caneta (Correlação)"></button>
+                    <button type="button" class="drawing-color-swatch" data-drawing-color="#2e7d32" style="--swatch-color: #2e7d32;" aria-label="Verde Escuro" aria-pressed="false" title="Verde Escuro (Confirmação)"></button>
+                    <button type="button" class="drawing-color-swatch" data-drawing-color="#7b1fa2" style="--swatch-color: #7b1fa2;" aria-label="Roxo" aria-pressed="false" title="Roxo (Destaque)"></button>
+                    <button type="button" class="drawing-color-swatch" data-drawing-color="#1e293b" style="--swatch-color: #1e293b;" aria-label="Grafite" aria-pressed="false" title="Grafite (Neutro)"></button>
+                </div>
+
+                <span class="drawing-dock-sep" aria-hidden="true"></span>
+
+                <!-- 3 Espessuras -->
+                <div class="drawing-dock-group" role="group" aria-label="Espessura do traço">
+                    <button type="button" class="drawing-size-btn" data-drawing-size="2.2" aria-label="Espessura fina" aria-pressed="false" title="Traço fino">
+                        <span class="drawing-size-dot" style="width: 5px; height: 5px;"></span>
+                    </button>
+                    <button type="button" class="drawing-size-btn is-active" data-drawing-size="4" aria-label="Espessura média" aria-pressed="true" title="Traço médio">
+                        <span class="drawing-size-dot" style="width: 8px; height: 8px;"></span>
+                    </button>
+                    <button type="button" class="drawing-size-btn" data-drawing-size="7" aria-label="Espessura grossa" aria-pressed="false" title="Traço grosso">
+                        <span class="drawing-size-dot" style="width: 12px; height: 12px;"></span>
+                    </button>
+                </div>
+
+                <span class="drawing-dock-sep" aria-hidden="true"></span>
+
+                <!-- Ações: Desfazer, Limpar Página (2 cliques), Ocultar/Exibir (controlado por classe CSS), Concluir -->
+                <div class="drawing-dock-group" role="group" aria-label="Ações de desenho">
+                    <button type="button"
+                            id="btn-drawing-undo"
+                            class="drawing-dock-btn"
+                            data-drawing-action="undo"
+                            title="Desfazer última ação (Ctrl+Z)"
+                            disabled>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="9 14 4 9 9 4"></polyline>
+                            <path d="M20 20v-7a4 4 0 0 0-4-4H4"></path>
+                        </svg>
+                    </button>
+                    <button type="button"
+                            id="btn-drawing-clear-page"
+                            class="drawing-dock-btn drawing-dock-btn--danger"
+                            data-drawing-action="clear-page"
+                            title="Limpar rabiscos desta página (2 cliques para confirmar)">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="3 6 5 6 21 6"></polyline>
+                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                        </svg>
+                    </button>
+                    <button type="button"
+                            id="btn-drawing-toggle-visibility"
+                            class="drawing-dock-btn"
+                            data-drawing-action="toggle-visibility"
+                            aria-pressed="false"
+                            title="Ocultar temporariamente os rabiscos na visualização">
+                        <svg class="icon-eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                            <circle cx="12" cy="12" r="3"></circle>
+                        </svg>
+                        <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
+                            <line x1="1" y1="1" x2="23" y2="23"></line>
+                        </svg>
+                    </button>
+                    <button type="button"
+                            id="btn-drawing-done"
+                            class="drawing-dock-btn drawing-dock-btn--done"
+                            data-drawing-action="close"
+                            title="Concluir e voltar à leitura normal (Esc)">
+                        Concluir
+                    </button>
+                </div>
+            </div>
+
+            <!-- Pílula discreta exibida somente quando há rabiscos ocultos fora do modo edição -->
+            <button type="button"
+                    id="pdf-drawings-hidden-pill"
+                    class="pdf-drawings-hidden-pill"
+                    onclick="window.PdfDrawingManager?.definirVisibilidade(true)"
+                    title="Os rabiscos estão ocultos. Clique para exibi-los novamente."
+                    hidden>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
+                    <line x1="1" y1="1" x2="23" y2="23"></line>
+                </svg>
+                <span>Rabiscos ocultos</span>
+            </button>
+
             <div id="pdf-container">
                 <p id="pdf-placeholder">
                     Carregue um arquivo PDF para iniciar a leitura.<br>
@@ -1044,8 +1181,9 @@
                     "js/export-manager.js?v=3.4.0",
                     "js/pdf-engine.js?v=1.2.0",
                     "js/pje-parser.js?v=2.0.0",
-                    "js/text-capture-manager.js?v=1.0.1",
-                    "js/app-core.js?v=2.1.1",
+                    "js/text-capture-manager.js?v=1.1.0",
+                    "js/pdf-drawing-manager.js?v=1.0.0",
+                    "js/app-core.js?v=2.2.0",
                     "js/acervo-controller.js?v=1.1.0",
                     "js/recommendation-service.js?v=1.1.0"
                 ];
