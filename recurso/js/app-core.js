@@ -3122,7 +3122,14 @@ document.addEventListener("DOMContentLoaded", () => {
             }
         });
     }
-    
+
+    if (window.PdfDrawingManager) {
+        PdfDrawingManager.init({
+            exibirToast: exibirToast,
+            salvarBackup: salvarBackupAutomatico
+        });
+    }
+
     if (window.PdfEngine) {
         PdfEngine.init({
             getTopicos: () => topicos,
@@ -3453,6 +3460,13 @@ function trocarAba(aba) {
     const btnRecorte = document.getElementById('btn-ferramenta-recorte');
     if (btnRecorte) btnRecorte.style.display = isLeitura ? 'flex' : 'none';
 
+    const btnDesenho = document.getElementById('btn-ferramenta-desenho');
+    if (btnDesenho) btnDesenho.style.display = isLeitura ? 'flex' : 'none';
+
+    if (window.PdfDrawingManager) {
+        PdfDrawingManager.sincronizarVisibilidadeAba(aba);
+    }
+
     const btnExtrator = document.getElementById('btn-ferramenta-extrator');
     if (btnExtrator) btnExtrator.style.display = isLeitura ? 'flex' : 'none';
 
@@ -3553,7 +3567,7 @@ function atualizarStatusBackup(texto, ativa = false) {
 }
 
 function habilitarFerramentasDeTrabalho() {
-    ['btn-ferramenta-recorte', 'btn-ferramenta-texto', 'btn-ferramenta-texto-composto', 'btn-novo-topico', 'btn-encerrar-sessao', 'btn-ferramenta-audio', 'btn-balanca-justica', 'btn-ferramenta-extrator', 'btn-visao-estruturada', 'btn-visao-minuta', 'btn-atualizar-pdf']
+    ['btn-ferramenta-recorte', 'btn-ferramenta-desenho', 'btn-ferramenta-texto', 'btn-ferramenta-texto-composto', 'btn-novo-topico', 'btn-encerrar-sessao', 'btn-ferramenta-audio', 'btn-balanca-justica', 'btn-ferramenta-extrator', 'btn-visao-estruturada', 'btn-visao-minuta', 'btn-atualizar-pdf']
         .forEach(id => {
             const btn = document.getElementById(id);
             if (btn) btn.disabled = false;
@@ -3601,6 +3615,7 @@ function encerrarSessao() {
     if (window.TimeTrackerManager) window.TimeTrackerManager.parar();
     if (window.TaskManager) window.TaskManager.setTarefasState([]);
     if (window.TextCaptureManager) TextCaptureManager.limpar(true, true);
+    if (window.PdfDrawingManager) window.PdfDrawingManager.reset();
 
     topicos      = [];
     modoRetomada = false;
@@ -3641,7 +3656,7 @@ function encerrarSessao() {
     limparNumeroProcesso();
     window._nomeArquivoSugerido = null;
 
-    ['btn-ferramenta-recorte', 'btn-ferramenta-texto', 'btn-ferramenta-texto-composto', 'btn-novo-topico', 'btn-encerrar-sessao', 'btn-ferramenta-audio', 'btn-ferramenta-extrator', 'btn-visao-estruturada', 'btn-visao-minuta', 'btn-atualizar-pdf', 'btn-dividir-topico', 'btn-transitar-volumes']
+    ['btn-ferramenta-recorte', 'btn-ferramenta-desenho', 'btn-ferramenta-texto', 'btn-ferramenta-texto-composto', 'btn-novo-topico', 'btn-encerrar-sessao', 'btn-ferramenta-audio', 'btn-ferramenta-extrator', 'btn-visao-estruturada', 'btn-visao-minuta', 'btn-atualizar-pdf', 'btn-dividir-topico', 'btn-transitar-volumes']
         .forEach(id => {
             const el = document.getElementById(id);
             if (el) {
@@ -3726,7 +3741,8 @@ async function salvarBackupAutomatico() {
 async function novoProcesso(event) {
     const temMarcosGeraisAtivos = Boolean(window.GeneralPinsManager && GeneralPinsManager.getMarcos().length > 0);
     const temFavoritosAtivos = Boolean(window.FavoritosPanelManager && FavoritosPanelManager.getState().length > 0);
-    if ((topicos.length > 0 || temMarcosGeraisAtivos || temFavoritosAtivos || (window.PdfEngine && PdfEngine.getPdfDoc())) && !modoRetomada) {
+    const temDesenhosAtivos = Boolean(window.PdfDrawingManager && PdfDrawingManager.temDesenhos());
+    if ((topicos.length > 0 || temMarcosGeraisAtivos || temFavoritosAtivos || temDesenhosAtivos || (window.PdfEngine && PdfEngine.getPdfDoc())) && !modoRetomada) {
         const continuar = confirm('Iniciar um novo processo irá apagar as anotações em memória não salvas.\nDeseja continuar?');
         if (!continuar) {
             event.target.value = '';
@@ -3734,6 +3750,7 @@ async function novoProcesso(event) {
         }
         if (window.AudioManager) window.AudioManager.encerrar();
         if (window.TextCaptureManager) TextCaptureManager.limpar(true, true);
+        if (window.PdfDrawingManager) window.PdfDrawingManager.reset();
         topicos = [];
         if (window.GeneralPinsManager) window.GeneralPinsManager.reset();
         BackupManager.encerrar();

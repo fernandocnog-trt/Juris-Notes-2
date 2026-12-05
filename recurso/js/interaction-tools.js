@@ -772,6 +772,10 @@ function resetarSubEtapasWizardPasso2() {
  * Bloqueia a interface com o backdrop.
  */
 function iniciarRecorteWizard() {
+    if (window.PdfDrawingManager && PdfDrawingManager.isAtivo()) {
+        PdfDrawingManager.desativar();
+    }
+
     // Defesa contra colisão de modais: fecha o popup de classificação de texto se estiver aberto
     if (typeof fecharPopupClassificacao === 'function') {
         fecharPopupClassificacao();
@@ -1127,6 +1131,9 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 window.iniciarMarcadorExtracao = function() {
+    if (window.PdfDrawingManager && PdfDrawingManager.isAtivo()) {
+        PdfDrawingManager.desativar();
+    }
     if (!window.PdfEngine || !PdfEngine.getPdfDoc()) {
         exibirToast('Carregue um PDF primeiro.', 'aviso'); return;
     }
