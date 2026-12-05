@@ -444,9 +444,12 @@ window.ThesisGuard = (function () {
                 visibleClass: 'active',
                 baseZ: elevatedZ,
                 closeOnBackdropClick: false,
-                closeOnEsc: true,
+                // Escape só "desfaz" quando há snapshot; sessão restaurada exige decisão explícita
+                closeOnEsc: Boolean(itemOrfao.snapshotRollback),
                 initialFocus: '#select-destino-nos-tese',
-                onClose: ({ force }) => {
+                onClose: ({ force } = {}) => {
+                    // Idempotência: ecos de fechamentos iniciados pelo próprio guard saem aqui
+                    if (!_itemAtual) return;
                     if (force) {
                         _abortarTransacoesPendentes();
                     } else {
@@ -570,6 +573,8 @@ window.ThesisGuard = (function () {
     function desfazerOperacao() {
         if (!_itemAtual) return;
         if (!_itemAtual.snapshotRollback) {
+            // Defensivo: a chave órfã NÃO é apagada; será reapresentada
+            exibirToast('Decisão adiada: os Nós de Ideias continuam preservados e serão apresentados novamente.', 'aviso');
             _fecharModal();
             return;
         }
@@ -584,9 +589,21 @@ window.ThesisGuard = (function () {
         _salvamentoAdiado = true;
 
         _fecharModal();
-        if (typeof renderizarTopicos === 'function') renderizarTopicos();
-        if (window.sincronizarHighlightsGerais) window.sincronizarHighlightsGerais();
-        exibirToast('Alteração desfeita. O grupo de ideias e o Cartão de Tese foram restaurados.', 'info');
+        // Estado já consistente: nenhuma exceção pode vazar para o handler do JurisBackdrop
+        let renderOk = true;
+        try {
+            if (typeof renderizarTopicos === 'function') renderizarTopicos();
+            if (window.sincronizarHighlightsGerais) window.sincronizarHighlightsGerais();
+        } catch (err) {
+            renderOk = false;
+            console.error('[ThesisGuard] Rollback aplicado, mas a re-renderização falhou:', err);
+        }
+        exibirToast(
+            renderOk
+                ? 'Alteração desfeita. O grupo de ideias e o Cartão de Tese foram restaurados.'
+                : 'Alteração desfeita e salva, mas a tela não foi atualizada. Troque de aba para recarregar a visualização.',
+            renderOk ? 'info' : 'aviso'
+        );
     }
 
     function _abortarTransacoesPendentes() {
@@ -613,6 +630,11 @@ window.ThesisGuard = (function () {
     }
 
     function _fecharModal(options = {}) {
+        // Desarma a transação ANTES de fechar a camada (convenção JurisPrompt/Favoritos)
+        _itemAtual = null;
+        clearTimeout(_nextQueueTimer);
+        _nextQueueTimer = null;
+
         const restoreFocus = (options && options.restoreFocus !== undefined) ? options.restoreFocus : false;
         const backdrop = document.getElementById('redirecionar-nos-tese-backdrop');
         const modal = document.getElementById('modal-redirecionar-nos-tese');
@@ -624,10 +646,6 @@ window.ThesisGuard = (function () {
             backdrop.classList.remove('active');
             setTimeout(() => { backdrop.style.display = 'none'; }, 250);
         }
-
-        _itemAtual = null;
-        clearTimeout(_nextQueueTimer);
-        _nextQueueTimer = null;
 
         if (_filaOrfaos.length > 0) {
             _nextQueueTimer = setTimeout(() => {

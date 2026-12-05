@@ -2284,8 +2284,25 @@ window.verificarFidelidadeRascunhoIA = function() {
 };
 
 /* --- ABERTURA ASSÍNCRONA DO MODAL DE CONTEXTO (COM EXTRAÇÃO JIT) --- */
-window.abrirModalGeradorContexto = async function() {
-    if (!window.ExportManager) return;
+let _geradorContextoEmAbertura = null;
+
+window.abrirModalGeradorContexto = function() {
+    if (_geradorContextoEmAbertura) return _geradorContextoEmAbertura;
+
+    _geradorContextoEmAbertura = _abrirModalGeradorContextoImpl()
+        .catch((err) => {
+            console.error('Erro inesperado na abertura do Gerador de Contexto:', err);
+            return false;
+        })
+        .finally(() => {
+            _geradorContextoEmAbertura = null;
+        });
+
+    return _geradorContextoEmAbertura;
+};
+
+async function _abrirModalGeradorContextoImpl() {
+    if (!window.ExportManager) return false;
 
     const auditoriaAtiva = typeof ExportManager.isAuditoriaCriticaAtiva === 'function'
         ? ExportManager.isAuditoriaCriticaAtiva()
@@ -2298,35 +2315,66 @@ window.abrirModalGeradorContexto = async function() {
         boxVerifLiteral.replaceChildren();
     }
 
+    // Escopo congelado: captura activeTabId junto com dadosTopico antes de qualquer await
+    const activeTabId = typeof TopicsManager !== 'undefined' ? TopicsManager.getActiveTabId() : null;
     const dadosTopico = ExportManager.obterDadosDoTopicoAtivo({
         modo: 'minuta',
         auditoria: auditoriaAtiva
     });
     if (!dadosTopico) {
         exibirToast('Selecione um tópico com provas estruturadas antes de gerar o contexto.', 'aviso');
-        return;
+        return false;
     }
 
     if (typeof window.ExportManager?.isExporting === 'function' && ExportManager.isExporting()) {
         exibirToast('Aguarde a exportação de PDF em andamento terminar.', 'aviso');
-        return;
+        return false;
     }
 
-    // 1. UI UNBLOCKING: Feedback visual imediato antes da operação pesada na Main Thread
-    const btnGerador = document.getElementById('btn-gerador-contexto');
-    const originalHTML = btnGerador.innerHTML;
-    btnGerador.innerHTML = "⏳";
-    btnGerador.style.pointerEvents = "none";
+    const contextoAindaValido = () =>
+        document.body.dataset.activeTab === 'historico' &&
+        (!activeTabId || topicos.some(t => t.id === activeTabId)) &&
+        (typeof TopicsManager === 'undefined' || TopicsManager.getActiveTabId() === activeTabId);
 
-    // Cede controle para o navegador renderizar o loading (micro-delay)
-    await new Promise(resolve => setTimeout(resolve, 50));
+    // 1. UI UNBLOCKING: Feedback visual imediato e bloqueio de acessibilidade/teclado
+    const btnGerador = document.getElementById('btn-gerador-contexto');
+    const originalHTML = btnGerador ? btnGerador.innerHTML : null;
+    if (btnGerador) {
+        btnGerador.innerHTML = '⏳';
+        btnGerador.style.pointerEvents = 'none';
+        btnGerador.disabled = true;
+        btnGerador.setAttribute('aria-busy', 'true');
+    }
 
     try {
-        // 2. ESCOPO DE SESSÃO (PROCESSO + TÓPICO) E EXTRAÇÃO ASSÍNCRONA UNIFICADA
-        const activeTabId = typeof TopicsManager !== 'undefined' ? TopicsManager.getActiveTabId() : null;
-        const topicoBruto = activeTabId ? topicos.find(t => t.id === activeTabId) : null;
-        _atualizarBadgeDiagnosticoEpistemologico(topicoBruto);
+        // Cede controle para o navegador renderizar o loading (micro-delay)
+        await new Promise(resolve => setTimeout(resolve, 50));
 
+        if (!contextoAindaValido()) {
+            exibirToast('Abertura do Gerador de Contexto cancelada porque a aba ou o tópico mudou.', 'info');
+            return false;
+        }
+
+        // 2. ESCOPO DE SESSÃO (PROCESSO + TÓPICO) E EXTRAÇÃO ASSÍNCRONA UNIFICADA
+        const topicoBruto = activeTabId ? topicos.find(t => t.id === activeTabId) : null;
+        const totalPaginasPdf = window.PdfEngine?.getPdfDoc?.()?.numPages || null;
+        const marcosGerais = window.GeneralPinsManager ? GeneralPinsManager.getMarcos() : [];
+        const pecasEfetivas = (topicoBruto && window.JurisPecas)
+            ? JurisPecas.obterMarcosEfetivos(topicoBruto, marcosGerais, totalPaginasPdf).filter(p => p.completa && !p.invalida)
+            : [];
+
+        let extraidos = null;
+        if (pecasEfetivas.length > 0 && window.ExportManager?.extrairTeoresIntegrais) {
+            extraidos = await ExportManager.extrairTeoresIntegrais(pecasEfetivas);
+
+            // Revalida após extração e ANTES de qualquer escrita em sessionStorage
+            if (!contextoAindaValido()) {
+                exibirToast('Abertura do Gerador de Contexto cancelada porque a aba ou o tópico mudou.', 'info');
+                return false;
+            }
+        }
+
+        // 3. GRAVAÇÃO DO CACHE, HIDRATAÇÃO E ABERTURA NO MESMO TICK SÍNCRONO
         const tagProcesso = document.getElementById('tag-numero-processo');
         const numProcessoAtual = tagProcesso ? (tagProcesso.textContent.trim() || 'Não informado') : 'Não informado';
         const processoSalvoRef = sessionStorage.getItem('juris_ctx_processo_ref');
@@ -2340,15 +2388,7 @@ window.abrirModalGeradorContexto = async function() {
             sessionStorage.removeItem('juris_ctx_outras');
         }
 
-        const totalPaginasPdf = window.PdfEngine?.getPdfDoc?.()?.numPages || null;
-        const marcosGerais = window.GeneralPinsManager ? GeneralPinsManager.getMarcos() : [];
-        const pecasEfetivas = (topicoBruto && window.JurisPecas)
-            ? JurisPecas.obterMarcosEfetivos(topicoBruto, marcosGerais, totalPaginasPdf).filter(p => p.completa && !p.invalida)
-            : [];
-
-        if (pecasEfetivas.length > 0 && window.ExportManager?.extrairTeoresIntegrais) {
-            const extraidos = await ExportManager.extrairTeoresIntegrais(pecasEfetivas);
-
+        if (Array.isArray(extraidos)) {
             let sentencaXML = '';
             let recursoXML = '';
             let outrasXML = '';
@@ -2374,7 +2414,8 @@ window.abrirModalGeradorContexto = async function() {
         sessionStorage.setItem('juris_ctx_processo_ref', numProcessoAtual);
         sessionStorage.setItem('juris_ctx_topico_ref', activeTabId || '');
 
-        // 3. FLUXO DE ABERTURA E HIDRATAÇÃO DO MODAL
+        _atualizarBadgeDiagnosticoEpistemologico(topicoBruto);
+
         document.getElementById('ctx-metadados').value = `Processo: ${numProcessoAtual}\nTópico: ${dadosTopico.nome}`;
         document.getElementById('ctx-diretrizes').value = dadosTopico.markdown;
         document.getElementById('ctx-minuta-anterior').value = sessionStorage.getItem('juris_ctx_minuta') || '';
@@ -2394,7 +2435,8 @@ window.abrirModalGeradorContexto = async function() {
         }
 
         const modalContexto = document.getElementById('modal-gerador-contexto');
-        if (modalContexto) modalContexto.style.display = 'flex';
+        if (!modalContexto) return false;
+        modalContexto.style.display = 'flex';
 
         if (window.JurisBackdrop) {
             window.JurisBackdrop.open({
@@ -2402,7 +2444,7 @@ window.abrirModalGeradorContexto = async function() {
                 backdropEl: '#gerador-contexto-backdrop',
                 modalEl: modalContexto,
                 initialFocus: 'modal',
-                returnFocusEl: document.getElementById('btn-gerador-contexto') || undefined,
+                returnFocusEl: btnGerador || undefined,
                 onClose: ({ force }) => window.fecharModalGeradorContexto({ restoreFocus: !force })
             });
         } else {
@@ -2410,6 +2452,7 @@ window.abrirModalGeradorContexto = async function() {
             if (bk) bk.style.display = 'block';
         }
 
+        return true;
     } catch (error) {
         if (error && error.message === 'EXPORT_BUSY') {
             exibirToast('Aguarde a exportação em andamento terminar antes de abrir o Gerador.', 'aviso');
@@ -2417,12 +2460,17 @@ window.abrirModalGeradorContexto = async function() {
             console.error('Erro na compilação do contexto:', error);
             exibirToast('Erro ao processar os trechos. Tente marcar novamente.', 'erro');
         }
+        return false;
     } finally {
         // Restaura botão original
-        btnGerador.innerHTML = originalHTML;
-        btnGerador.style.pointerEvents = "auto";
+        if (btnGerador) {
+            btnGerador.innerHTML = originalHTML;
+            btnGerador.style.pointerEvents = 'auto';
+            btnGerador.disabled = false;
+            btnGerador.removeAttribute('aria-busy');
+        }
     }
-};
+}
 
 window.fecharModalGeradorContexto = function(options = {}) {
     const restoreFocus = (options && !(options instanceof Event) && options.restoreFocus !== undefined)

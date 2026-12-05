@@ -5310,39 +5310,57 @@ window.TaskManager = (function() {
    PATCH: INTERCEPTOR DO GERADOR DE CONTEXTO
    (Acoplamento seguro via Monkey Patch para evitar alteração em export-manager.js)
    ================================================ */
-document.addEventListener("DOMContentLoaded", () => {
-    if (typeof window.abrirModalGeradorContexto === 'function') {
-        const originalAbrirModalGeradorContexto = window.abrirModalGeradorContexto;
-        
-        window.abrirModalGeradorContexto = function() {
-            // Executa a função original primeiro (popula dados, exibe modal)
-            originalAbrirModalGeradorContexto.apply(this, arguments);
-
-            // Guardrail: Alerta se houver notas ocultas pendentes de revisão no processo
-            if (window.TopicsManager && typeof TopicsManager.sinalizarNotasOcultasPendentes === 'function') {
-                TopicsManager.sinalizarNotasOcultasPendentes();
-            }
-
-            // Injeta a lógica de UX do Selo de Continuidade
-            if (typeof TopicsManager !== 'undefined') {
-                const activeTabId = TopicsManager.getActiveTabId();
-                const topico = topicos.find(t => t.id === activeTabId);
-                const banner = document.getElementById('banner-continuacao-ia');
-                const spanVol = document.getElementById('span-vol-atual');
-
-                if (banner && spanVol) {
-                    banner.classList.remove('is-active'); 
-                    if (topico && topico.volumeData && topico.volumeData.sequencia > 1) {
-                        spanVol.textContent = TopicsManager.toRoman(topico.volumeData.sequencia);
-                        
-                        requestAnimationFrame(() => {
-                            banner.classList.add('is-active');
-                        });
-                    }
-                }
-            }
-        };
+function _posAberturaGeradorContexto() {
+    // Guardrail: Alerta se houver notas ocultas pendentes de revisão no processo
+    if (window.TopicsManager && typeof TopicsManager.sinalizarNotasOcultasPendentes === 'function') {
+        TopicsManager.sinalizarNotasOcultasPendentes();
     }
+
+    // Injeta a lógica de UX do Selo de Continuidade
+    if (typeof TopicsManager !== 'undefined') {
+        const activeTabId = TopicsManager.getActiveTabId();
+        const topico = topicos.find(t => t.id === activeTabId);
+        const banner = document.getElementById('banner-continuacao-ia');
+        const spanVol = document.getElementById('span-vol-atual');
+
+        if (banner && spanVol) {
+            banner.classList.remove('is-active');
+            if (topico && topico.volumeData && topico.volumeData.sequencia > 1) {
+                spanVol.textContent = TopicsManager.toRoman(topico.volumeData.sequencia);
+
+                requestAnimationFrame(() => {
+                    banner.classList.add('is-active');
+                });
+            }
+        }
+    }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    const atual = window.abrirModalGeradorContexto;
+    // O Bootstrapper dispara DOMContentLoaded sintético: nunca embrulhar duas vezes
+    if (typeof atual !== 'function' || atual.__interceptorContinuidade) return;
+
+    let _wrapperEmCurso = null;
+    const interceptado = function (...args) {
+        if (_wrapperEmCurso) return _wrapperEmCurso;
+        _wrapperEmCurso = (async () => {
+            try {
+                const abriu = await atual.apply(this, args);
+                if (abriu !== true) return false;
+                _posAberturaGeradorContexto();
+                return true;
+            } catch (err) {
+                console.error('[AppCore] Falha ao abrir Gerador de Contexto:', err);
+                return false;
+            }
+        })().finally(() => {
+            _wrapperEmCurso = null;
+        });
+        return _wrapperEmCurso;
+    };
+    interceptado.__interceptorContinuidade = true;
+    window.abrirModalGeradorContexto = interceptado;
 });
 
 /* ================================================
