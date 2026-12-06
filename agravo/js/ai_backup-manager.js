@@ -10,9 +10,13 @@ window.BackupManager = (function () {
     'use strict';
 
     /* ── Estado Privado ──────────────────────────────── */
-    let _processoId  = null;   // Nome-base canônico do arquivo (sem extensão, minúsculas)
-    let _pdfHash     = null;   // Hash SHA-256 hex do binário do PDF (o "cadeado")
-    let _fileHandle  = null;   // FileSystemFileHandle do .json de backup ativo
+    let _processoId       = null;   // Nome-base canônico do arquivo (sem extensão, minúsculas)
+    let _pdfHash          = null;   // Hash SHA-256 hex do binário do PDF (o "cadeado")
+    let _fileHandle       = null;   // FileSystemFileHandle do .json de backup ativo
+    let _gravandoAgora    = false;  // Mutex da fila coalescente de escrita (previne concorrência no createWritable)
+    let _payloadPendente  = null;   // Último snapshot JSON aguardando gravação (coalescing)
+    let _waitersPendentes = [];     // Resolvers/rejectors das chamadas coalescidas
+    let _sessaoSeq        = 0;      // Token monotônico de sessão para abortar gravações obsoletas
 
     /* ── Utilitários Privados ────────────────────────── */
 
@@ -65,14 +69,15 @@ window.BackupManager = (function () {
                 pdfHash:                 _pdfHash,
                 possuiAudio:             possuiAudio,
                 balancaHtml:             window.BalancaManager ? window.BalancaManager.getHtmlState() : null,
-                versaoApp:               '7.7', // ATUALIZADO: Painel de Marcadores de Documentos no módulo AI (favoritosDocumentos)
+                versaoApp:               '7.8', // ATUALIZADO: Desenho Livre no PDF (desenhosPdf compacto)
                 ultimaAtualizacao:       Date.now(),
                 atalhosPdf:              atalhosCapturados,
                 tarefas:                 window.TaskManager ? window.TaskManager.getTarefasState() : [],
                 marcosExtracaoGerais:    window.GeneralPinsManager ? window.GeneralPinsManager.getMarcos() : [],
                 pecasGeraisAutoVincular: window.GeneralPinsManager ? window.GeneralPinsManager.getAutoVincular() : [],
                 sumarioPecas:            window.PecaContextManager ? window.PecaContextManager.getState() : null,
-                favoritosDocumentos:     window.FavoritosPanelManager ? window.FavoritosPanelManager.getState() : []
+                favoritosDocumentos:     window.FavoritosPanelManager ? window.FavoritosPanelManager.getState() : [],
+                desenhosPdf:             window.PdfDrawingManager ? window.PdfDrawingManager.getState() : null
             },
             dados: topicos
         }, null, 2);
@@ -259,6 +264,9 @@ window.BackupManager = (function () {
      * @param {ArrayBuffer} arrayBuffer  Binário completo do PDF (do FileReader)
      */
     async function iniciarSessao(nomeArquivo, arrayBuffer) {
+        _sessaoSeq += 1;
+        _payloadPendente = null;
+        _liberarWaitersPendentes();
         _processoId = _extrairId(nomeArquivo);
         _pdfHash    = await _calcularHash(arrayBuffer);
         _fileHandle = null; // Preenchido por setFileHandle() após showSaveFilePicker()
@@ -277,7 +285,10 @@ window.BackupManager = (function () {
         const texto   = await arquivo.text();
         const pacote  = _desempacotar(texto); // Lança erro se estrutura inválida
 
-        // Restaura metadados no estado privado
+        // Restaura metadados no estado privado e invalida eventuais gravações da sessão anterior
+        _sessaoSeq += 1;
+        _payloadPendente = null;
+        _liberarWaitersPendentes();
         _processoId  = pacote.metadata.processoId;
         _pdfHash     = pacote.metadata.pdfHash;
         _fileHandle  = handle;
@@ -323,6 +334,11 @@ window.BackupManager = (function () {
             window.PecaContextManager.setState(pacote.metadata.sumarioPecas || null);
         }
 
+        // Restaura desenhos livres sobre o PDF (v7.8; retrocompatível com backups anteriores)
+        if (window.PdfDrawingManager) {
+            window.PdfDrawingManager.setState(pacote.metadata.desenhosPdf || null);
+        }
+
         return pacote;
     }
 
@@ -343,8 +359,27 @@ window.BackupManager = (function () {
         return hashCalculado === _pdfHash;
     }
 
+    function _liberarWaitersPendentes() {
+        if (_waitersPendentes.length === 0) return;
+        const pendentes = _waitersPendentes;
+        _waitersPendentes = [];
+        pendentes.forEach(w => w.resolve());
+    }
+
+    async function _gravarNoDisco(handle, jsonString) {
+        const writable = await handle.createWritable();
+        try {
+            await writable.write(jsonString);
+            await writable.close();
+        } catch (err) {
+            try { await writable.abort(); } catch (_) {}
+            throw err;
+        }
+    }
+
     /**
-     * Serializa topicos[] e grava no arquivo de backup ativo.
+     * Serializa topicos[] sincronamente e grava no arquivo de backup ativo
+     * através de uma fila coalescente (evita concorrência em createWritable()).
      * Silencioso em caso de sucesso; lança erro para a UI tratar falhas.
      *
      * @param {Array} topicos  Array topicos[] do estado global de app.js
@@ -354,9 +389,63 @@ window.BackupManager = (function () {
             console.warn('BackupManager.salvar(): nenhum arquivo de backup ativo.');
             return;
         }
-        const writable = await _fileHandle.createWritable();
-        await writable.write(_empacotar(topicos));
-        await writable.close();
+
+        // Snapshot síncrono antes do await: imune a mutações/reset posteriores
+        const payload = {
+            json: _empacotar(topicos),
+            handle: _fileHandle,
+            sessao: _sessaoSeq
+        };
+
+        if (_gravandoAgora) {
+            _payloadPendente = payload;
+            return new Promise((resolve, reject) => {
+                _waitersPendentes.push({ resolve, reject });
+            });
+        }
+
+        _gravandoAgora = true;
+        let erroChamadaInicial = null;
+        let ehPrimeira = true;
+        let atual = payload;
+        let waitersAtuais = [];
+
+        try {
+            while (atual) {
+                let erroAtual = null;
+                if (atual.sessao === _sessaoSeq && atual.handle) {
+                    try {
+                        await _gravarNoDisco(atual.handle, atual.json);
+                    } catch (err) {
+                        erroAtual = err;
+                    }
+                }
+
+                if (ehPrimeira) {
+                    erroChamadaInicial = erroAtual;
+                    ehPrimeira = false;
+                } else {
+                    waitersAtuais.forEach(w => (erroAtual ? w.reject(erroAtual) : w.resolve()));
+                }
+
+                if (_payloadPendente && _payloadPendente.sessao === _sessaoSeq && _payloadPendente.handle === _fileHandle) {
+                    atual = _payloadPendente;
+                    _payloadPendente = null;
+                    waitersAtuais = _waitersPendentes;
+                    _waitersPendentes = [];
+                } else {
+                    _payloadPendente = null;
+                    _liberarWaitersPendentes();
+                    atual = null;
+                }
+            }
+        } finally {
+            _gravandoAgora = false;
+            _payloadPendente = null;
+            _liberarWaitersPendentes();
+        }
+
+        if (erroChamadaInicial) throw erroChamadaInicial;
     }
 
     /**
@@ -364,6 +453,9 @@ window.BackupManager = (function () {
      * Chamado por encerrarSessao() e novoProcesso() em app.js.
      */
     function encerrar() {
+        _sessaoSeq += 1;
+        _payloadPendente = null;
+        _liberarWaitersPendentes();
         _processoId = null;
         _pdfHash    = null;
         _fileHandle = null;

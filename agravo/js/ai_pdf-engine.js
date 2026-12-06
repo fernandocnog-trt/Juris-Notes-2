@@ -472,6 +472,44 @@ window.PdfEngine = (function () {
         };
     }
 
+    function normalizarPontoParaBase(pageNum, x, y) {
+        const { zoom, rotation } = getPageViewState(pageNum);
+        if (zoom === 1.0 && rotation === 0) return { x, y };
+
+        const rx = x / zoom;
+        const ry = y / zoom;
+        if (rotation === 0) return { x: rx, y: ry };
+
+        const baseDim = _pageBaseDimensions.get(pageNum);
+        if (!baseDim) return { x: rx, y: ry };
+
+        const W = baseDim.width;
+        const H = baseDim.height;
+        if (rotation === 90)  return { x: ry, y: H - rx };
+        if (rotation === 180) return { x: W - rx, y: H - ry };
+        if (rotation === 270) return { x: W - ry, y: rx };
+        return { x: rx, y: ry };
+    }
+
+    function projetarPontoParaViewport(pageNum, bx, by) {
+        const { zoom, rotation } = getPageViewState(pageNum);
+        if (zoom === 1.0 && rotation === 0) return { x: bx, y: by };
+
+        let x = bx;
+        let y = by;
+        if (rotation !== 0) {
+            const baseDim = _pageBaseDimensions.get(pageNum);
+            if (baseDim) {
+                const W = baseDim.width;
+                const H = baseDim.height;
+                if (rotation === 90)       { x = H - by; y = bx; }
+                else if (rotation === 180) { x = W - bx; y = H - by; }
+                else if (rotation === 270) { x = by; y = W - bx; }
+            }
+        }
+        return { x: x * zoom, y: y * zoom };
+    }
+
     function _agendarTransformacaoPagina(pageNum, novoZoom, novaRotacao) {
         if (!_pdfDoc) return;
         const container = document.querySelector(`.pdf-page-container[data-page-number="${pageNum}"]`);
@@ -842,10 +880,14 @@ window.PdfEngine = (function () {
             highlightLayerDiv.className = 'highlightLayer';
             highlightLayerDiv.style.setProperty('--scale-factor', viewport.scale);
 
+            const drawingLayerSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            drawingLayerSvg.setAttribute('class', 'drawingLayer');
+            drawingLayerSvg.setAttribute('aria-hidden', 'true');
+
             container.style.width = Math.floor(viewport.width) + 'px';
             container.style.height = Math.floor(viewport.height) + 'px';
             container.classList.toggle('is-page-transformed', zoom !== 1.0 || rotation !== 0);
-            container.replaceChildren(canvas, textLayer, highlightLayerDiv);
+            container.replaceChildren(canvas, textLayer, highlightLayerDiv, drawingLayerSvg);
             container.classList.remove('is-page-updating');
             container.dataset.loaded = 'true';
 
@@ -881,8 +923,11 @@ window.PdfEngine = (function () {
                 }
             }
 
-            // 4. Desenha highlights sincronamente
+            // 4. Desenha highlights e rabiscos vetoriais sincronamente
             _renderizarHighlightsDaPagina(num, highlightLayerDiv);
+            if (window.PdfDrawingManager && typeof PdfDrawingManager.renderizarPagina === 'function') {
+                PdfDrawingManager.renderizarPagina(num, drawingLayerSvg);
+            }
 
             // 5. Renderiza TextLayer e AnnotationLayer já conectados ao DOM
             const textContent = await page.getTextContent();
@@ -1159,6 +1204,26 @@ window.PdfEngine = (function () {
         });
     }
 
+    function sincronizarDesenhosPagina(pageNum) {
+        if (!window.PdfDrawingManager) return;
+        const container = document.querySelector(`.pdf-page-container[data-page-number="${pageNum}"]`);
+        if (container && container.dataset.loaded === 'true') {
+            const svgEl = container.querySelector(':scope > .drawingLayer');
+            if (svgEl) PdfDrawingManager.renderizarPagina(pageNum, svgEl);
+        }
+    }
+
+    function sincronizarDesenhosGerais() {
+        if (!window.PdfDrawingManager) return;
+        document.querySelectorAll('.pdf-page-container').forEach(container => {
+            if (container.dataset.loaded === 'true') {
+                const pageNum = parseInt(container.dataset.pageNumber, 10);
+                const svgEl = container.querySelector(':scope > .drawingLayer');
+                if (svgEl) PdfDrawingManager.renderizarPagina(pageNum, svgEl);
+            }
+        });
+    }
+
     /* ================================================
        OTIMIZAÇÃO DE MEMÓRIA (GARBAGE COLLECTION) E RECUPERAÇÃO
        ================================================ */
@@ -1258,6 +1323,10 @@ window.PdfEngine = (function () {
         getPageViewState,
         getOverridesCount,
         normalizarRectParaBase,
+        normalizarPontoParaBase,
+        projetarPontoParaViewport,
+        sincronizarDesenhosPagina,
+        sincronizarDesenhosGerais,
         alterarZoomPaginaAtual,
         resetarZoomPaginaAtual,
         girarPaginaAtual,

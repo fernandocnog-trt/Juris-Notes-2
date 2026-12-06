@@ -226,7 +226,7 @@ body.theme-anotacoes-jasmine {
     cursor: not-allowed;
 }
 
-#btn-ferramenta-recorte.ativo {
+.icon-btn.ativo {
     background: rgba(255, 193, 7, 0.2);
     border-color: #ffc107;
     color: #ffd54f;
