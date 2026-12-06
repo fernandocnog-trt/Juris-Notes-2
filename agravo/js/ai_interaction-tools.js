@@ -574,6 +574,10 @@ function iniciarRecorteWizard() {
         return;
     }
 
+    if (window.PdfDrawingManager && PdfDrawingManager.isAtivo()) {
+        PdfDrawingManager.desativar();
+    }
+
     window.toggleModoFoco(true);
     DropdownManager.renderizar('crop-topic-select', topicos, _ultimoTopicoUsadoId);
 
@@ -624,8 +628,9 @@ function desativarOverlayRecorte() {
     overlay.style.display = 'none';
     document.getElementById('btn-ferramenta-recorte').classList.remove('ativo');
     
-    // RESTAURAÇÃO: Devolve a interatividade APENAS para as camadas que foram bloqueadas.
-    document.querySelectorAll('.textLayer, .annotationLayer').forEach(l => l.style.pointerEvents = 'auto');
+    // RESTAURAÇÃO: Remove o override inline para devolver o controle à cascata CSS
+    // (preserva a pausa declarativa de pointer-events quando body.modo-desenho-ativo estiver ativo).
+    document.querySelectorAll('.textLayer, .annotationLayer').forEach(l => l.style.pointerEvents = '');
 }
 
 /**
@@ -877,6 +882,9 @@ document.addEventListener('DOMContentLoaded', () => {
 window.iniciarMarcadorExtracao = function() {
     if (!window.PdfEngine || !PdfEngine.getPdfDoc()) {
         exibirToast('Carregue um PDF primeiro.', 'aviso'); return;
+    }
+    if (window.PdfDrawingManager && PdfDrawingManager.isAtivo()) {
+        PdfDrawingManager.desativar();
     }
     if (modoRecorteAtivo) desativarOverlayRecorte();
 
