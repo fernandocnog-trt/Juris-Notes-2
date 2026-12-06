@@ -1623,6 +1623,8 @@ body.theme-processo-jasmine {
 .juris-backdrop.juris-backdrop--export       { z-index: var(--z-export-backdrop); }
 .juris-backdrop.juris-backdrop--geral        { z-index: var(--z-geral-backdrop); }
 .juris-backdrop.juris-backdrop--filtro       { z-index: var(--z-filtro-backdrop); }
+.juris-backdrop.juris-backdrop--reading      { z-index: var(--z-reading-backdrop, 4030); }
+.juris-backdrop.juris-backdrop--outline      { z-index: var(--z-outline-backdrop); }
 .juris-backdrop.juris-backdrop--shared-tools { z-index: var(--z-shared-tools-backdrop); }
 .juris-backdrop.juris-backdrop--backup       { z-index: var(--z-backup-backdrop); }
 .juris-backdrop.juris-backdrop--ai-topico    { z-index: var(--z-ai-topico-backdrop); }

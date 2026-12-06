@@ -1073,7 +1073,7 @@
 </div>
 
 <!-- MODO LEITURA -->
-<div id="reading-mode-backdrop" class="backdrop-seguro" style="display: none; position: fixed; inset: 0; background: rgba(15, 37, 61, 0.85); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); z-index: var(--z-reading-backdrop, 4048);" onclick="TopicsManager.fecharModoLeitura()"></div>
+<div id="reading-mode-backdrop" class="juris-backdrop juris-backdrop--reading juris-backdrop--legacy backdrop-seguro" style="display: none;" aria-hidden="true" onclick="TopicsManager.fecharModoLeitura()"></div>
 <div id="reading-mode-modal" class="crop-wizard-popup" style="display:none; z-index: var(--z-reading-modal); max-width: 800px; width: 90vw; max-height: 85vh; flex-direction: column; padding: 0; overflow: hidden; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);">
     <div class="wizard-header" style="display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; background: #fdfdfd; border-bottom: 1px solid var(--border-color);"><span id="reading-mode-title" style="font-weight: 700; color: var(--trt-blue); font-size: 1.1rem; display: flex; align-items: center; gap: 10px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:20px; height:20px; flex-shrink:0;"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg><span id="reading-mode-title-text">Modo de Leitura</span></span><button style="background: none; border: none; font-size: 1.2rem; cursor: pointer; color: #64748b;" onclick="TopicsManager.fecharModoLeitura()">✕</button></div>
     <div id="reading-mode-content" style="flex: 1; overflow-y: auto; padding: 32px 40px; background: #ffffff; font-size: 1.1rem; line-height: 1.8; color: #2c2c2c;"></div>
@@ -1081,7 +1081,7 @@
 </div>
 
 <!-- OUTLINE E MINUTA -->
-<div id="outline-view-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(15, 37, 61, 0.85); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); z-index: var(--z-outline-backdrop);" onclick="OutlineViewManager.fechar()"></div>
+<div id="outline-view-backdrop" class="juris-backdrop juris-backdrop--outline juris-backdrop--legacy" style="display: none;" aria-hidden="true" onclick="OutlineViewManager.fechar()"></div>
 <div id="outline-view-modal" class="doc-modal fechavel-por-esc" style="display:none;">
     <div class="doc-modal__header"><span class="doc-modal__title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>Visão Estruturada (Documento Linear)</span><button class="doc-modal__close-btn" aria-label="Fechar" onclick="OutlineViewManager.fechar()">✕</button></div>
     <div id="outline-view-content" class="doc-modal__content"></div>
@@ -1090,7 +1090,7 @@
     </div>
 </div>
 
-<div id="minuta-view-backdrop" style="display: none; position: fixed; inset: 0; background: rgba(15, 37, 61, 0.85); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); z-index: var(--z-outline-backdrop);" onclick="MinutaViewManager.fechar()"></div>
+<div id="minuta-view-backdrop" class="juris-backdrop juris-backdrop--outline juris-backdrop--legacy" style="display: none;" aria-hidden="true" onclick="MinutaViewManager.fechar()"></div>
 <div id="minuta-view-modal" class="doc-modal fechavel-por-esc" style="display:none;">
     <div class="doc-modal__header"><span class="doc-modal__title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>Visão de Minuta (Leitura Fluida)</span><button class="doc-modal__close-btn" aria-label="Fechar" onclick="MinutaViewManager.fechar()">✕</button></div>
     <div id="minuta-view-content" class="doc-modal__content"></div>
