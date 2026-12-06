@@ -68,7 +68,7 @@ window.BackupManager = (function () {
                 historicoPdf:      _historicoPdf,
                 possuiAudio:       possuiAudio,
                 balancaHtml:             window.BalancaManager ? window.BalancaManager.getHtmlState() : null,
-                versaoApp:               '7.7', // ATUALIZADO: Painel de Marcadores de Documentos ED (favoritosDocumentos)
+                versaoApp:               '7.8', // ATUALIZADO: Desenho Livre no PDF ED (desenhosPdf compacto)
                 ultimaAtualizacao:       Date.now(),
                 atalhosPdf:              atalhosCapturados,
                 contrato:                window.ContratoManager ? window.ContratoManager.getDados() : null,
@@ -79,7 +79,8 @@ window.BackupManager = (function () {
                 marcosExtracaoGerais:    window.GeneralPinsManager ? window.GeneralPinsManager.getMarcos() : [],
                 pecasGeraisAutoVincular: window.GeneralPinsManager ? window.GeneralPinsManager.getAutoVincular() : [],
                 sumarioPecas:            window.PecaContextManager ? window.PecaContextManager.getState() : null,
-                favoritosDocumentos:     window.FavoritosPanelManager ? window.FavoritosPanelManager.getState() : []
+                favoritosDocumentos:     window.FavoritosPanelManager ? window.FavoritosPanelManager.getState() : [],
+                desenhosPdf:             window.PdfDrawingManager ? window.PdfDrawingManager.getState() : null
             },
             dados: topicos
         }, null, 2);
@@ -391,6 +392,11 @@ window.BackupManager = (function () {
         // Restaura sumário e intervalos de peças (v7.6; null em backups legados)
         if (window.PecaContextManager) {
             window.PecaContextManager.setState(pacote.metadata.sumarioPecas || null);
+        }
+
+        // Restaura rabiscos vetoriais sobre o PDF (v7.8; null em backups legados)
+        if (window.PdfDrawingManager) {
+            window.PdfDrawingManager.setState(pacote.metadata.desenhosPdf || null);
         }
 
         return pacote;

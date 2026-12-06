@@ -809,6 +809,10 @@ function resetarSubEtapasWizardPasso2() {
  * Bloqueia a interface com o backdrop.
  */
 function iniciarRecorteWizard() {
+    if (window.PdfDrawingManager && PdfDrawingManager.isAtivo()) {
+        PdfDrawingManager.desativar();
+    }
+
     // Defesa contra colisão de modais: fecha o popup de classificação de texto se estiver aberto
     if (typeof fecharPopupClassificacao === 'function') {
         fecharPopupClassificacao();
@@ -870,8 +874,8 @@ function desativarOverlayRecorte() {
     overlay.style.display = 'none';
     document.getElementById('btn-ferramenta-recorte').classList.remove('ativo');
     
-    // Devolve a interatividade APENAS para as camadas que foram bloqueadas.
-    document.querySelectorAll('.textLayer, .annotationLayer').forEach(l => l.style.pointerEvents = 'auto');
+    // Limpa o estilo inline para devolver o controle ao CSS (evita vencer body.modo-desenho-ativo)
+    document.querySelectorAll('.textLayer, .annotationLayer').forEach(l => l.style.pointerEvents = '');
 }
 
 /**
@@ -1114,6 +1118,9 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 window.iniciarMarcadorExtracao = function() {
+    if (window.PdfDrawingManager && PdfDrawingManager.isAtivo()) {
+        PdfDrawingManager.desativar();
+    }
     if (!window.PdfEngine || !PdfEngine.getPdfDoc()) {
         exibirToast('Carregue um PDF primeiro.', 'aviso'); return;
     }
