@@ -151,8 +151,12 @@ window.JurisPrompt = (function() {
     }
 
     function _handleKeydown(e) {
+        if (e.isComposing) return;
         if (e.key === 'Escape') {
+            if (e.repeat) return;
             e.preventDefault();
+            e.stopPropagation();
+            e.stopImmediatePropagation();
             _fechar(null);
         } else if (e.key === 'Enter') {
             e.preventDefault();
@@ -206,7 +210,7 @@ window.JurisPrompt = (function() {
             _elementos.input.value = valorInicial || '';
 
             _elementos.backdrop.addEventListener('mousedown', _handleClick);
-            document.addEventListener('keydown', _handleKeydown);
+            document.addEventListener('keydown', _handleKeydown, true);
 
             _elementos.backdrop.classList.add('is-active');
 
@@ -224,7 +228,7 @@ window.JurisPrompt = (function() {
         
         _elementos.backdrop.classList.remove('is-active');
         _elementos.backdrop.removeEventListener('mousedown', _handleClick);
-        document.removeEventListener('keydown', _handleKeydown);
+        document.removeEventListener('keydown', _handleKeydown, true);
         _isBusy = false;
 
         setTimeout(() => {
@@ -3547,6 +3551,9 @@ function encerrarSessao() {
     clearTimeout(_encerrarTimer);
     _encerrarConfirmando = false;
 
+    if (window.JurisBackdrop) {
+        window.JurisBackdrop.closeAll({ reason: 'session-end', force: true });
+    }
     if (typeof modoRecorteAtivo !== 'undefined' && modoRecorteAtivo) desativarOverlayRecorte();
     if (typeof fecharTudoWizard === 'function') fecharTudoWizard();
     if (typeof fecharPopupClassificacao === 'function') fecharPopupClassificacao();
@@ -4093,66 +4100,35 @@ document.getElementById('goto-page-input')?.addEventListener('keypress', functio
 });
 
 document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') {
-        const modalGeral = document.getElementById('modal-extrator-geral');
-        if (modalGeral && modalGeral.style.display === 'flex' && window.GeneralPinsManager) {
-            e.preventDefault();
-            GeneralPinsManager.fecharModal();
-            return;
+    if (e.key !== 'Escape' || e.defaultPrevented || e.repeat || e.isComposing) return;
+
+    const modalGeral = document.getElementById('modal-extrator-geral');
+    if (modalGeral && modalGeral.style.display === 'flex' && window.GeneralPinsManager) {
+        e.preventDefault();
+        GeneralPinsManager.fecharModal();
+        return;
+    }
+
+    let consumiuEscape = false;
+
+    // Delegação genérica para modais ainda não migrados (Etapa 3) quando JurisBackdrop não consumiu o evento
+    const modaisFechaveis = document.querySelectorAll('.fechavel-por-esc');
+    modaisFechaveis.forEach(modal => {
+        if (modal.style.display === 'flex' || modal.style.display === 'block') {
+            if (modal.id === 'outline-view-modal' && window.OutlineViewManager) { OutlineViewManager.fechar(); consumiuEscape = true; }
+            if (modal.id === 'minuta-view-modal' && window.MinutaViewManager) { MinutaViewManager.fechar(); consumiuEscape = true; }
+            if (modal.id === 'modal-tarefas' && window.TaskManager) { TaskManager.fecharModal(); consumiuEscape = true; }
+            if (modal.id === 'modal-notas-ocultas' && window.TopicsManager) { TopicsManager.fecharModalNotasOcultas(); consumiuEscape = true; }
+            if (modal.id === 'modal-redirecionar-nos-tese' && window.ThesisGuard) { ThesisGuard.desfazerOperacao(); consumiuEscape = true; }
         }
+    });
 
-        let consumiuEscape = false;
-
-        const popupClassif = document.getElementById('classification-popup');
-        if (popupClassif && (popupClassif.style.display === 'flex' || popupClassif.style.display === 'block')) {
-            if (typeof fecharPopupClassificacao === 'function') fecharPopupClassificacao();
-            consumiuEscape = true;
-        }
-
-        const step1 = document.getElementById('crop-wizard-step1');
-        const step2 = document.getElementById('crop-wizard-step2');
-        const recorteAberto = Boolean(
-            (typeof modoRecorteAtivo !== 'undefined' && modoRecorteAtivo) ||
-            (step1 && step1.style.display === 'flex') ||
-            (step2 && step2.style.display === 'flex')
-        );
-        if (recorteAberto && typeof cancelarRecorteWizard === 'function') {
-            cancelarRecorteWizard();
-            consumiuEscape = true;
-        }
-
-        // Delegação genérica para fechamento de modais
-        const modaisFechaveis = document.querySelectorAll('.fechavel-por-esc');
-        modaisFechaveis.forEach(modal => {
-            if (modal.style.display === 'flex' || modal.style.display === 'block') {
-                consumiuEscape = true;
-                if (modal.id === 'outline-view-modal' && window.OutlineViewManager) OutlineViewManager.fechar();
-                if (modal.id === 'minuta-view-modal' && window.MinutaViewManager) MinutaViewManager.fechar();
-                if (modal.id === 'modal-tarefas' && window.TaskManager) TaskManager.fecharModal();
-                if (modal.id === 'modal-notas-ocultas' && window.TopicsManager) TopicsManager.fecharModalNotasOcultas();
-                if (modal.id === 'modal-editar-tese' && typeof fecharModalTese === 'function') fecharModalTese();
-                if (modal.id === 'modal-redirecionar-nos-tese' && window.ThesisGuard) ThesisGuard.desfazerOperacao();
-            }
-        });
-
-        if (consumiuEscape) {
-            e.preventDefault();
-        }
+    if (consumiuEscape) {
+        e.preventDefault();
     }
 });
 
 document.addEventListener('click', function (e) {
-    const popup = document.getElementById('classification-popup');
-    
-    // ARQUITETURA SSOT: Identifica se o clique nasceu dentro de um menu suspenso (portal)
-    // ou elemento explicitamente imune ao clique-fora (ex: #multi-capture-dock).
-    const isClickInsidePortal = e.target.closest('.jcs-options-portal');
-    const isClickInsideIgnoredElement = e.target.closest('[data-ignore-outside="true"]');
-    
-    if (popup && popup.style.display === 'flex' && !popup.contains(e.target) && !e.target.closest('.icon-btn') && !isClickInsidePortal && !isClickInsideIgnoredElement) {
-        if (typeof fecharPopupClassificacao === 'function') fecharPopupClassificacao();
-    }
-    
     const menu = document.getElementById('annotation-context-menu');
     if (menu) menu.style.display = 'none';
 
