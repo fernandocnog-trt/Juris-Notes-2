@@ -62,6 +62,30 @@ function _safeDisplay(id, styleStr) {
     else console.warn(`[ED Acervo UI] Elemento não encontrado: ${id}`);
 }
 
+function _abrirOuTrocarAcervo(fromId, config) {
+    if (window.JurisBackdrop) {
+        if (fromId) window.JurisBackdrop.replace(fromId, config);
+        else window.JurisBackdrop.open(config);
+    } else if (config && config.backdropEl) {
+        const bk = typeof config.backdropEl === 'string'
+            ? document.querySelector(config.backdropEl)
+            : config.backdropEl;
+        if (bk) bk.style.display = 'block';
+    }
+}
+
+function _abrirOuTrocarAcervo(fromId, config) {
+    if (window.JurisBackdrop) {
+        if (fromId) window.JurisBackdrop.replace(fromId, config);
+        else window.JurisBackdrop.open(config);
+    } else if (config && config.backdropEl) {
+        const bk = typeof config.backdropEl === 'string'
+            ? document.querySelector(config.backdropEl)
+            : config.backdropEl;
+        if (bk) bk.style.display = 'block';
+    }
+}
+
 function _isModeloAuditado(mod) {
     if (window.AcervoManager && typeof AcervoManager.verificarSeModeloAuditado === 'function') {
         return AcervoManager.verificarSeModeloAuditado(mod);
@@ -178,9 +202,15 @@ window.abrirModalSalvarModelo = function() {
         const inputBusca = document.getElementById('input-busca-modelo');
         if (inputBusca) inputBusca.value = '';
         
-        document.getElementById('wizard-backdrop').style.display = 'block';
-        document.getElementById('modal-salvar-modelo').style.display = 'flex';
-        window.toggleModoSalvarModelo(); 
+        const modalSalvar = document.getElementById('modal-salvar-modelo');
+        if (modalSalvar) modalSalvar.style.display = 'flex';
+        _abrirOuTrocarAcervo(null, {
+            id: 'acervo-salvar-modelo',
+            backdropEl: '#wizard-backdrop',
+            modalEl: modalSalvar,
+            onClose: () => window.fecharModalSalvarModelo()
+        });
+        window.toggleModoSalvarModelo();
     };
 
 window.toggleModoSalvarModelo = function() {
@@ -283,8 +313,12 @@ function _renderizarListaSalvar(arrayDados) {
 }
 
 window.fecharModalSalvarModelo = function() {
-    document.getElementById('wizard-backdrop').style.display = 'none';
     document.getElementById('modal-salvar-modelo').style.display = 'none';
+    if (window.JurisBackdrop) {
+        window.JurisBackdrop.close('acervo-salvar-modelo');
+    } else {
+        document.getElementById('wizard-backdrop').style.display = 'none';
+    }
     
     // Limpeza de Estado Nativo
     _noAlvoParaSalvar = null;
@@ -347,16 +381,21 @@ window.confirmarSalvarModelo = async function() {
 // ==========================================
 // CICLO DE VIDA: ABERTURA DO MODAL E INICIALIZAÇÃO
 // ==========================================
-window.abrirModalAcervo = function() {
+window.abrirModalAcervo = function(opts = {}) {
     if (!window.AcervoManager) return exibirToast('Conecte-se ao Firebase primeiro.', 'erro');
 
     if (typeof AcervoManager.carregarConfigTags === 'function') {
         AcervoManager.carregarConfigTags().then(tags => { _tagsGlobais = tags; });
     }
-    
-    document.getElementById('history-container').classList.add('pdf-foco-ativo');
-    document.getElementById('wizard-backdrop').style.display = 'block';
-    document.getElementById('modal-acervo-inserir').style.display = 'flex';
+
+    const modalAcervo = document.getElementById('modal-acervo-inserir');
+    if (modalAcervo) modalAcervo.style.display = 'flex';
+    _abrirOuTrocarAcervo(opts?.fromId || null, {
+        id: 'acervo-inserir',
+        backdropEl: '#wizard-backdrop',
+        modalEl: modalAcervo,
+        onClose: () => window.fecharModalAcervo()
+    });
     
     // Reset Arquitetural de View
     document.getElementById('modal-acervo-inserir').classList.remove('is-fullscreen');
@@ -657,14 +696,18 @@ function iniciarObserverDeRolagem() {
 // CICLO DE VIDA: FECHAMENTO DO MODAL
 // ==========================================
 window.fecharModalAcervo = function() {
-    document.getElementById('history-container').classList.remove('pdf-foco-ativo');
-    document.getElementById('wizard-backdrop').style.display = 'none';
     document.getElementById('modal-acervo-inserir').style.display = 'none';
-    
+
     // Prevenção Rigorosa de Memory Leaks
     if (_observerScrollAcervo) {
         _observerScrollAcervo.disconnect();
         _observerScrollAcervo = null;
+    }
+
+    if (window.JurisBackdrop) {
+        window.JurisBackdrop.close('acervo-inserir');
+    } else {
+        document.getElementById('wizard-backdrop').style.display = 'none';
     }
 };
 
@@ -737,13 +780,15 @@ window.alterarEscopoModeloAtual = async function(novoEscopo) {
 };
 
 window.abrirEdicaoModeloAcervo = async function(event, modeloId) {
-    if(event) event.stopPropagation(); 
-    document.getElementById('modal-acervo-inserir').style.display = 'none';
+    if (event) event.stopPropagation();
     _modeloSelecionadoId = modeloId;
 
     const modelos = await AcervoManager.carregarModelos();
     const modelo = modelos.find(m => m.id === modeloId);
-    if(!modelo) return;
+    if (!modelo) {
+        exibirToast('Modelo não localizado no acervo.', 'aviso');
+        return;
+    }
 
     document.getElementById('edit-modelo-nome').textContent = modelo.nome;
     
@@ -808,7 +853,17 @@ window.abrirEdicaoModeloAcervo = async function(event, modeloId) {
     });
 
     _sincronizarBotaoAuditoriaModalEdicao(_isModeloAuditado(modelo));
-    document.getElementById('modal-editar-modelo-acervo').style.display = 'flex';
+    const modalEditar = document.getElementById('modal-editar-modelo-acervo');
+    if (modalEditar) modalEditar.style.display = 'flex';
+
+    const fromId = window.JurisBackdrop?.isOpen('acervo-inserir') ? 'acervo-inserir' : null;
+    _abrirOuTrocarAcervo(fromId, {
+        id: 'acervo-editar-modelo',
+        backdropEl: '#wizard-backdrop',
+        modalEl: modalEditar,
+        onClose: (ctx) => window.fecharModalEdicaoAcervo(ctx)
+    });
+    document.getElementById('modal-acervo-inserir').style.display = 'none';
 };
 
 function _sincronizarBotaoAuditoriaModalEdicao(isAuditado) {
@@ -935,10 +990,19 @@ window.criarEAdicionarTagInline = async function(novaTag) {
     }
 };
 
-window.abrirModalGerenciarTags = async function() {
-    document.getElementById('modal-acervo-inserir').style.display = 'none';
+window.abrirModalGerenciarTags = async function(opts = {}) {
     renderizarListaTagsGlobais();
-    document.getElementById('modal-gerenciar-tags').style.display = 'flex';
+    const modalTags = document.getElementById('modal-gerenciar-tags');
+    if (modalTags) modalTags.style.display = 'flex';
+
+    const fromId = opts?.fromId || (window.JurisBackdrop?.isOpen('acervo-inserir') ? 'acervo-inserir' : null);
+    _abrirOuTrocarAcervo(fromId, {
+        id: 'acervo-gerenciar-tags',
+        backdropEl: '#wizard-backdrop',
+        modalEl: modalTags,
+        onClose: (ctx) => window.fecharModalGerenciarTags(ctx)
+    });
+    document.getElementById('modal-acervo-inserir').style.display = 'none';
     await _atualizarPlacarAuditoriaModalTags();
 };
 
@@ -990,9 +1054,17 @@ window.marcarBaseAtualComoAuditada = async function() {
     }
 };
 
-window.fecharModalGerenciarTags = function() {
+window.fecharModalGerenciarTags = function(ctx = {}) {
     document.getElementById('modal-gerenciar-tags').style.display = 'none';
-    window.abrirModalAcervo();
+    if (ctx && ctx.force) {
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.close('acervo-gerenciar-tags', { restoreFocus: false });
+        } else {
+            document.getElementById('wizard-backdrop').style.display = 'none';
+        }
+        return;
+    }
+    window.abrirModalAcervo({ fromId: 'acervo-gerenciar-tags' });
 };
 
 function renderizarListaTagsGlobais() {
@@ -1066,9 +1138,17 @@ window.excluirTagGlobal = async function(idx) {
     }
 };
 
-window.fecharModalEdicaoAcervo = function() {
+window.fecharModalEdicaoAcervo = function(ctx = {}) {
     document.getElementById('modal-editar-modelo-acervo').style.display = 'none';
-    window.abrirModalAcervo(); 
+    if (ctx && ctx.force) {
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.close('acervo-editar-modelo', { restoreFocus: false });
+        } else {
+            document.getElementById('wizard-backdrop').style.display = 'none';
+        }
+        return;
+    }
+    window.abrirModalAcervo({ fromId: 'acervo-editar-modelo' });
 };
 
 window.salvarTextoNoAcervo = async function(modeloId, nodeIndex) {
@@ -1098,7 +1178,6 @@ window.excluirNoAcervo = async function(modeloId, nodeIndex) {
             await AcervoManager.excluirModeloCompleto(modeloId);
             exibirToast('Último nó removido e modelo excluído.', 'sucesso');
             window.fecharModalEdicaoAcervo();
-            window.abrirModalAcervo(); 
         } catch(e) { exibirToast('Erro de permissão ou rede ao excluir o modelo.', 'erro'); }
         return; 
     } 
@@ -1143,8 +1222,7 @@ window.acionarExcluirModeloAtual = async function() {
     try {
         await AcervoManager.excluirModeloCompleto(_modeloSelecionadoId);
         exibirToast('Modelo excluído permanentemente.', 'sucesso');
-        window.fecharModalEdicaoAcervo(); 
-        window.abrirModalAcervo(); 
+        window.fecharModalEdicaoAcervo();
     } catch(e) { exibirToast('Erro de permissão ou rede ao excluir o modelo.', 'erro'); }
 };
 
@@ -1228,16 +1306,14 @@ window.exportarBaseParaNotebookLM = async function(event) {
 
         // 3. Destruição visual de Modais (Bypass de Side-effects)
         // Evitamos chamar as funções originais do sistema para não disparar 'reads' desnecessários no Firebase.
-        const modalTags = document.getElementById('modal-gerenciar-tags');
-        const modalAcervo = document.getElementById('modal-acervo-inserir');
-        const wizardBackdrop = document.getElementById('wizard-backdrop');
-        
-        if(modalTags) modalTags.style.display = 'none';
-        if(modalAcervo) modalAcervo.style.display = 'none';
-        if(wizardBackdrop) wizardBackdrop.style.display = 'none';
-        
-        // 4. Exibição do Prompt
-        window.abrirModalPromptNotebookLM();
+        _safeDisplay('modal-gerenciar-tags', 'none');
+        _safeDisplay('modal-acervo-inserir', 'none');
+        if (!window.JurisBackdrop) {
+            _safeDisplay('wizard-backdrop', 'none');
+        }
+
+        // 4. Exibição do Prompt (troca atômica preservando returnFocusEl)
+        window.abrirModalPromptNotebookLM({ fromId: 'acervo-gerenciar-tags' });
 
     } catch (error) {
         console.error("[AcervoController] Erro na exportação:", error);
@@ -1251,14 +1327,24 @@ window.exportarBaseParaNotebookLM = async function(event) {
     }
 };
 
-window.abrirModalPromptNotebookLM = function() {
-    document.getElementById('prompt-notebooklm-backdrop').style.display = 'block';
-    document.getElementById('modal-prompt-notebooklm').style.display = 'flex';
+window.abrirModalPromptNotebookLM = function(opts = {}) {
+    const modalNb = document.getElementById('modal-prompt-notebooklm');
+    if (modalNb) modalNb.style.display = 'flex';
+    _abrirOuTrocarAcervo(opts?.fromId || null, {
+        id: 'acervo-notebooklm',
+        backdropEl: '#prompt-notebooklm-backdrop',
+        modalEl: modalNb,
+        onClose: () => window.fecharModalPromptNotebookLM()
+    });
 };
 
 window.fecharModalPromptNotebookLM = function() {
-    document.getElementById('prompt-notebooklm-backdrop').style.display = 'none';
     document.getElementById('modal-prompt-notebooklm').style.display = 'none';
+    if (window.JurisBackdrop) {
+        window.JurisBackdrop.close('acervo-notebooklm');
+    } else {
+        document.getElementById('prompt-notebooklm-backdrop').style.display = 'none';
+    }
 };
 
 window.copiarPromptNotebookLM = function() {
@@ -1476,24 +1562,16 @@ function _extrairInstrucoesRenomeacaoEstritas(textoBruto) {
 window.abrirModalImportarRenomeacoes = async function(origem = 'tags') {
     if (!window.AcervoManager) return exibirToast('Conecte-se ao Firebase primeiro.', 'erro');
 
-    _modalOrigemImportacao = origem;
-
-    _safeDisplay('modal-gerenciar-tags', 'none');
-    _safeDisplay('modal-prompt-notebooklm', 'none');
-    _safeDisplay('prompt-notebooklm-backdrop', 'none');
-    _safeDisplay('modal-acervo-inserir', 'none');
-    _safeDisplay('wizard-backdrop', 'none');
-
-    const historyContainer = document.getElementById('history-container');
-    if (historyContainer) historyContainer.classList.add('pdf-foco-ativo');
-
+    // Carrega dados ANTES de alterar qualquer visibilidade (evita tela vazia em falha de rede)
+    let modelosCarregados;
     try {
-        // Força leitura atualizada do Firestore para evitar comparação contra cache defasado
-        _modelosBaseImportacao = await AcervoManager.carregarModelos(true);
+        modelosCarregados = await AcervoManager.carregarModelos(true);
     } catch (e) {
         return exibirToast(e.message || 'Erro ao carregar modelos atuais para conferência.', 'erro');
     }
 
+    _modalOrigemImportacao = origem;
+    _modelosBaseImportacao = modelosCarregados;
     _itensRenomeacaoIA = [];
     _edicoesManuaisRenomeacao.clear();
 
@@ -1512,29 +1590,54 @@ window.abrirModalImportarRenomeacoes = async function(origem = 'tags') {
         btnConfirmar.textContent = '✔ Aplicar Atualizações Selecionadas';
     }
 
-    _safeDisplay('importar-renomeacoes-backdrop', 'block');
-    _safeDisplay('modal-importar-renomeacoes', 'flex');
+    const fromId = origem === 'notebooklm' ? 'acervo-notebooklm' : 'acervo-gerenciar-tags';
+    const modalImport = document.getElementById('modal-importar-renomeacoes');
+    if (modalImport) modalImport.style.display = 'flex';
+    _abrirOuTrocarAcervo(fromId, {
+        id: 'acervo-importar-renomeacoes',
+        backdropEl: '#importar-renomeacoes-backdrop',
+        modalEl: modalImport,
+        onClose: (ctx) => window.fecharModalImportarRenomeacoes(ctx)
+    });
+
+    _safeDisplay('modal-gerenciar-tags', 'none');
+    _safeDisplay('modal-prompt-notebooklm', 'none');
+    _safeDisplay('modal-acervo-inserir', 'none');
+    if (!window.JurisBackdrop) {
+        _safeDisplay('prompt-notebooklm-backdrop', 'none');
+        _safeDisplay('wizard-backdrop', 'none');
+    }
 
     setTimeout(() => { if (textarea) textarea.focus(); }, 50);
 };
 
-window.fecharModalImportarRenomeacoes = function() {
+window.fecharModalImportarRenomeacoes = function(ctx = {}) {
     if (window.analisarTextoRenomeacoesDebounced && window.analisarTextoRenomeacoesDebounced.cancel) {
         window.analisarTextoRenomeacoesDebounced.cancel();
     }
 
-    _safeDisplay('importar-renomeacoes-backdrop', 'none');
     _safeDisplay('modal-importar-renomeacoes', 'none');
-
     _itensRenomeacaoIA = [];
     _edicoesManuaisRenomeacao.clear();
 
-    // Retorna de forma previsível ao modal de origem
+    if (ctx && ctx.force) {
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.close('acervo-importar-renomeacoes', { restoreFocus: false });
+        } else {
+            _safeDisplay('importar-renomeacoes-backdrop', 'none');
+        }
+        return;
+    }
+
+    if (!window.JurisBackdrop) {
+        _safeDisplay('importar-renomeacoes-backdrop', 'none');
+    }
+
+    // Retorna de forma previsível ao modal de origem herdando returnFocusEl
     if (_modalOrigemImportacao === 'notebooklm') {
-        window.abrirModalPromptNotebookLM();
+        window.abrirModalPromptNotebookLM({ fromId: 'acervo-importar-renomeacoes' });
     } else {
-        document.getElementById('wizard-backdrop').style.display = 'block';
-        window.abrirModalGerenciarTags();
+        window.abrirModalGerenciarTags({ fromId: 'acervo-importar-renomeacoes' });
     }
 };
 

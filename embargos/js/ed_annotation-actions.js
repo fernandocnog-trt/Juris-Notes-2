@@ -417,9 +417,21 @@ function abrirModalEdicao(contexto, textoAtual, comentarioAtual = '', tituloModa
         title.innerHTML = tituloModal || '✏️ Editar Texto';
     }
 
-    editor.dispatchEvent(new Event('input')); 
-    backdrop.classList.add('is-visible');
+    editor.dispatchEvent(new Event('input'));
     modal.style.display = 'flex';
+    if (window.JurisBackdrop) {
+        window.JurisBackdrop.open({
+            id: 'text-edit',
+            backdropEl: '#text-edit-backdrop',
+            modalEl: modal,
+            displayMode: 'class',
+            visibleClass: 'is-visible',
+            returnFocusEl: _editTriggerElement,
+            onClose: (ctx) => window.fecharModalEdicaoSeguro(ctx)
+        });
+    } else {
+        backdrop.classList.add('is-visible');
+    }
 
     setTimeout(() => {
         editor.focus();
@@ -444,18 +456,18 @@ window.toggleExpandirModalEdicao = function() {
     editor.focus();
 };
 
-// Guard de Perda de Dados
-window.fecharModalEdicaoSeguro = function() {
-    if (_editContext && _editContext.isDirty) {
+// Guard de Perda de Dados (ignorado em encerramento forçado de sessão via ctx.force)
+window.fecharModalEdicaoSeguro = function(ctx = {}) {
+    if (!ctx?.force && _editContext && _editContext.isDirty) {
         if (!confirm("Você tem alterações não salvas. Deseja realmente fechar e perder o rascunho?")) {
             document.getElementById('edit-text-input').focus();
             return;
         }
     }
-    fecharModalEdicao();
+    fecharModalEdicao(ctx);
 };
 
-function fecharModalEdicao() {
+function fecharModalEdicao(ctx = {}) {
     _editContext = null;
     const backdrop = document.getElementById('text-edit-backdrop');
     const modal = document.getElementById('text-edit-modal');
@@ -463,7 +475,6 @@ function fecharModalEdicao() {
     const btn = document.getElementById('btn-expand-editor');
     const label = document.getElementById('btn-expand-editor-label');
 
-    backdrop.classList.remove('is-visible');
     if (editor) editor.style.height = '';
     if (modal) {
         modal.style.display = 'none';
@@ -472,22 +483,23 @@ function fecharModalEdicao() {
     if (btn) btn.setAttribute('aria-pressed', 'false');
     if (label) label.textContent = 'Expandir';
 
-    // Restaura o foco ao elemento original sem provocar salto de scroll na tela
-    if (_editTriggerElement && typeof _editTriggerElement.focus === 'function') {
-        try { _editTriggerElement.focus({ preventScroll: true }); } catch (e) {}
+    const closedByManager = Boolean(
+        window.JurisBackdrop && window.JurisBackdrop.close('text-edit', { restoreFocus: !ctx?.force })
+    );
+    if (!closedByManager) {
+        if (backdrop) backdrop.classList.remove('is-visible');
+        if (!ctx?.force && _editTriggerElement && typeof _editTriggerElement.focus === 'function') {
+            try { _editTriggerElement.focus({ preventScroll: true }); } catch (e) {}
+        }
     }
     _editTriggerElement = null;
 }
 
-// Atalhos de Teclado
+// Atalhos de Teclado (Escape delegado centralmente ao JurisBackdrop)
 window.handleModalEditorKeydown = function(e) {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
         e.preventDefault();
         salvarEdicaoTexto();
-    }
-    if (e.key === 'Escape') {
-        e.preventDefault();
-        fecharModalEdicaoSeguro();
     }
 };
 
@@ -789,13 +801,28 @@ function abrirModalReordenar(tipo, topicoId, index, total, subIndex = null) {
     document.getElementById('input-nova-posicao').value = posAtual;
     document.getElementById('input-nova-posicao').max = total;
 
-    document.getElementById('reordenar-modal-backdrop').style.display = 'block';
-    document.getElementById('modal-reordenar').style.display = 'flex';
+    const modalReordenar = document.getElementById('modal-reordenar');
+    if (modalReordenar) modalReordenar.style.display = 'flex';
+
+    if (window.JurisBackdrop) {
+        window.JurisBackdrop.open({
+            id: 'reordenar',
+            backdropEl: '#reordenar-modal-backdrop',
+            modalEl: modalReordenar,
+            onClose: () => fecharModalReordenar()
+        });
+    } else {
+        document.getElementById('reordenar-modal-backdrop').style.display = 'block';
+    }
 }
 
 function fecharModalReordenar() {
-    document.getElementById('reordenar-modal-backdrop').style.display = 'none';
     document.getElementById('modal-reordenar').style.display = 'none';
+    if (window.JurisBackdrop) {
+        window.JurisBackdrop.close('reordenar');
+    } else {
+        document.getElementById('reordenar-modal-backdrop').style.display = 'none';
+    }
     _reordenarCtx = null;
 }
 
@@ -860,15 +887,30 @@ function abrirModalTransferirSubAnotacao() {
     document.getElementById('transfer-sub-target-box').style.display = 'none';
     document.getElementById('select-transferir-sub-alvo').innerHTML = '';
     
-    document.getElementById('transferir-sub-backdrop').style.display = 'block';
-    document.getElementById('modal-transferir-sub').style.display = 'flex';
-    
+    const modalTransferir = document.getElementById('modal-transferir-sub');
+    if (modalTransferir) modalTransferir.style.display = 'flex';
+
+    if (window.JurisBackdrop) {
+        window.JurisBackdrop.open({
+            id: 'transferir-sub',
+            backdropEl: '#transferir-sub-backdrop',
+            modalEl: modalTransferir,
+            onClose: () => fecharModalTransferirSub()
+        });
+    } else {
+        document.getElementById('transferir-sub-backdrop').style.display = 'block';
+    }
+
     setTimeout(() => document.getElementById('input-transferir-sub-destino').focus(), 50);
 }
 
 function fecharModalTransferirSub() {
-    document.getElementById('transferir-sub-backdrop').style.display = 'none';
     document.getElementById('modal-transferir-sub').style.display = 'none';
+    if (window.JurisBackdrop) {
+        window.JurisBackdrop.close('transferir-sub');
+    } else {
+        document.getElementById('transferir-sub-backdrop').style.display = 'none';
+    }
 }
 
 // Helper: Extrai um snippet seguro para montar os rótulos do select
@@ -1203,13 +1245,6 @@ window.handleModalTeseKeydown = function(event) {
         event.preventDefault();
         event.stopPropagation();
         acionarAutoTeseIA(event);
-        return;
-    }
-    // Escape fecha o modal e cancela requisições pendentes
-    if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        fecharModalTese();
     }
 };
 
@@ -1228,9 +1263,20 @@ function abrirModalTese(topicoId, index) {
     const anotacao = topico.anotacoes[index];
     const textarea = document.getElementById('input-texto-tese');
     textarea.value = anotacao.tese || '';
-    
-    document.getElementById('wizard-backdrop').style.display = 'block';
-    document.getElementById('modal-editar-tese').style.display = 'flex';
+
+    const modalTese = document.getElementById('modal-editar-tese');
+    if (modalTese) modalTese.style.display = 'flex';
+
+    if (window.JurisBackdrop) {
+        window.JurisBackdrop.open({
+            id: 'editar-tese',
+            backdropEl: '#wizard-backdrop',
+            modalEl: modalTese,
+            onClose: () => fecharModalTese()
+        });
+    } else {
+        document.getElementById('wizard-backdrop').style.display = 'block';
+    }
 
     setTimeout(() => {
         textarea.focus();
@@ -1242,8 +1288,12 @@ function fecharModalTese() {
     _autoTeseRequestId++; // Invalida imediatamente qualquer Promise da IA em voo
     _restaurarEstadoBotaoAutoTese();
 
-    document.getElementById('wizard-backdrop').style.display = 'none';
     document.getElementById('modal-editar-tese').style.display = 'none';
+    if (window.JurisBackdrop) {
+        window.JurisBackdrop.close('editar-tese');
+    } else {
+        document.getElementById('wizard-backdrop').style.display = 'none';
+    }
     _ideiaContextoTese = null;
 }
 
@@ -1358,13 +1408,28 @@ function abrirModalSmartMove(topicoId, parentIndex, correlacionadoIndex = null) 
     document.querySelector('input[name="smart_move_tipo"][value="nova"]').checked = true;
     toggleSmartMoveInput();
     
-    document.getElementById('wizard-backdrop').style.display = 'block';
-    document.getElementById('modal-smart-move').style.display = 'flex';
+    const modalSmartMove = document.getElementById('modal-smart-move');
+    if (modalSmartMove) modalSmartMove.style.display = 'flex';
+
+    if (window.JurisBackdrop) {
+        window.JurisBackdrop.open({
+            id: 'smart-move',
+            backdropEl: '#wizard-backdrop',
+            modalEl: modalSmartMove,
+            onClose: () => fecharModalSmartMove()
+        });
+    } else {
+        document.getElementById('wizard-backdrop').style.display = 'block';
+    }
 }
 
 function fecharModalSmartMove() {
-    document.getElementById('wizard-backdrop').style.display = 'none';
     document.getElementById('modal-smart-move').style.display = 'none';
+    if (window.JurisBackdrop) {
+        window.JurisBackdrop.close('smart-move');
+    } else {
+        document.getElementById('wizard-backdrop').style.display = 'none';
+    }
     _smartMoveCtx = null;
 }
 
