@@ -730,31 +730,41 @@ window.ContratoManager = (function () {
 
         _hidratarInputsConfronto();
         _atualizarCtaEIndicadores();
-        _renderizarEtapa(0, true);
+        _renderizarEtapa(0, false);
 
-        if (window.RenderCycle && typeof window.RenderCycle.bloquearScrollBody === 'function') {
-            window.RenderCycle.bloquearScrollBody(true);
-        }
-        backdrop.style.display = 'block';
         modal.style.display = 'flex';
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.open({
+                id: 'contrato-trabalho',
+                backdropEl: backdrop,
+                modalEl: modal,
+                initialFocus: '#input-contrato-inicio',
+                onClose: (ctx) => fecharModal({ silencioso: Boolean(ctx?.force), force: Boolean(ctx?.force) })
+            });
+        } else {
+            backdrop.style.display = 'block';
+            _focarPrimeiroCampoDaEtapa(0);
+        }
 
         if (typeof window.toggleFocoModal === 'function') window.toggleFocoModal(true);
     }
 
-    function fecharModal({ silencioso = false } = {}) {
+    function fecharModal({ silencioso = false, force = false } = {}) {
         _resetarBotaoLimpar();
         const backdrop = document.getElementById('modal-contrato-backdrop');
         const modal = document.getElementById('modal-contrato-config');
-        if (backdrop) backdrop.style.display = 'none';
         if (modal) modal.style.display = 'none';
         _renderizarEtapa(0, false);
 
-        if (window.RenderCycle && typeof window.RenderCycle.bloquearScrollBody === 'function') {
-            window.RenderCycle.bloquearScrollBody(false);
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.close('contrato-trabalho', { restoreFocus: !force });
+        } else if (backdrop) {
+            backdrop.style.display = 'none';
         }
+
         if (typeof window.toggleFocoModal === 'function') window.toggleFocoModal(false);
 
-        if (silencioso) {
+        if (silencioso || force) {
             _cancelarPersistenciaPendente();
             _confrontoSujo = false;
         } else {
