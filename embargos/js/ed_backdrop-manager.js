@@ -1,11 +1,11 @@
 /* ================================================
-   ed_backdrop-manager.js — v1.2.0 (ED)
+   ed_backdrop-manager.js — v1.2.1 (ED)
    Controlador LIFO Centralizado de Backdrops e Camadas Modais
    ================================================ */
 window.JurisBackdrop = (function () {
     'use strict';
 
-    const VERSION = '1.2.0';
+    const VERSION = '1.2.1';
     const STACKED_UNDER_CLASS = 'juris-backdrop--stacked-under';
     const EXTERNAL_DIALOG_SELECTOR =
         '[role="dialog"], [role="alertdialog"], .crop-wizard-popup, .doc-modal, .safe-cut-modal';
@@ -13,8 +13,15 @@ window.JurisBackdrop = (function () {
     const EXTERNAL_BACKDROP_IDS = new Set([
         'juris-prompt-backdrop',
         'favoritos-panel-backdrop',
-        'shared-tools-backdrop'
+        'shared-tools-backdrop',
+        'backdrop-juris-prompts',
+        'backdrop-jp-form',
+        'backdrop-jp-gen',
+        'backdrop-pangea-gab',
+        'backdrop-pangea-view',
+        'backdrop-pangea-sync'
     ]);
+    const EXTERNAL_BACKDROP_PREFIXES = ['backdrop-juris-', 'backdrop-jp-', 'backdrop-pangea-'];
     const FAMILY3_BACKDROP_IDS = [
         'reading-mode-backdrop',
         'outline-view-backdrop',
@@ -25,7 +32,14 @@ window.JurisBackdrop = (function () {
 
     const stack = [];
     const boundBackdrops = new WeakSet();
+    const managedModals = new WeakSet();
     let _debug = false;
+
+    function _isExternalBackdrop(el) {
+        if (!el || !el.id) return false;
+        return EXTERNAL_BACKDROP_IDS.has(el.id) ||
+            EXTERNAL_BACKDROP_PREFIXES.some(prefix => el.id.startsWith(prefix));
+    }
 
     function _log(action, detail) {
         if (_debug) console.debug(`[JurisBackdrop] ${action}`, detail);
@@ -96,7 +110,12 @@ window.JurisBackdrop = (function () {
     function _isElementVisible(el) {
         if (!el || !el.isConnected) return false;
         const st = window.getComputedStyle(el);
-        if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) {
+        if (
+            st.display === 'none' ||
+            st.visibility === 'hidden' ||
+            st.pointerEvents === 'none' ||
+            parseFloat(st.opacity) === 0
+        ) {
             return false;
         }
         return el.getClientRects().length > 0;
@@ -156,7 +175,7 @@ window.JurisBackdrop = (function () {
         const candidates = document.querySelectorAll(EXTERNAL_DIALOG_SELECTOR);
         for (let i = 0; i < candidates.length; i++) {
             const el = candidates[i];
-            if (stack.some(e => e.modalEl === el || e.backdropEl === el ||
+            if (managedModals.has(el) || stack.some(e => e.modalEl === el || e.backdropEl === el ||
                 (e.modalEl && (e.modalEl.contains(el) || el.contains(e.modalEl))))) {
                 continue;
             }
@@ -378,6 +397,7 @@ window.JurisBackdrop = (function () {
         }
 
         const modalEl = _resolveElement(config.modalEl);
+        if (modalEl) managedModals.add(modalEl);
         _bindBackdropClick(backdropEl);
 
         const existingIdx = stack.findIndex(item => item.id === config.id);
@@ -613,7 +633,7 @@ window.JurisBackdrop = (function () {
         const inlineOnclickBackdrops = [];
 
         document.querySelectorAll(ALL_BACKDROP_SELECTOR).forEach(el => {
-            if (el.id && EXTERNAL_BACKDROP_IDS.has(el.id)) return;
+            if (_isExternalBackdrop(el)) return;
             if (el.hasAttribute('onclick')) {
                 inlineOnclickBackdrops.push(el.id || el.className);
             }
