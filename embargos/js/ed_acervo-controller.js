@@ -74,18 +74,6 @@ function _abrirOuTrocarAcervo(fromId, config) {
     }
 }
 
-function _abrirOuTrocarAcervo(fromId, config) {
-    if (window.JurisBackdrop) {
-        if (fromId) window.JurisBackdrop.replace(fromId, config);
-        else window.JurisBackdrop.open(config);
-    } else if (config && config.backdropEl) {
-        const bk = typeof config.backdropEl === 'string'
-            ? document.querySelector(config.backdropEl)
-            : config.backdropEl;
-        if (bk) bk.style.display = 'block';
-    }
-}
-
 function _isModeloAuditado(mod) {
     if (window.AcervoManager && typeof AcervoManager.verificarSeModeloAuditado === 'function') {
         return AcervoManager.verificarSeModeloAuditado(mod);
