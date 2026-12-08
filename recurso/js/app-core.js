@@ -4004,20 +4004,39 @@ function identificarFaseMetodologica(docNome, docBase = null) {
 }
 
 /**
- * Exclui um marco de extração com segurança de estado e atualiza a UI.
+ * Exclui um marco de extração (suporta multi-trecho por segmento) e atualiza a UI.
  */
-window.excluirMarcadorExtracao = function(topicoId, docTipo, fronteira, onAfterDelete = null) {
+window.excluirMarcadorExtracao = function(
+    topicoId, docTipo, fronteira, onAfterDelete = null, segmento = null, ordemVisual = null
+) {
     const fronteiraLabel = fronteira === 'inicio' ? 'INÍCIO' : 'FIM';
-    if (!confirm(`Deseja apagar o marcador de ${fronteiraLabel} deste documento?`)) return;
+    const trechoNum = Number.isInteger(ordemVisual)
+        ? ordemVisual
+        : (Number.isInteger(segmento) && segmento > 1 ? segmento : null);
+    const segLabel = Number.isInteger(trechoNum) ? ` (Trecho ${trechoNum})` : '';
+    if (!confirm(`Deseja apagar o marcador de ${fronteiraLabel}${segLabel} deste documento?`)) return;
 
     const topico = topicos.find(t => t.id === topicoId);
     if (!topico || !topico.marcosExtracao) return;
 
     // Mutação Segura: Filtra o array preservando imutabilidade estrutural
-    topico.marcosExtracao = topico.marcosExtracao.filter(m => !(m.docTipo === docTipo && m.fronteira === fronteira));
+    topico.marcosExtracao = topico.marcosExtracao.filter(m => {
+        const mesmoDocEFronteira = m.docTipo === docTipo && m.fronteira === fronteira;
+        if (!mesmoDocEFronteira) return true;
+        if (segmento === null || !Number.isInteger(segmento)) return false;
+        return (m.segmento || 1) !== segmento;
+    });
 
-    exibirToast(`Marcador de ${fronteiraLabel} excluído.`, 'sucesso');
-    
+    if (window.JurisPecas && typeof JurisPecas.normalizarContinua === 'function') {
+        JurisPecas.normalizarContinua(topico.marcosExtracao, docTipo);
+    }
+
+    if (window.GeneralPinsManager && typeof GeneralPinsManager.limparSugestaoSeCorresponder === 'function') {
+        GeneralPinsManager.limparSugestaoSeCorresponder(topicoId, docTipo);
+    }
+
+    exibirToast(`Marcador de ${fronteiraLabel}${segLabel} excluído.`, 'sucesso');
+
     // Atualização em Cascata (Assíncrona para não bloquear a UI)
     requestAnimationFrame(() => {
         if (typeof salvarBackupAutomatico === 'function') salvarBackupAutomatico();
@@ -4027,6 +4046,56 @@ window.excluirMarcadorExtracao = function(topicoId, docTipo, fronteira, onAfterD
         if (typeof onAfterDelete === 'function') {
             onAfterDelete();
         } else if (window.ExportManager && typeof window.ExportManager.abrirPainelExportacao === 'function') {
+            window.ExportManager.abrirPainelExportacao();
+        }
+    });
+};
+
+/**
+ * Encerra a pausa (continua: true) de uma peça própria do tópico sem adicionar mais trechos.
+ */
+window.encerrarContinuacaoExtracao = function(topicoId, docTipo, segmento = null) {
+    const topico = topicos.find(t => t.id === topicoId);
+    if (!topico || !Array.isArray(topico.marcosExtracao)) return;
+
+    const fins = topico.marcosExtracao.filter(m => m.docTipo === docTipo && m.fronteira === 'fim');
+    if (fins.length === 0) return;
+
+    const segParsed = (segmento !== null && segmento !== undefined && segmento !== '')
+        ? parseInt(segmento, 10)
+        : NaN;
+    const segAlvo = Number.isInteger(segParsed)
+        ? segParsed
+        : Math.max(...fins.map(m => m.segmento || 1));
+
+    const marcoFim = fins.find(m => (m.segmento || 1) === segAlvo);
+    if (!marcoFim) return;
+
+    delete marcoFim.continua;
+    if (window.JurisPecas && typeof JurisPecas.normalizarContinua === 'function') {
+        JurisPecas.normalizarContinua(topico.marcosExtracao, docTipo);
+    }
+
+    if (window.GeneralPinsManager && typeof GeneralPinsManager.limparSugestaoSeCorresponder === 'function') {
+        GeneralPinsManager.limparSugestaoSeCorresponder(topicoId, docTipo);
+    }
+
+    const parAtualizado = window.JurisPecas
+        ? JurisPecas.agruparPares(topico.marcosExtracao).find(p => p.docTipo === docTipo)
+        : null;
+    const aindaIncompleta = Boolean(parAtualizado && !parAtualizado.completa);
+    exibirToast(
+        aindaIncompleta
+            ? 'Continuação encerrada. Complete os trechos pendentes para liberar a exportação.'
+            : 'Continuação encerrada: peça pronta para exportação.',
+        aindaIncompleta ? 'info' : 'sucesso'
+    );
+
+    requestAnimationFrame(() => {
+        if (typeof salvarBackupAutomatico === 'function') salvarBackupAutomatico();
+        if (window.sincronizarHighlightsGerais) window.sincronizarHighlightsGerais();
+        if (window.atualizarStatusBotaoExtrator) window.atualizarStatusBotaoExtrator();
+        if (window.ExportManager && typeof window.ExportManager.abrirPainelExportacao === 'function') {
             window.ExportManager.abrirPainelExportacao();
         }
     });
