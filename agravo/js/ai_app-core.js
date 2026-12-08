@@ -8,17 +8,35 @@ window.JURIS_MODULE = 'AI';
 window.RenderCycle = {
     awaitNextFrame: () => new Promise(resolve => {
         requestAnimationFrame(() => requestAnimationFrame(resolve));
-    }),
-    bloquearScrollBody: (bloquear) => {
-        if (bloquear) {
-            const scrollBarWidth = window.innerWidth - document.documentElement.clientWidth;
-            document.body.style.overflow = 'hidden';
-            document.body.style.paddingRight = `${scrollBarWidth}px`;
-        } else {
-            document.body.style.overflow = '';
-            document.body.style.paddingRight = '';
-        }
+    })
+};
+
+/* Helper centralizado de detecção de modais/overlays (AI + Compartilhados):
+   Cobre 100% do JurisBackdrop em O(1), #shared-tools-backdrop (Juris Relatório/Prompts),
+   portais DropdownManager e todos os modais externos (ex.: PangeaGAB 4051/5011). */
+window.isOverlayModalAtivo = function() {
+    if (window.JurisBackdrop && window.JurisBackdrop.isOpen()) return true;
+    if (document.querySelector('.jcs-options-portal')) return true;
+
+    const sharedBackdrop = document.getElementById('shared-tools-backdrop');
+    if (sharedBackdrop && sharedBackdrop.style.display !== 'none' && (
+        sharedBackdrop.classList.contains('is-visible') ||
+        sharedBackdrop.style.display === 'block'
+    )) {
+        return true;
     }
+
+    const candidatos = document.querySelectorAll('[role="dialog"], [role="alertdialog"], .doc-modal, .crop-wizard-popup, .text-edit-modal');
+    for (let i = 0; i < candidatos.length; i++) {
+        const el = candidatos[i];
+        if (!el.isConnected || el.hidden || el.getAttribute('aria-hidden') === 'true') continue;
+        if (el.closest('[hidden], [aria-hidden="true"]')) continue;
+        const st = window.getComputedStyle(el);
+        if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) continue;
+        if (el.getClientRects().length === 0) continue;
+        return true;
+    }
+    return false;
 };
 
 /* ================================================
@@ -151,8 +169,35 @@ window.JurisPrompt = (function() {
         return true;
     }
 
+    function _existeDialogoExternoAcimaDe(zAtual) {
+        const candidatos = document.querySelectorAll('[role="dialog"], [role="alertdialog"], .doc-modal, .crop-wizard-popup');
+        for (let i = 0; i < candidatos.length; i++) {
+            const el = candidatos[i];
+            if (el === _elementos.backdrop || el === _elementos.modal || (_elementos.backdrop && _elementos.backdrop.contains(el))) continue;
+            if (!el.isConnected || el.hidden || el.getAttribute('aria-hidden') === 'true') continue;
+            if (el.closest('[hidden], [aria-hidden="true"]')) continue;
+            const st = window.getComputedStyle(el);
+            if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) continue;
+            if (el.getClientRects().length === 0) continue;
+            const extZ = parseInt(st.zIndex, 10) || 0;
+            if (extZ > zAtual) return true;
+        }
+        return false;
+    }
+
     function _handleKeydown(e) {
         if (e.isComposing) return;
+
+        // Se outro modal do JurisBackdrop foi empilhado acima do JurisPrompt, delega ao topo LIFO
+        if (window.JurisBackdrop && window.JurisBackdrop.isOpen()) {
+            const top = window.JurisBackdrop.getTop();
+            if (top && top.id !== 'juris-prompt') return;
+        }
+
+        // Se existir diálogo externo com z-index superior (ex.: PangeaGAB #modal-pangea-view/sync em 5011), delega
+        const zPrompt = parseInt(window.getComputedStyle(_elementos.backdrop).zIndex, 10) || 5000;
+        if (_existeDialogoExternoAcimaDe(zPrompt)) return;
+
         if (e.key === 'Escape') {
             if (e.repeat) return;
             e.preventDefault();
@@ -216,7 +261,7 @@ window.JurisPrompt = (function() {
             _elementos.input.value = valorInicial || '';
 
             _elementos.backdrop.addEventListener('click', _handleClick);
-            // Mantido em captura até a 3B para evitar vazamento de Escape em modais legados da 3A-2
+            // Mantido em captura (blindado por topo LIFO e z-index externo) pois módulos do Passo 1 registram Escape em bolha antes do JurisBackdrop
             document.addEventListener('keydown', _handleKeydown, true);
 
             if (window.JurisBackdrop) {
@@ -715,9 +760,7 @@ window.ShortcutManager = (function() {
             if (!event.ctrlKey || !event.shiftKey || event.code !== 'KeyK') return;
             const activeEl = document.activeElement;
             if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT' || activeEl.isContentEditable)) return;
-            if (window.JurisBackdrop && window.JurisBackdrop.isOpen()) return;
-            const modal = document.getElementById('shortcut-modal');
-            if (modal && modal.style.display === 'flex') return;
+            if (window.isOverlayModalAtivo && window.isOverlayModalAtivo()) return;
 
             let targetType = hoveredType;
             if (!targetType && activeEl && activeEl.classList.contains('fab-shortcut')) {
@@ -886,7 +929,6 @@ window.ShortcutManager = (function() {
                 id: 'shortcut-modal',
                 backdropEl: backdrop,
                 modalEl: modal,
-                displayMode: 'legacy',
                 closeOnEsc: true,
                 closeOnBackdropClick: true,
                 returnFocusEl: fabOrigem || document.activeElement,
@@ -2838,7 +2880,6 @@ window.ContratoManager = (function() {
                 id: 'contrato-trabalho',
                 backdropEl: backdrop,
                 modalEl: modal,
-                displayMode: 'legacy',
                 closeOnEsc: true,
                 closeOnBackdropClick: true,
                 initialFocus: '#input-contrato-admissao',
@@ -3296,7 +3337,6 @@ document.addEventListener("DOMContentLoaded", () => {
                             id: 'ativar-backup',
                             backdropEl: backdropBackup,
                             modalEl: modalBackup,
-                            displayMode: 'legacy',
                             closeOnEsc: false,
                             closeOnBackdropClick: false,
                             initialFocus: '#modal-ativar-backup button',
@@ -3348,13 +3388,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const el = document.activeElement;
         if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
-
-        if (window.JurisBackdrop && window.JurisBackdrop.isOpen()) return;
-
-        const modalAberto = Array.from(
-            document.querySelectorAll('.crop-wizard-popup, .fechavel-por-esc, .text-edit-modal, [role="dialog"]')
-        ).some(m => m.style.display === 'flex' || m.style.display === 'block' || m.classList.contains('is-active'));
-        if (modalAberto) return;
+        if (window.isOverlayModalAtivo && window.isOverlayModalAtivo()) return;
 
         e.preventDefault();
         if (!window.PecaContextManager) return;
@@ -3456,17 +3490,10 @@ window.aplicarTema = function(alvo, tema) {
 };
 
 function getActiveScrollContainer() {
-    return document.getElementById('tab-leitura').classList.contains('active') 
-        ? document.getElementById('pdf-container') 
+    return document.getElementById('tab-leitura').classList.contains('active')
+        ? document.getElementById('pdf-container')
         : document.getElementById('history-container');
 }
-
-window.toggleModoFoco = function(ativar) {
-    const pdfWrapper = document.getElementById('pdf-wrapper');
-    if (!pdfWrapper) return;
-    if (ativar) pdfWrapper.classList.add('pdf-foco-ativo');
-    else pdfWrapper.classList.remove('pdf-foco-ativo');
-};
 
 window.atualizarVisibilidadeBotaoExportar = function() {
     const btnExportar = document.getElementById('btn-exportar-topico');
@@ -3939,7 +3966,6 @@ function criarTopicoPrompt() {
             id: 'ai-topico',
             backdropEl: backdrop,
             modalEl: modal,
-            displayMode: 'legacy',
             closeOnEsc: true,
             closeOnBackdropClick: true,
             initialFocus: '#ai-topico-tema',
@@ -4264,31 +4290,6 @@ document.getElementById('goto-page-input')?.addEventListener('keypress', functio
     if (e.key === 'Enter') irParaPagina();
 });
 
-document.addEventListener('keydown', function (e) {
-    if (e.key !== 'Escape' || e.defaultPrevented || e.repeat || e.isComposing) return;
-
-    // Impede vazamento para modais legados abaixo de Juris Relatório / Juris Prompts (Passo 3.1)
-    const sharedBackdrop = document.getElementById('shared-tools-backdrop');
-    if (sharedBackdrop && sharedBackdrop.style.display === 'block') return;
-
-    const modalGeral = document.getElementById('modal-extrator-geral');
-    if (modalGeral && modalGeral.style.display === 'flex' && window.GeneralPinsManager) {
-        e.preventDefault();
-        GeneralPinsManager.fecharModal();
-        return;
-    }
-
-    // Delegação transitória apenas para modais ainda pendentes da Etapa 3A-2 (interrompe no 1º fechado)
-    const modaisFechaveis = document.querySelectorAll('.fechavel-por-esc');
-    for (const modal of modaisFechaveis) {
-        if (modal.style.display === 'flex' || modal.style.display === 'block') {
-            if (modal.id === 'outline-view-modal' && window.OutlineViewManager) { OutlineViewManager.fechar(); e.preventDefault(); return; }
-            if (modal.id === 'minuta-view-modal' && window.MinutaViewManager) { MinutaViewManager.fechar(); e.preventDefault(); return; }
-            if (modal.id === 'modal-notas-ocultas' && window.TopicsManager) { TopicsManager.fecharModalNotasOcultas(); e.preventDefault(); return; }
-        }
-    }
-});
-
 document.addEventListener('click', function (e) {
     const menu = document.getElementById('annotation-context-menu');
     if (menu) menu.style.display = 'none';
@@ -4372,7 +4373,6 @@ function abrirModalGerenciarAbas() {
             id: 'gerenciar-abas',
             backdropEl: backdrop,
             modalEl: modal,
-            displayMode: 'legacy',
             closeOnEsc: true,
             closeOnBackdropClick: true,
             returnFocusEl: document.querySelector('.sidebar-logo-container'),
@@ -4532,7 +4532,6 @@ function abrirModalAjuda() {
             id: 'modal-ajuda',
             backdropEl: backdrop,
             modalEl: modal,
-            displayMode: 'legacy',
             closeOnEsc: true,
             closeOnBackdropClick: true,
             returnFocusEl: document.querySelector('.sidebar-logo-container'),
@@ -4747,7 +4746,6 @@ window.TimeTrackerManager = (function() {
                 id: 'tracker-config',
                 backdropEl: backdrop,
                 modalEl: modal,
-                displayMode: 'legacy',
                 closeOnEsc: true,
                 closeOnBackdropClick: true,
                 initialFocus: isRodando ? '#tracker-stop-step button' : '#tracker-complexity-select',
@@ -5012,15 +5010,13 @@ window.TaskManager = (function() {
                 id: 'modal-tarefas',
                 backdropEl: backdrop,
                 modalEl: modal,
-                displayMode: 'legacy',
                 closeOnEsc: true,
                 closeOnBackdropClick: true,
                 initialFocus: '#modal-tarefas .btn-adicionar-tarefa',
                 onClose: ({ force }) => fecharModal({ force, skipBackup: force, restoreFocus: !force })
             });
-        } else {
-            RenderCycle.bloquearScrollBody(true);
-            if (backdrop) backdrop.style.display = 'block';
+        } else if (backdrop) {
+            backdrop.style.display = 'block';
         }
 
         await RenderCycle.awaitNextFrame();
@@ -5045,7 +5041,6 @@ window.TaskManager = (function() {
         } else {
             const backdrop = document.getElementById('tarefas-modal-backdrop');
             if (backdrop) backdrop.style.display = 'none';
-            RenderCycle.bloquearScrollBody(false);
         }
 
         atualizarBadge();

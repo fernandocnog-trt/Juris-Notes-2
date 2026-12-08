@@ -254,14 +254,6 @@ const DropdownManager = (function() {
 
 window.DropdownManager = DropdownManager;
 
-window.toggleModoFoco = function(ativar) {
-    const pdfContainer = document.getElementById('pdf-container');
-    if (pdfContainer) {
-        if (ativar) pdfContainer.classList.add('pdf-foco-ativo');
-        else pdfContainer.classList.remove('pdf-foco-ativo');
-    }
-};
-
 // --- CONFIGURAÇÃO CENTRAL DE DOCUMENTOS (Exposta globalmente para o ExportManager) ---
 const DOC_CONFIG = window.DOC_CONFIG = [
     // FASE 1 — ESCOPO
@@ -1318,7 +1310,7 @@ overlay.addEventListener('mouseup', function (e) {
    ================================================ */
 document.addEventListener('keydown', function(e) {
     if (e.key !== 'Escape' || e.defaultPrevented || e.repeat || e.isComposing) return;
-    if (window.JurisBackdrop && window.JurisBackdrop.isOpen()) return;
+    if (window.isOverlayModalAtivo && window.isOverlayModalAtivo()) return;
     if (modoRecorteAtivo) {
         e.preventDefault();
         e.stopPropagation();
@@ -2126,10 +2118,6 @@ window.abrirModalGeradorContexto = async function() {
                 onClose: (ctx) => window.fecharModalGeradorContexto(ctx)
             });
         } else {
-            const painelPdf = document.getElementById('pdf-container');
-            const painelAnotacoes = document.getElementById('history-container');
-            if (painelPdf) painelPdf.classList.add('pdf-foco-ativo');
-            if (painelAnotacoes) painelAnotacoes.classList.add('pdf-foco-ativo');
             const bk = document.getElementById('gerador-contexto-backdrop');
             if (bk) bk.style.display = 'block';
         }
@@ -2162,11 +2150,6 @@ window.fecharModalGeradorContexto = function(ctx = {}) {
     if (window.QuickRedactManager?.cancelarRadar) {
         window.QuickRedactManager.cancelarRadar();
     }
-
-    const painelPdf = document.getElementById('pdf-container');
-    const painelAnotacoes = document.getElementById('history-container');
-    if (painelPdf) painelPdf.classList.remove('pdf-foco-ativo');
-    if (painelAnotacoes) painelAnotacoes.classList.remove('pdf-foco-ativo');
 
     const modalContexto = document.getElementById('modal-gerador-contexto');
     if (modalContexto) modalContexto.style.display = 'none';

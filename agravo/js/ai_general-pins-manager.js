@@ -471,12 +471,11 @@ window.GeneralPinsManager = (function () {
         _registrarEventosListaUmaVez();
         renderizarListaModal();
 
-        const backdrop = document.getElementById('extrator-geral-backdrop');
         const modal = document.getElementById('modal-extrator-geral');
-        if (modal) modal.style.display = 'flex';
+        if (!modal) return;
+        modal.style.display = 'flex';
 
         if (window.JurisBackdrop) {
-            if (backdrop) backdrop.classList.add('is-visible');
             window.JurisBackdrop.open({
                 id: 'extrator-geral',
                 backdropEl: '#extrator-geral-backdrop',
@@ -485,9 +484,6 @@ window.GeneralPinsManager = (function () {
                     || modal?.querySelector('.wizard-header__close-btn'),
                 onClose: (ctx) => fecharModal(ctx)
             });
-        } else if (backdrop) {
-            backdrop.style.display = 'block';
-            requestAnimationFrame(() => backdrop.classList.add('is-visible'));
         }
     }
 
@@ -499,17 +495,13 @@ window.GeneralPinsManager = (function () {
             el.classList.remove('is-confirming-delete');
         });
 
-        const backdrop = document.getElementById('extrator-geral-backdrop');
         const modal = document.getElementById('modal-extrator-geral');
         if (modal) modal.style.display = 'none';
-        if (backdrop) backdrop.classList.remove('is-visible');
 
         if (window.JurisBackdrop) {
             window.JurisBackdrop.close('extrator-geral', {
                 restoreFocus: !ctx?.force && ctx?.restoreFocus !== false
             });
-        } else if (backdrop) {
-            backdrop.style.display = 'none';
         }
     }
 

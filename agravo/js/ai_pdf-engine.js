@@ -397,8 +397,8 @@ window.PdfEngine = (function () {
 
         document.addEventListener('keydown', (e) => {
             if (_paginaAlvoTravada === null) return;
-            if (window.JurisBackdrop && window.JurisBackdrop.isOpen()) return;
             if (document.body.dataset.activeTab !== 'leitura') return;
+            if (window.isOverlayModalAtivo && window.isOverlayModalAtivo()) return;
             const active = document.activeElement;
             if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) return;
             if (NAV_KEYS.has(e.code)) _liberarTravaPaginaAlvo(true);
