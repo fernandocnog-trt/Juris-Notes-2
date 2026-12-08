@@ -1398,10 +1398,12 @@
             <p class="popup-label">Este clique representa o:</p>
             <select id="extrator-fronteira-select" class="topic-select">
                 <option value="inicio">🟢 Marco de Início</option>
-                <option value="fim">🔴 Marco de Fim</option>
+                <option value="fim">🔴 Marco de Fim (Encerrar)</option>
+                <option value="fim_parcial">🟡 Fim Parcial (Continua depois)</option>
             </select>
         </div>
     </div>
+    <div id="extrator-trecho-status" class="extrator-trecho-status" hidden aria-live="polite"></div>
     <div class="wizard-actions">
         <button class="chip-btn chip-cancelar" onclick="cancelarMarcadorExtracao()">✕ Cancelar</button>
         <button class="chip-btn chip-autora" onclick="salvarMarcadorExtracao()">✔ Fixar Alfinete</button>

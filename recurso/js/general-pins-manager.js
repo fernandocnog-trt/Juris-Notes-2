@@ -19,7 +19,7 @@ window.GeneralPinsManager = (function () {
     let _autoVincularSet = new Set();
     let _forcarDestinoGeral = false;
     let _ultimoDestinoId = null;
-    let _ultimoMarcoInicio = null; // { destinoId, docTipo, docLabel }
+    let _ultimoMarcoPendente = null; // { destinoId, docTipo, docLabel, proximaFronteira: 'fim' | 'inicio' }
     let _eventosModalRegistrados = false;
     let _confirmacaoTimer = null;
 
@@ -51,6 +51,7 @@ window.GeneralPinsManager = (function () {
         _marcosGerais = Array.isArray(lista)
             ? lista.filter(m => m && m.docTipo && m.fronteira).map(m => ({ ...m }))
             : [];
+        _ultimoMarcoPendente = null;
         atualizarIndicadoresUI();
     }
 
@@ -82,32 +83,69 @@ window.GeneralPinsManager = (function () {
         _autoVincularSet.clear();
         _forcarDestinoGeral = false;
         _ultimoDestinoId = null;
-        _ultimoMarcoInicio = null;
+        _ultimoMarcoPendente = null;
         clearTimeout(_confirmacaoTimer);
         fecharModal({ restoreFocus: false });
         atualizarIndicadoresUI();
     }
 
     function salvarMarco(payload) {
+        const seg = (Number.isInteger(Number(payload.segmento)) && Number(payload.segmento) >= 1)
+            ? Number(payload.segmento)
+            : 1;
+        const normalizado = { ...payload, segmento: seg };
+        if (normalizado.fronteira !== 'fim' || !normalizado.continua) {
+            delete normalizado.continua;
+        }
+
         _marcosGerais = _marcosGerais.filter(
-            m => !(m.docTipo === payload.docTipo && m.fronteira === payload.fronteira)
+            m => !(m.docTipo === normalizado.docTipo && (m.segmento || 1) === seg && m.fronteira === normalizado.fronteira)
         );
-        _marcosGerais.push({ ...payload });
+        _marcosGerais.push(normalizado);
+
+        // Garante invariante: continua só pode permanecer no fim de maior segmento
+        if (window.JurisPecas && typeof JurisPecas.normalizarContinua === 'function') {
+            JurisPecas.normalizarContinua(_marcosGerais, normalizado.docTipo);
+        }
+
         atualizarIndicadoresUI();
+        return Boolean(normalizado.continua);
     }
 
-    function registrarUltimoMarcoSalvo(destinoId, docTipo, docLabel, fronteira) {
+    function registrarUltimoMarcoSalvo(destinoId, docTipo, docLabel, fronteira, continua = false) {
         _ultimoDestinoId = destinoId;
         if (fronteira === 'inicio') {
-            _ultimoMarcoInicio = { destinoId, docTipo, docLabel: docLabel || null };
+            _ultimoMarcoPendente = { destinoId, docTipo, docLabel: docLabel || null, proximaFronteira: 'fim' };
+        } else if (fronteira === 'fim' && continua) {
+            _ultimoMarcoPendente = { destinoId, docTipo, docLabel: docLabel || null, proximaFronteira: 'inicio' };
         } else if (
             fronteira === 'fim' &&
-            _ultimoMarcoInicio &&
-            _ultimoMarcoInicio.destinoId === destinoId &&
-            _ultimoMarcoInicio.docTipo === docTipo
+            _ultimoMarcoPendente &&
+            _ultimoMarcoPendente.destinoId === destinoId &&
+            _ultimoMarcoPendente.docTipo === docTipo
         ) {
-            _ultimoMarcoInicio = null;
+            _ultimoMarcoPendente = null;
         }
+    }
+
+    function limparSugestaoSeCorresponder(destinoId, docTipo) {
+        if (
+            _ultimoMarcoPendente &&
+            _ultimoMarcoPendente.destinoId === destinoId &&
+            _ultimoMarcoPendente.docTipo === docTipo
+        ) {
+            _ultimoMarcoPendente = null;
+        }
+    }
+
+    function _estaPendenteNoEstado(pendencia, marcosDoDestino) {
+        if (!pendencia || !window.JurisPecas) return false;
+        const par = JurisPecas.agruparPares(marcosDoDestino).find(p => p.docTipo === pendencia.docTipo);
+        if (!par) return false;
+        return (
+            (pendencia.proximaFronteira === 'fim' && par.trechos.some(t => t.inicio && !t.fim)) ||
+            (pendencia.proximaFronteira === 'inicio' && par.aguardandoContinuacao)
+        );
     }
 
     function consumirSugestaoProximaMarcacao(listaTopicos, activeTabId) {
@@ -116,29 +154,32 @@ window.GeneralPinsManager = (function () {
 
         if (_forcarDestinoGeral) {
             _forcarDestinoGeral = false;
-            const parAbertoGeral = (_ultimoMarcoInicio && _ultimoMarcoInicio.destinoId === GENERAL_ID)
-                ? _ultimoMarcoInicio
-                : null;
+            const pendGeral = (
+                _ultimoMarcoPendente &&
+                _ultimoMarcoPendente.destinoId === GENERAL_ID &&
+                _estaPendenteNoEstado(_ultimoMarcoPendente, _marcosGerais)
+            ) ? _ultimoMarcoPendente : null;
+            if (!pendGeral && _ultimoMarcoPendente && _ultimoMarcoPendente.destinoId === GENERAL_ID) {
+                _ultimoMarcoPendente = null;
+            }
             return {
                 destinoId: GENERAL_ID,
-                docTipo: parAbertoGeral ? parAbertoGeral.docTipo : null,
-                docLabel: parAbertoGeral ? parAbertoGeral.docLabel : null,
-                fronteira: parAbertoGeral ? 'fim' : 'inicio'
+                docTipo: pendGeral ? pendGeral.docTipo : null,
+                docLabel: pendGeral ? pendGeral.docLabel : null,
+                fronteira: pendGeral ? pendGeral.proximaFronteira : 'inicio'
             };
         }
 
-        if (_ultimoMarcoInicio && existeDestino(_ultimoMarcoInicio.destinoId)) {
-            const { destinoId, docTipo, docLabel } = _ultimoMarcoInicio;
+        if (_ultimoMarcoPendente && existeDestino(_ultimoMarcoPendente.destinoId)) {
+            const { destinoId, docTipo, docLabel, proximaFronteira } = _ultimoMarcoPendente;
             const marcosDoDestino = destinoId === GENERAL_ID
                 ? _marcosGerais
                 : (topicosValidos.find(t => t.id === destinoId)?.marcosExtracao || []);
-            const jaTemFim = marcosDoDestino.some(m => m.docTipo === docTipo && m.fronteira === 'fim');
-            const aindaTemInicio = marcosDoDestino.some(m => m.docTipo === docTipo && m.fronteira === 'inicio');
 
-            if (aindaTemInicio && !jaTemFim) {
-                return { destinoId, docTipo, docLabel, fronteira: 'fim' };
+            if (_estaPendenteNoEstado(_ultimoMarcoPendente, marcosDoDestino)) {
+                return { destinoId, docTipo, docLabel, fronteira: proximaFronteira };
             }
-            _ultimoMarcoInicio = null;
+            _ultimoMarcoPendente = null;
         }
 
         let destinoPadrao = GENERAL_ID;
@@ -151,6 +192,41 @@ window.GeneralPinsManager = (function () {
         }
 
         return { destinoId: destinoPadrao, docTipo: null, docLabel: null, fronteira: 'inicio' };
+    }
+
+    function encerrarContinuacao(docTipo, segmento = null) {
+        const fins = _marcosGerais.filter(m => m.docTipo === docTipo && m.fronteira === 'fim');
+        if (fins.length === 0) return;
+
+        const parsedSeg = (segmento !== null && segmento !== undefined && segmento !== '')
+            ? parseInt(segmento, 10)
+            : NaN;
+        const segAlvo = (Number.isInteger(parsedSeg) && parsedSeg >= 1)
+            ? parsedSeg
+            : Math.max(...fins.map(m => m.segmento || 1));
+
+        const marco = fins.find(m => (m.segmento || 1) === segAlvo);
+        if (!marco) return;
+
+        delete marco.continua;
+        limparSugestaoSeCorresponder(GENERAL_ID, docTipo);
+
+        exibirToast('Continuação encerrada: peça pronta para exportação.', 'sucesso');
+        atualizarIndicadoresUI();
+
+        const modalGeral = document.getElementById('modal-extrator-geral');
+        if (modalGeral && modalGeral.style.display !== 'none') {
+            renderizarListaModal();
+        }
+        if (window.sincronizarHighlightsGerais) window.sincronizarHighlightsGerais();
+        if (window.atualizarStatusBotaoExtrator) window.atualizarStatusBotaoExtrator();
+        if (window.PecaContextManager) window.PecaContextManager.reconciliarRecursosComAlfinete();
+        if (typeof salvarBackupAutomatico === 'function') salvarBackupAutomatico();
+
+        const hubModal = document.getElementById('modal-exportacao-avancada');
+        if (hubModal && hubModal.style.display !== 'none' && window.ExportManager) {
+            ExportManager.abrirPainelExportacao();
+        }
     }
 
     function obterPecasAgrupadas() {
@@ -268,11 +344,21 @@ window.GeneralPinsManager = (function () {
                 return;
             }
 
+            const btnEncerrar = e.target.closest('[data-geral-action="encerrar-trecho"]');
+            if (btnEncerrar) {
+                e.preventDefault();
+                e.stopPropagation();
+                encerrarContinuacao(btnEncerrar.dataset.docTipo, btnEncerrar.dataset.segmento);
+                return;
+            }
+
             const btnDel = e.target.closest('[data-geral-action="excluir-marco"]');
             if (btnDel) {
                 e.preventDefault();
                 e.stopPropagation();
-                solicitarExclusaoMarco(btnDel.dataset.docTipo, btnDel.dataset.fronteira, btnDel);
+                const seg = btnDel.dataset.segmento ? parseInt(btnDel.dataset.segmento, 10) : null;
+                const ordem = btnDel.dataset.ordem ? parseInt(btnDel.dataset.ordem, 10) : null;
+                solicitarExclusaoMarco(btnDel.dataset.docTipo, btnDel.dataset.fronteira, btnDel, seg, ordem);
             }
         });
 
@@ -299,13 +385,18 @@ window.GeneralPinsManager = (function () {
         });
     }
 
-    function solicitarExclusaoMarco(docTipo, fronteira, btnEl) {
+    function solicitarExclusaoMarco(docTipo, fronteira, btnEl, segmento = null, ordemVisual = null) {
         const fronteiraLabel = fronteira === 'inicio' ? 'INÍCIO' : 'FIM';
-        const chave = `${docTipo}::${fronteira}`;
+        const segNum = Number.isInteger(segmento) ? segmento : 1;
+        const trechoLabel = Number.isInteger(ordemVisual) ? ` do Trecho ${ordemVisual}` : '';
+        const chave = `${docTipo}::${segNum}::${fronteira}`;
 
         if (btnEl.dataset.confirming === chave) {
             clearTimeout(_confirmacaoTimer);
-            _marcosGerais = _marcosGerais.filter(m => !(m.docTipo === docTipo && m.fronteira === fronteira));
+            _marcosGerais = _marcosGerais.filter(
+                m => !(m.docTipo === docTipo && (m.segmento || 1) === segNum && m.fronteira === fronteira)
+            );
+            limparSugestaoSeCorresponder(GENERAL_ID, docTipo);
 
             const aindaExisteNoGeral = _marcosGerais.some(m => m.docTipo === docTipo);
             if (!aindaExisteNoGeral) {
@@ -319,7 +410,7 @@ window.GeneralPinsManager = (function () {
                 }
             }
 
-            exibirToast(`Marco de ${fronteiraLabel} removido de Peças Gerais.`, 'sucesso');
+            exibirToast(`Marco de ${fronteiraLabel}${trechoLabel} removido de Peças Gerais.`, 'sucesso');
             atualizarIndicadoresUI();
             renderizarListaModal();
             if (window.sincronizarHighlightsGerais) window.sincronizarHighlightsGerais();
@@ -339,7 +430,7 @@ window.GeneralPinsManager = (function () {
         btnEl.classList.add('is-confirming-delete');
         const qtdVinculados = contarVinculos(docTipo);
         const avisoVinculos = qtdVinculados > 0 ? ` (vinculada a ${qtdVinculados} tópico(s)!)` : '';
-        exibirToast(`Clique novamente no alfinete para confirmar a exclusão do ${fronteiraLabel}${avisoVinculos}.`, 'aviso');
+        exibirToast(`Clique novamente no alfinete para confirmar a exclusão do ${fronteiraLabel}${trechoLabel}${avisoVinculos}.`, 'aviso');
 
         clearTimeout(_confirmacaoTimer);
         _confirmacaoTimer = setTimeout(() => {
@@ -376,13 +467,10 @@ window.GeneralPinsManager = (function () {
             return;
         }
 
-        const formatarFolha = (marco) => {
-            if (!marco) return '—';
-            const lbl = (window.PdfEngine && typeof PdfEngine.getDisplayLabel === 'function')
-                ? PdfEngine.getDisplayLabel(marco.pagina)
-                : marco.pagina;
-            return `fl. ${lbl}`;
-        };
+        const fmtPag = (p) => (window.PdfEngine && typeof PdfEngine.getDisplayLabel === 'function')
+            ? PdfEngine.getDisplayLabel(p)
+            : p;
+        const formatarFolha = (marco) => marco ? `fl. ${fmtPag(marco.pagina)}` : '—';
 
         const svgPin = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M16 11.78L20.24 16H13v6l-1 2-1-2v-6H3.76L8 11.78V4h1V2h6v2h1v7.78z"></path></svg>`;
         const svgEraser = `<svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>`;
@@ -397,63 +485,127 @@ window.GeneralPinsManager = (function () {
             let statusPill = '';
             if (peca.invalida) {
                 statusPill = `<span class="extrator-geral-status-pill extrator-geral-status-pill--incomplete" title="${_escapar(peca.motivoInvalida)}">⚠️ Fora do PDF atual</span>`;
+            } else if (peca.aguardandoContinuacao) {
+                statusPill = `<span class="extrator-geral-status-pill extrator-geral-status-pill--conflict">🟡 Aguardando continuação</span>`;
             } else if (!peca.completa) {
-                statusPill = `<span class="extrator-geral-status-pill extrator-geral-status-pill--incomplete">⚠️ ${!peca.inicio ? 'Falta Início' : 'Falta Fim'}</span>`;
+                statusPill = `<span class="extrator-geral-status-pill extrator-geral-status-pill--incomplete">⚠️ Trecho incompleto</span>`;
             } else if (statusTopico === 'vinculado') {
                 statusPill = `<span class="extrator-geral-status-pill extrator-geral-status-pill--linked">🔗 Vinculada ao tópico</span>`;
             } else if (statusTopico === 'proprio') {
                 statusPill = `<span class="extrator-geral-status-pill extrator-geral-status-pill--conflict">📌 Tópico usa marcação própria</span>`;
             }
 
+            const textoBaseFolhas = window.JurisPecas
+                ? JurisPecas.formatarResumoFolhas(peca, fmtPag)
+                : `Início: ${formatarFolha(peca.inicio)} | Fim: ${formatarFolha(peca.fim)}`;
             const resumoFolhas = peca.invalida
                 ? peca.motivoInvalida
-                : (peca.completa
-                    ? `Fls. ${formatarFolha(peca.inicio)} a ${formatarFolha(peca.fim)}${qtdVinculos > 0 ? ` · Usada em ${qtdVinculos} tópico(s)` : ''}`
-                    : `Início: ${formatarFolha(peca.inicio)} | Fim: ${formatarFolha(peca.fim)}`);
+                : `${textoBaseFolhas}${qtdVinculos > 0 ? ` · Usada em ${qtdVinculos} tópico(s)` : ''}`;
 
             const docTipoAttr = _escapar(peca.docTipo);
             const docNomeAttr = _escapar(peca.nome);
-
-            // Pré-marca APENAS peças prontas que estejam disponíveis para vínculo (ou todas prontas se não houver tópico)
             const preMarcar = podeSelecionar && (statusTopico === 'disponivel' || statusTopico === 'sem_topico');
             const checkedAttr = preMarcar ? 'checked' : '';
 
-            return `
-            <label class="extrator-geral-card ${podeSelecionar ? '' : 'is-incomplete'}">
-                <input type="checkbox" class="geral-peca-chk" value="${docTipoAttr}" data-status-topico="${statusTopico}" ${podeSelecionar ? checkedAttr : 'disabled'}>
-                <div class="extrator-geral-card-info">
-                    <div class="extrator-geral-card-title">
-                        <span>${docNomeAttr}</span>
-                        ${statusPill}
+            const botoesFixos = `
+                <button type="button" class="btn-geral-auto-link ${isAuto ? 'is-active' : ''}"
+                        data-geral-action="toggle-auto" data-doc-tipo="${docTipoAttr}"
+                        aria-pressed="${isAuto ? 'true' : 'false'}"
+                        title="${isAuto ? 'Auto-vínculo ATIVO: novos tópicos já nascem ligados a esta peça' : 'Ativar auto-vínculo desta peça em todo tópico novo criado'}">
+                    ⚡ Auto
+                </button>
+                <button type="button" class="pin-eraser-btn ${hasRegraFiltro ? 'is-active' : ''}"
+                        data-geral-action="borracha" data-doc-tipo="${docTipoAttr}" data-doc-nome="${docNomeAttr}"
+                        title="Borracha Mágica (LGPD / Cabeçalhos repetidos)">
+                    ${svgEraser}
+                </button>`;
+
+            // Caso padrão (1 trecho sem continuação): layout 100% preservado
+            if (!peca.temMultiplosTrechos) {
+                const seg = peca.trechos[0] || { segmento: 1, inicio: peca.inicio, fim: peca.fim };
+                return `
+                <label class="extrator-geral-card ${podeSelecionar ? '' : 'is-incomplete'}">
+                    <input type="checkbox" class="geral-peca-chk" value="${docTipoAttr}" data-status-topico="${statusTopico}" ${podeSelecionar ? checkedAttr : 'disabled'}>
+                    <div class="extrator-geral-card-info">
+                        <div class="extrator-geral-card-title">
+                            <span>${docNomeAttr}</span>
+                            ${statusPill}
+                        </div>
+                        <span class="extrator-geral-card-meta">${_escapar(resumoFolhas)}</span>
                     </div>
-                    <span class="extrator-geral-card-meta">${_escapar(resumoFolhas)}</span>
+                    <div class="export-pin-controls">
+                        ${botoesFixos}
+                        <button type="button" class="pin-action-btn ${seg.inicio ? 'pin-start-active' : 'pin-missing'}"
+                                data-geral-action="excluir-marco" data-doc-tipo="${docTipoAttr}" data-fronteira="inicio" data-segmento="${seg.segmento}"
+                                title="${seg.inicio ? `Excluir marco de INÍCIO (${formatarFolha(seg.inicio)})` : 'Marco de INÍCIO não definido'}"
+                                ${seg.inicio ? '' : 'disabled'}>
+                            ${svgPin}
+                        </button>
+                        <button type="button" class="pin-action-btn ${seg.fim ? 'pin-end-active' : 'pin-missing'}"
+                                data-geral-action="excluir-marco" data-doc-tipo="${docTipoAttr}" data-fronteira="fim" data-segmento="${seg.segmento}"
+                                title="${seg.fim ? `Excluir marco de FIM (${formatarFolha(seg.fim)})` : 'Marco de FIM não definido'}"
+                                ${seg.fim ? '' : 'disabled'}>
+                            ${svgPin}
+                        </button>
+                    </div>
+                </label>`;
+            }
+
+            // Caso multi-trecho (2+ trechos ou pausa aberta): sub-linhas compactas fora do <label>
+            const subLinhasHtml = peca.trechos.map(t => {
+                const isEmPausaAberta = t.ehUltimo && t.continua;
+                const rowClass = !t.completo ? 'is-incomplete' : (isEmPausaAberta ? 'is-paused' : '');
+                const badgeTrecho = !t.completo
+                    ? `<span class="export-segment-status export-segment-status--missing">${!t.inicio ? 'Falta Início' : 'Falta Fim'}</span>`
+                    : (isEmPausaAberta ? `<span class="export-segment-status export-segment-status--paused">Em pausa</span>` : '');
+                const btnEncerrar = isEmPausaAberta
+                    ? `<button type="button" class="btn-encerrar-trecho" data-geral-action="encerrar-trecho" data-doc-tipo="${docTipoAttr}" data-segmento="${t.segmento}" title="Encerrar esta peça aqui sem adicionar mais trechos">✓ Encerrar</button>`
+                    : '';
+
+                return `
+                <div class="export-segment-row ${rowClass}">
+                    <div class="export-segment-meta">
+                        <span class="export-segment-tag">Trecho ${t.ordem}</span>
+                        <span>${formatarFolha(t.inicio)} a ${formatarFolha(t.fim)}</span>
+                        ${badgeTrecho}
+                    </div>
+                    <div class="export-segment-controls">
+                        ${btnEncerrar}
+                        <button type="button" class="pin-action-btn pin-action-btn--sm ${t.inicio ? 'pin-start-active' : 'pin-missing'}"
+                                data-geral-action="excluir-marco" data-doc-tipo="${docTipoAttr}" data-fronteira="inicio" data-segmento="${t.segmento}" data-ordem="${t.ordem}"
+                                title="${t.inicio ? `Excluir Início do Trecho ${t.ordem} (${formatarFolha(t.inicio)})` : 'Falta Início'}"
+                                ${t.inicio ? '' : 'disabled'}>
+                            ${svgPin}
+                        </button>
+                        <button type="button" class="pin-action-btn pin-action-btn--sm ${t.fim ? 'pin-end-active' : 'pin-missing'}"
+                                data-geral-action="excluir-marco" data-doc-tipo="${docTipoAttr}" data-fronteira="fim" data-segmento="${t.segmento}" data-ordem="${t.ordem}"
+                                title="${t.fim ? `Excluir Fim do Trecho ${t.ordem} (${formatarFolha(t.fim)})` : 'Falta Fim'}"
+                                ${t.fim ? '' : 'disabled'}>
+                            ${svgPin}
+                        </button>
+                    </div>
+                </div>`;
+            }).join('');
+
+            return `
+            <div class="extrator-geral-card extrator-geral-card--multi ${podeSelecionar ? '' : 'is-incomplete'}">
+                <div class="export-card-main-row">
+                    <label class="export-card-main-label">
+                        <input type="checkbox" class="geral-peca-chk" value="${docTipoAttr}" data-status-topico="${statusTopico}" ${podeSelecionar ? checkedAttr : 'disabled'}>
+                        <div class="extrator-geral-card-info">
+                            <div class="extrator-geral-card-title">
+                                <span>${docNomeAttr}</span>
+                                ${statusPill}
+                            </div>
+                            <span class="extrator-geral-card-meta">${_escapar(resumoFolhas)}</span>
+                        </div>
+                    </label>
+                    <div class="export-pin-controls">
+                        ${botoesFixos}
+                    </div>
                 </div>
-                <div class="export-pin-controls">
-                    <button type="button" class="btn-geral-auto-link ${isAuto ? 'is-active' : ''}"
-                            data-geral-action="toggle-auto" data-doc-tipo="${docTipoAttr}"
-                            aria-pressed="${isAuto ? 'true' : 'false'}"
-                            title="${isAuto ? 'Auto-vínculo ATIVO: novos tópicos já nascem ligados a esta peça' : 'Ativar auto-vínculo desta peça em todo tópico novo criado'}">
-                        ⚡ Auto
-                    </button>
-                    <button type="button" class="pin-eraser-btn ${hasRegraFiltro ? 'is-active' : ''}"
-                            data-geral-action="borracha" data-doc-tipo="${docTipoAttr}" data-doc-nome="${docNomeAttr}"
-                            title="Borracha Mágica (LGPD / Cabeçalhos repetidos)">
-                        ${svgEraser}
-                    </button>
-                    <button type="button" class="pin-action-btn ${peca.inicio ? 'pin-start-active' : 'pin-missing'}"
-                            data-geral-action="excluir-marco" data-doc-tipo="${docTipoAttr}" data-fronteira="inicio"
-                            title="${peca.inicio ? `Excluir marco de INÍCIO (${formatarFolha(peca.inicio)})` : 'Marco de INÍCIO não definido'}"
-                            ${peca.inicio ? '' : 'disabled'}>
-                        ${svgPin}
-                    </button>
-                    <button type="button" class="pin-action-btn ${peca.fim ? 'pin-end-active' : 'pin-missing'}"
-                            data-geral-action="excluir-marco" data-doc-tipo="${docTipoAttr}" data-fronteira="fim"
-                            title="${peca.fim ? `Excluir marco de FIM (${formatarFolha(peca.fim)})` : 'Marco de FIM não definido'}"
-                            ${peca.fim ? '' : 'disabled'}>
-                        ${svgPin}
-                    </button>
-                </div>
-            </label>`;
+                <div class="export-segments-list">${subLinhasHtml}</div>
+            </div>`;
         }).join('');
 
         _atualizarBotoesRodape();
@@ -614,7 +766,9 @@ window.GeneralPinsManager = (function () {
         reset,
         salvarMarco,
         registrarUltimoMarcoSalvo,
+        limparSugestaoSeCorresponder,
         consumirSugestaoProximaMarcacao,
+        encerrarContinuacao,
         obterPecasAgrupadas,
         atualizarIndicadoresUI,
         renderizarListaModal,
