@@ -947,7 +947,14 @@
             </select>
             <input type="text" id="extrator-doc-custom" class="topic-select extrator-custom-reveal" hidden placeholder="Ex: Laudo Pericial..." maxlength="60" aria-label="Nome personalizado da peça">
         </div>
-        <div><p class="popup-label">Este clique representa o:</p><select id="extrator-fronteira-select" class="topic-select"><option value="inicio">🟢 Marco de Início</option><option value="fim">🔴 Marco de Fim</option></select></div>
+        <div>
+            <p class="popup-label">Este clique representa o:</p>
+            <select id="extrator-fronteira-select" class="topic-select">
+                <option value="inicio">🟢 Marco de Início</option>
+                <option value="fim">🔴 Marco de Fim (Encerrar)</option>
+                <option value="fim_parcial">🟡 Fim Parcial (Continua depois)</option>
+            </select>
+        </div>
     </div>
     <div id="extrator-polo-container" style="margin-top: 12px;">
         <p class="popup-label">Qualifique o polo (Opcional):</p>
@@ -958,6 +965,7 @@
             <label class="polo-radio-label"><input type="radio" name="extrator_polo" value="Parte Ré 2"><span class="chip-btn chip-re2" style="width: auto; padding: 4px 10px; cursor: pointer;">Parte Ré 2</span></label>
         </div>
     </div>
+    <div id="extrator-trecho-status" class="extrator-trecho-status" hidden aria-live="polite"></div>
     <div class="wizard-actions"><button class="chip-btn chip-cancelar" onclick="cancelarMarcadorExtracao()">✕ Cancelar</button><button class="chip-btn chip-autora" onclick="salvarMarcadorExtracao()">✔ Fixar Alfinete</button></div>
 </div>
 
