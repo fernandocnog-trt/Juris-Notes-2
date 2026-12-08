@@ -260,7 +260,7 @@ window.ExportManager = (function () {
      * Envelopa e sanitiza inteiros teores extraídos por alfinetes ou colados manualmente.
      * Usa tokenização por palavra inteira para evitar colisões (ex: "ATA" em "CONTRATANTE").
      */
-    function enveloparTeorIntegral(docTipo, textoLimpo) {
+    function enveloparTeorIntegral(docTipo, textoLimpo, opcoes = null) {
         if (!textoLimpo) return '';
         const strTexto = String(textoLimpo).trim();
 
@@ -273,7 +273,7 @@ window.ExportManager = (function () {
             while ((match = regexBlocoEnvelopado.exec(strTexto)) !== null) {
                 const trechoLivreAntes = strTexto.slice(ultimoIndice, match.index).trim();
                 if (trechoLivreAntes) {
-                    resultado += enveloparTeorIntegral(docTipo, trechoLivreAntes) + '\n\n';
+                    resultado += enveloparTeorIntegral(docTipo, trechoLivreAntes, opcoes) + '\n\n';
                 }
                 resultado += match[0] + '\n\n';
                 ultimoIndice = regexBlocoEnvelopado.lastIndex;
@@ -281,7 +281,7 @@ window.ExportManager = (function () {
 
             const trechoLivreDepois = strTexto.slice(ultimoIndice).trim();
             if (trechoLivreDepois) {
-                resultado += enveloparTeorIntegral(docTipo, trechoLivreDepois);
+                resultado += enveloparTeorIntegral(docTipo, trechoLivreDepois, opcoes);
             }
             return resultado.trim();
         }
@@ -311,7 +311,11 @@ window.ExportManager = (function () {
             diretrizLeitura = 'Inteiro teor de certidão/comprovante/elemento probatório dos autos. Sua valoração jurídica e conclusão subordinam-se estritamente ao enquadramento fixado nos Nós de Ideia.';
         }
 
-        return `<${tag} estatuto_epistemologico="${estatuto}">\n[DIRETRIZ DE LEITURA CONTIDA]: ${diretrizLeitura}\n\n${textoSeguro}\n\n[FIM DE ${tag} — RETORNE À SOBERANIA DOS NÓS DE IDEIA]\n</${tag}>`;
+        const cabecalhoTrechos = (opcoes && opcoes.resumoTrechos)
+            ? `[TRECHOS DECLARADOS PELO ASSESSOR: ${_sanitizarContraInjecao(opcoes.resumoTrechos)} — lacunas intermediárias omitidas intencionalmente]\n`
+            : '';
+
+        return `<${tag} estatuto_epistemologico="${estatuto}">\n[DIRETRIZ DE LEITURA CONTIDA]: ${diretrizLeitura}\n${cabecalhoTrechos}\n${textoSeguro}\n\n[FIM DE ${tag} — RETORNE À SOBERANIA DOS NÓS DE IDEIA]\n</${tag}>`;
     }
 
     /**
@@ -988,6 +992,25 @@ window.ExportManager = (function () {
         return _isExporting;
     }
 
+    function _formatarResumoFolhasSeguro(par, fmtPag) {
+        if (window.JurisPecas && typeof JurisPecas.formatarResumoFolhas === 'function') {
+            return JurisPecas.formatarResumoFolhas(par, fmtPag);
+        }
+        const fmt = typeof fmtPag === 'function' ? fmtPag : (p => String(p));
+        const trechos = (Array.isArray(par?.trechos) && par.trechos.length > 0)
+            ? par.trechos
+            : (par?.inicio || par?.fim ? [{ inicio: par.inicio, fim: par.fim, completo: Boolean(par.inicio && par.fim) }] : []);
+        if (trechos.length === 0) return '—';
+        if (trechos.length === 1) {
+            const t = trechos[0];
+            const ini = t.inicio ? `fl. ${fmt(t.inicio.pagina)}` : '—';
+            const fim = t.fim ? `fl. ${fmt(t.fim.pagina)}` : '—';
+            return (t.inicio && t.fim) ? `${ini} a ${fim}` : `Início: ${ini} | Fim: ${fim}`;
+        }
+        const faixas = trechos.map(t => `fls. ${t.inicio ? fmt(t.inicio.pagina) : '?'}–${t.fim ? fmt(t.fim.pagina) : '?'}`);
+        return `${trechos.length} trechos: ${faixas.join('; ')}`;
+    }
+
     /**
      * Motor interno de extração (NÃO manipula `_isExporting` — gerenciado pelos chamadores públicos
      * para impedir auto-deadlock em `gerarExportacaoPersonalizada` e `gerarExportacaoGeral`).
@@ -998,45 +1021,98 @@ window.ExportManager = (function () {
 
         for (let idx = 0; idx < listaPares.length; idx++) {
             const par = listaPares[idx];
-            if (!par || !par.inicio || !par.fim || par.invalida) continue;
+
+            // Fix C3: gate derivado exclusivamente dos trechos resolvidos e pausa aberta
+            const trechosBrutos = (Array.isArray(par?.trechos) && par.trechos.length > 0)
+                ? par.trechos
+                : (par?.inicio && par?.fim
+                    ? [{ segmento: 1, ordem: 1, inicio: par.inicio, fim: par.fim, continua: Boolean(par.fim.continua) }]
+                    : []);
+            const trechos = trechosBrutos.filter(t => t && t.inicio && t.fim);
+            const pausaAberta = Boolean(
+                par?.aguardandoContinuacao ?? trechosBrutos[trechosBrutos.length - 1]?.continua
+            );
+
+            if (!par || par.invalida || trechos.length === 0 || trechos.length !== trechosBrutos.length || pausaAberta) {
+                continue;
+            }
 
             const docTipo = par.docTipo;
             const tagName = String(docTipo || 'DOCUMENTO').toUpperCase();
 
             try {
-                const pInicio = Math.min(par.inicio.pagina, par.fim.pagina);
-                const pFim = Math.max(par.inicio.pagina, par.fim.pagina);
-                const amostrasMap = new Map();
+                const totalPaginasPeca = trechos.reduce((acc, t) => {
+                    const pIni = Math.min(t.inicio.pagina, t.fim.pagina);
+                    const pFim = Math.max(t.inicio.pagina, t.fim.pagina);
+                    return acc + (pFim - pIni) + 1;
+                }, 0);
 
-                const textoBruto = await window.PdfEngine.extrairTextoPorRegiao(
-                    par.inicio,
-                    par.fim,
-                    (atual, totalPagsDoc) => {
-                        if (typeof onProgress === 'function') {
-                            onProgress(idx + 1, listaPares.length, atual, totalPagsDoc, par);
+                let paginasProcessadas = 0;
+                const textosTrechos = [];
+
+                for (let tIdx = 0; tIdx < trechos.length; tIdx++) {
+                    const trecho = trechos[tIdx];
+                    const pInicio = Math.min(trecho.inicio.pagina, trecho.fim.pagina);
+                    const pFim = Math.max(trecho.inicio.pagina, trecho.fim.pagina);
+                    const amostrasMap = new Map();
+
+                    const textoBruto = await window.PdfEngine.extrairTextoPorRegiao(
+                        trecho.inicio,
+                        trecho.fim,
+                        (atualNoTrecho) => {
+                            if (typeof onProgress === 'function') {
+                                onProgress(idx + 1, listaPares.length, paginasProcessadas + atualNoTrecho, totalPaginasPeca, par);
+                            }
+                        },
+                        (pageNum, rawText) => {
+                            if (pageNum === pInicio + 1 || pageNum === pInicio + 2 || pageNum === pFim - 1) {
+                                amostrasMap.set(pageNum, rawText);
+                            }
                         }
-                    },
-                    (pageNum, rawText) => {
-                        if (pageNum === pInicio + 1 || pageNum === pInicio + 2 || pageNum === pFim - 1) {
-                            amostrasMap.set(pageNum, rawText);
-                        }
+                    );
+
+                    paginasProcessadas += (pFim - pInicio) + 1;
+
+                    let textoLimpo = (window.JurisUtils && window.JurisUtils.limparTextoPDF)
+                        ? window.JurisUtils.limparTextoPDF(textoBruto)
+                        : textoBruto;
+
+                    // Sanitização aplicada por trecho antes de concatenar o separador editorial
+                    textoLimpo = aplicarFiltrosAvancados(textoLimpo, docTipo, amostrasMap, pInicio, pFim);
+
+                    if (tIdx > 0) {
+                        // Fix M4: marcador com dupla fronteira (corte -> retomada)
+                        const trechoAnt = trechos[tIdx - 1];
+                        const pFimAnt = Math.max(trechoAnt.inicio.pagina, trechoAnt.fim.pagina);
+                        const flCorte = window.PdfEngine?.getDisplayLabel?.(pFimAnt) ?? pFimAnt;
+                        const flRetomada = window.PdfEngine?.getDisplayLabel?.(pInicio) ?? pInicio;
+
+                        const separador = (String(flCorte) === String(flRetomada))
+                            ? `\n\n[... TRECHO INTERMEDIÁRIO OMITIDO PELO ASSESSOR (na fl. ${flRetomada}) ...]\n\n`
+                            : `\n\n[... TRECHO INTERMEDIÁRIO OMITIDO PELO ASSESSOR (após fl. ${flCorte}) — RETOMADA NA fl. ${flRetomada} ...]\n\n`;
+
+                        textosTrechos.push(separador + textoLimpo);
+                    } else {
+                        textosTrechos.push(textoLimpo);
                     }
-                );
+                }
 
-                let textoLimpo = (window.JurisUtils && window.JurisUtils.limparTextoPDF)
-                    ? window.JurisUtils.limparTextoPDF(textoBruto)
-                    : textoBruto;
-
-                // Passagem ÚNICA de sanitização: Ruído Estrutural + Borracha Mágica + LGPD
-                textoLimpo = aplicarFiltrosAvancados(textoLimpo, docTipo, amostrasMap, pInicio, pFim);
+                const textoConsolidado = textosTrechos.join('');
+                const fmtPag = (p) => window.PdfEngine?.getDisplayLabel?.(p) ?? p;
+                const todasPags = trechos.flatMap(t => [t.inicio.pagina, t.fim.pagina]);
+                const pMin = Math.min(...todasPags);
+                const pMax = Math.max(...todasPags);
+                const resumoFaixas = _formatarResumoFolhasSeguro({ trechos }, fmtPag);
+                const opcoesEnvelope = trechos.length > 1 ? { resumoTrechos: resumoFaixas } : null;
 
                 resultados.push({
                     docTipo,
                     nome: par.nome || docTipo,
                     categoria: par.categoria || (window.JurisPecas ? JurisPecas.classificarPeca(docTipo) : 'outra'),
-                    pInicio,
-                    pFim,
-                    envelopado: enveloparTeorIntegral(docTipo, textoLimpo)
+                    pInicio: pMin,
+                    pFim: pMax,
+                    resumoFaixas,
+                    envelopado: enveloparTeorIntegral(docTipo, textoConsolidado, opcoesEnvelope)
                 });
             } catch (extraError) {
                 if (extraError.message && extraError.message.includes('CONCURRENCY_VIOLATION')) {
@@ -1047,8 +1123,9 @@ window.ExportManager = (function () {
                     docTipo,
                     nome: par.nome || docTipo,
                     categoria: par.categoria || 'outra',
-                    pInicio: par.inicio.pagina,
-                    pFim: par.fim.pagina,
+                    pInicio: trechos[0]?.inicio?.pagina || 1,
+                    pFim: trechos[trechos.length - 1]?.fim?.pagina || 1,
+                    resumoFaixas: '—',
                     envelopado: `<${tagName}>\n[AVISO DE SISTEMA: Falha na extração. Possível página corrompida.]\n</${tagName}>`
                 });
             }
@@ -1113,11 +1190,7 @@ window.ExportManager = (function () {
             const numProcesso = tagDom && tagDom.style.display !== 'none' ? tagDom.textContent.trim() : '';
             const prefixoStr = numProcesso ? `${numProcesso}_` : '';
 
-            const indiceResumo = extraidos.map(item => {
-                const flIni = PdfEngine.getDisplayLabel(item.pInicio);
-                const flFim = PdfEngine.getDisplayLabel(item.pFim);
-                return `- ${item.nome} (fl. ${flIni} a fl. ${flFim})`;
-            });
+            const indiceResumo = extraidos.map(item => `- ${item.nome} (${item.resumoFaixas})`);
 
             const conteudoFinal = [
                 '====================================================================',
@@ -1197,6 +1270,9 @@ window.ExportManager = (function () {
         const svgPin = `<svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16 11.78L20.24 16H13v6l-1 2-1-2v-6H3.76L8 11.78V4h1V2h6v2h1v7.78z"></path></svg>`;
         const svgEraser = `<svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>`;
 
+        const fmtPag = (p) => window.PdfEngine?.getDisplayLabel?.(p) ?? p;
+        const fmtFl = (m) => m ? `fl. ${fmtPag(m.pagina)}` : '—';
+
         pecasEfetivas.forEach(peca => {
             const isExportavel = peca.completa && !peca.invalida;
             if (isExportavel) _documentosParaExtracaoCache[peca.docTipo] = peca;
@@ -1209,31 +1285,15 @@ window.ExportManager = (function () {
 
             const btnBorracha = `<button type="button" class="pin-eraser-btn trigger-borracha ${hasRegra ? 'is-active' : ''}" data-doc-tipo="${docTipoAttr}" data-doc-nome="${nomeSeguro}" title="Borracha Mágica">${svgEraser}</button>`;
 
-            let controlesPin = '';
-            if (isGeral) {
-                controlesPin = `<button type="button" class="btn-desvincular-geral" data-export-action="desvincular-geral" data-topico-id="${topicoIdAttr}" data-doc-tipo="${docTipoAttr}" title="Desvincular deste tópico (mantém salva em Peças Gerais)">✕ Desvincular</button>`;
-            } else {
-                const flIniTitle = peca.inicio ? (window.PdfEngine?.getDisplayLabel?.(peca.inicio.pagina) ?? peca.inicio.pagina) : '';
-                const flFimTitle = peca.fim ? (window.PdfEngine?.getDisplayLabel?.(peca.fim.pagina) ?? peca.fim.pagina) : '';
-
-                const btnInicio = peca.inicio
-                    ? `<button type="button" class="pin-action-btn pin-start-active" data-export-action="excluir-proprio" data-topico-id="${topicoIdAttr}" data-doc-tipo="${docTipoAttr}" data-fronteira="inicio" title="Excluir Início (Fl. ${flIniTitle})">${svgPin}</button>`
-                    : `<button type="button" class="pin-action-btn pin-missing" title="Falta Marcador de Início" disabled>${svgPin}</button>`;
-
-                const btnFim = peca.fim
-                    ? `<button type="button" class="pin-action-btn pin-end-active" data-export-action="excluir-proprio" data-topico-id="${topicoIdAttr}" data-doc-tipo="${docTipoAttr}" data-fronteira="fim" title="Excluir Fim (Fl. ${flFimTitle})">${svgPin}</button>`
-                    : `<button type="button" class="pin-action-btn pin-missing" title="Falta Marcador de Fim" disabled>${svgPin}</button>`;
-
-                controlesPin = `${btnInicio}${btnFim}`;
-            }
-
             let statusTexto = '';
             if (peca.invalida) {
                 statusTexto = `<span style="color:#c62828; font-weight:700;">⚠️ ${_escapeXmlAttr(peca.motivoInvalida)}</span>`;
+            } else if (peca.aguardandoContinuacao) {
+                const resumo = _formatarResumoFolhasSeguro(peca, fmtPag);
+                statusTexto = `<span style="color:#b45309; font-weight:700;">🟡 Aguardando continuação (${_escapeXmlAttr(resumo)}).</span>`;
             } else if (peca.completa) {
-                const flIni = window.PdfEngine?.getDisplayLabel?.(peca.inicio.pagina) ?? peca.inicio.pagina;
-                const flFim = window.PdfEngine?.getDisplayLabel?.(peca.fim.pagina) ?? peca.fim.pagina;
-                statusTexto = `Conteúdo capturado entre as fls. ${flIni} e ${flFim}.`;
+                const resumo = _formatarResumoFolhasSeguro(peca, fmtPag);
+                statusTexto = `Conteúdo capturado (${_escapeXmlAttr(resumo)}).`;
             } else {
                 statusTexto = `<span style="color:#c62828; font-weight:700;">⚠️ Extração bloqueada: Faltam marcadores.</span>`;
             }
@@ -1242,18 +1302,96 @@ window.ExportManager = (function () {
                 ? `<span class="export-origin-pill" title="Vínculo vivo com Peças Gerais">🔗 Peça Geral</span>`
                 : '';
 
+            // 1 trecho comum OU Peça Geral vinculada (com botão direto "✓ Encerrar" se estiver em pausa — Fix M3)
+            if (isGeral || !peca.temMultiplosTrechos) {
+                let controlesPin = '';
+                if (isGeral) {
+                    const ultimoSeg = peca.trechos?.[peca.trechos.length - 1]?.segmento || 1;
+                    const btnEncerrarGeral = peca.aguardandoContinuacao
+                        ? `<button type="button" class="btn-encerrar-trecho" data-export-action="encerrar-geral" data-doc-tipo="${docTipoAttr}" data-segmento="${ultimoSeg}" title="Encerrar continuação desta Peça Geral sem adicionar mais trechos">✓ Encerrar</button>`
+                        : '';
+                    controlesPin = `${btnEncerrarGeral}<button type="button" class="btn-desvincular-geral" data-export-action="desvincular-geral" data-topico-id="${topicoIdAttr}" data-doc-tipo="${docTipoAttr}" title="Desvincular deste tópico (mantém salva em Peças Gerais)">✕ Desvincular</button>`;
+                } else {
+                    const seg = peca.trechos?.[0] || { segmento: 1, ordem: 1, inicio: peca.inicio, fim: peca.fim };
+                    const btnInicio = seg.inicio
+                        ? `<button type="button" class="pin-action-btn pin-start-active" data-export-action="excluir-proprio" data-topico-id="${topicoIdAttr}" data-doc-tipo="${docTipoAttr}" data-fronteira="inicio" data-segmento="${seg.segmento}" title="Excluir Início (${_escapeXmlAttr(fmtFl(seg.inicio))})">${svgPin}</button>`
+                        : `<button type="button" class="pin-action-btn pin-missing" title="Falta Marcador de Início" disabled>${svgPin}</button>`;
+                    const btnFim = seg.fim
+                        ? `<button type="button" class="pin-action-btn pin-end-active" data-export-action="excluir-proprio" data-topico-id="${topicoIdAttr}" data-doc-tipo="${docTipoAttr}" data-fronteira="fim" data-segmento="${seg.segmento}" title="Excluir Fim (${_escapeXmlAttr(fmtFl(seg.fim))})">${svgPin}</button>`
+                        : `<button type="button" class="pin-action-btn pin-missing" title="Falta Marcador de Fim" disabled>${svgPin}</button>`;
+                    controlesPin = `${btnInicio}${btnFim}`;
+                }
+
+                htmlBuffer.push(`
+                    <label class="export-option-card ${!isExportavel ? 'locked-option' : ''} ${isGeral ? 'is-linked-from-geral' : ''}">
+                        <input type="checkbox" value="${docTipoAttr}" class="extra-doc-checkbox export-control-checkbox" ${isExportavel ? 'checked' : 'disabled'}>
+                        <div class="export-option-details">
+                            <span class="export-option-title">Teor Integral: ${nomeSeguro}${originBadge}</span>
+                            <span class="export-option-subtitle">${statusTexto}</span>
+                        </div>
+                        <div class="export-pin-controls">
+                            ${btnBorracha}
+                            ${controlesPin}
+                        </div>
+                    </label>
+                `);
+                return;
+            }
+
+            // Peça própria com 2+ trechos ou pausa em aberto: sub-linhas compactas
+            const subLinhasHtml = (peca.trechos || []).map(t => {
+                const isEmPausaAberta = t.ehUltimo && t.continua;
+                const rowClass = !t.completo ? 'is-incomplete' : (isEmPausaAberta ? 'is-paused' : '');
+                const badgeTrecho = !t.completo
+                    ? `<span class="export-segment-status export-segment-status--missing">${!t.inicio ? 'Falta Início' : 'Falta Fim'}</span>`
+                    : (isEmPausaAberta ? `<span class="export-segment-status export-segment-status--paused">Em pausa</span>` : '');
+                const btnEncerrar = isEmPausaAberta
+                    ? `<button type="button" class="btn-encerrar-trecho" data-export-action="encerrar-proprio" data-topico-id="${topicoIdAttr}" data-doc-tipo="${docTipoAttr}" data-segmento="${t.segmento}" title="Encerrar esta peça aqui sem adicionar mais trechos">✓ Encerrar</button>`
+                    : '';
+                const flIniSeg = _escapeXmlAttr(fmtFl(t.inicio));
+                const flFimSeg = _escapeXmlAttr(fmtFl(t.fim));
+
+                return `
+                <div class="export-segment-row ${rowClass}">
+                    <div class="export-segment-meta">
+                        <span class="export-segment-tag">Trecho ${t.ordem}</span>
+                        <span>${flIniSeg} a ${flFimSeg}</span>
+                        ${badgeTrecho}
+                    </div>
+                    <div class="export-segment-controls">
+                        ${btnEncerrar}
+                        <button type="button" class="pin-action-btn pin-action-btn--sm ${t.inicio ? 'pin-start-active' : 'pin-missing'}"
+                                data-export-action="excluir-proprio" data-topico-id="${topicoIdAttr}" data-doc-tipo="${docTipoAttr}" data-fronteira="inicio" data-segmento="${t.segmento}" data-ordem="${t.ordem}"
+                                title="${t.inicio ? `Excluir Início do Trecho ${t.ordem} (${flIniSeg})` : 'Falta Início'}"
+                                ${t.inicio ? '' : 'disabled'}>
+                            ${svgPin}
+                        </button>
+                        <button type="button" class="pin-action-btn pin-action-btn--sm ${t.fim ? 'pin-end-active' : 'pin-missing'}"
+                                data-export-action="excluir-proprio" data-topico-id="${topicoIdAttr}" data-doc-tipo="${docTipoAttr}" data-fronteira="fim" data-segmento="${t.segmento}" data-ordem="${t.ordem}"
+                                title="${t.fim ? `Excluir Fim do Trecho ${t.ordem} (${flFimSeg})` : 'Falta Fim'}"
+                                ${t.fim ? '' : 'disabled'}>
+                            ${svgPin}
+                        </button>
+                    </div>
+                </div>`;
+            }).join('');
+
             htmlBuffer.push(`
-                <label class="export-option-card ${!isExportavel ? 'locked-option' : ''} ${isGeral ? 'is-linked-from-geral' : ''}">
-                    <input type="checkbox" value="${docTipoAttr}" class="extra-doc-checkbox export-control-checkbox" ${isExportavel ? 'checked' : 'disabled'}>
-                    <div class="export-option-details">
-                        <span class="export-option-title">Teor Integral: ${nomeSeguro}${originBadge}</span>
-                        <span class="export-option-subtitle">${statusTexto}</span>
+                <div class="export-option-card export-option-card--multi ${!isExportavel ? 'locked-option' : ''}">
+                    <div class="export-card-main-row">
+                        <label class="export-card-main-label">
+                            <input type="checkbox" value="${docTipoAttr}" class="extra-doc-checkbox export-control-checkbox" ${isExportavel ? 'checked' : 'disabled'}>
+                            <div class="export-option-details">
+                                <span class="export-option-title">Teor Integral: ${nomeSeguro}</span>
+                                <span class="export-option-subtitle">${statusTexto}</span>
+                            </div>
+                        </label>
+                        <div class="export-pin-controls">
+                            ${btnBorracha}
+                        </div>
                     </div>
-                    <div class="export-pin-controls">
-                        ${btnBorracha}
-                        ${controlesPin}
-                    </div>
-                </label>
+                    <div class="export-segments-list">${subLinhasHtml}</div>
+                </div>
             `);
         });
 
@@ -1318,14 +1456,45 @@ window.ExportManager = (function () {
                     return;
                 }
 
+                const btnEncerrarGeral = e.target.closest('[data-export-action="encerrar-geral"]');
+                if (btnEncerrarGeral) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const seg = parseInt(btnEncerrarGeral.dataset.segmento || '1', 10);
+                    window.GeneralPinsManager?.encerrarContinuacao?.(btnEncerrarGeral.dataset.docTipo, seg);
+                    return;
+                }
+
+                const btnEncerrarProprio = e.target.closest('[data-export-action="encerrar-proprio"]');
+                if (btnEncerrarProprio) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const seg = parseInt(btnEncerrarProprio.dataset.segmento || '1', 10);
+                    window.encerrarContinuacaoExtracao?.(
+                        btnEncerrarProprio.dataset.topicoId,
+                        btnEncerrarProprio.dataset.docTipo,
+                        seg
+                    );
+                    return;
+                }
+
                 const btnExcluirProprio = e.target.closest('[data-export-action="excluir-proprio"]');
                 if (btnExcluirProprio) {
                     e.preventDefault();
                     e.stopPropagation();
+                    const seg = btnExcluirProprio.dataset.segmento
+                        ? parseInt(btnExcluirProprio.dataset.segmento, 10)
+                        : null;
+                    const ordem = btnExcluirProprio.dataset.ordem
+                        ? parseInt(btnExcluirProprio.dataset.ordem, 10)
+                        : null;
                     window.excluirMarcadorExtracao?.(
                         btnExcluirProprio.dataset.topicoId,
                         btnExcluirProprio.dataset.docTipo,
-                        btnExcluirProprio.dataset.fronteira
+                        btnExcluirProprio.dataset.fronteira,
+                        null,
+                        seg,
+                        ordem
                     );
                 }
             });

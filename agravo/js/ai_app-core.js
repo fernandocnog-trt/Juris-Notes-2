@@ -2470,24 +2470,54 @@ window.PecaContextManager = (function () {
 
             const candidatos = [];
             paresAgravo.forEach(p => {
-                const pagIni = Number(p.inicio.pagina);
-                const pagFim = Number(p.fim.pagina);
-                if (!Number.isInteger(pagIni) || !Number.isInteger(pagFim) || pagIni <= 0 || pagFim <= 0) return;
+                const trechosValidos = (Array.isArray(p.trechos) && p.trechos.length > 0
+                    ? p.trechos
+                    : [{ inicio: p.inicio, fim: p.fim }])
+                    .map(t => {
+                        const a = Number(t?.inicio?.pagina);
+                        const b = Number(t?.fim?.pagina);
+                        if (!Number.isInteger(a) || !Number.isInteger(b) || a <= 0 || b <= 0) return null;
+                        return { min: Math.min(a, b), max: Math.max(a, b) };
+                    })
+                    .filter(Boolean);
 
-                const pinMin = Math.min(pagIni, pagFim);
-                const pinMax = Math.max(pagIni, pagFim);
+                if (trechosValidos.length === 0) return;
+
+                // Mescla apenas intervalos contíguos/sobrepostos, preservando lacunas omitidas entre trechos
+                const intervalosMesclados = [...trechosValidos]
+                    .sort((x, y) => x.min - y.min)
+                    .reduce((acc, iv) => {
+                        const ult = acc[acc.length - 1];
+                        if (ult && iv.min <= ult.max + 1) {
+                            ult.max = Math.max(ult.max, iv.max);
+                        } else {
+                            acc.push({ min: iv.min, max: iv.max });
+                        }
+                        return acc;
+                    }, []);
+
                 const atalhoKey = DOC_TIPO_RECURSO_PARA_ATALHO[p.docTipo];
 
                 _agravosInstrumento.forEach(rec => {
                     const recFim = (Number.isInteger(rec.fim) && rec.fim >= rec.inicio) ? rec.fim : rec.inicio;
-                    const overlap = Math.min(pinMax, recFim) - Math.max(pinMin, rec.inicio) + 1;
-                    if (overlap > 0) {
+                    let overlapTotal = 0;
+                    let menorDistInicio = Infinity;
+
+                    intervalosMesclados.forEach(iv => {
+                        const ov = Math.min(iv.max, recFim) - Math.max(iv.min, rec.inicio) + 1;
+                        if (ov > 0) {
+                            overlapTotal += ov;
+                            menorDistInicio = Math.min(menorDistInicio, Math.abs(rec.inicio - iv.min));
+                        }
+                    });
+
+                    if (overlapTotal > 0) {
                         candidatos.push({
                             docTipo: p.docTipo,
                             atalhoKey,
                             rec,
-                            overlap,
-                            distInicio: Math.abs(rec.inicio - pinMin)
+                            overlap: overlapTotal,
+                            distInicio: menorDistInicio
                         });
                     }
                 });
@@ -4096,19 +4126,38 @@ function identificarFaseMetodologica(docNome) {
 }
 
 /**
- * Exclui um marco de extração com segurança de estado e atualiza a UI.
+ * Exclui um marco de extração (suporta multi-trecho por segmento) e atualiza a UI.
  */
-window.excluirMarcadorExtracao = function(topicoId, docTipo, fronteira, onAfterDelete = null) {
+window.excluirMarcadorExtracao = function(
+    topicoId, docTipo, fronteira, onAfterDelete = null, segmento = null, ordemVisual = null
+) {
     const fronteiraLabel = fronteira === 'inicio' ? 'INÍCIO' : 'FIM';
-    if (!confirm(`Deseja apagar o marcador de ${fronteiraLabel} deste documento?`)) return;
+    const trechoNum = Number.isInteger(ordemVisual)
+        ? ordemVisual
+        : (Number.isInteger(segmento) && segmento > 1 ? segmento : null);
+    const segLabel = Number.isInteger(trechoNum) ? ` (Trecho ${trechoNum})` : '';
+    if (!confirm(`Deseja apagar o marcador de ${fronteiraLabel}${segLabel} deste documento?`)) return;
 
     const topico = topicos.find(t => t.id === topicoId);
     if (!topico || !topico.marcosExtracao) return;
 
     // Mutação Segura: Filtra o array preservando imutabilidade estrutural
-    topico.marcosExtracao = topico.marcosExtracao.filter(m => !(m.docTipo === docTipo && m.fronteira === fronteira));
+    topico.marcosExtracao = topico.marcosExtracao.filter(m => {
+        const mesmoDocEFronteira = m.docTipo === docTipo && m.fronteira === fronteira;
+        if (!mesmoDocEFronteira) return true;
+        if (segmento === null || !Number.isInteger(segmento)) return false;
+        return (m.segmento || 1) !== segmento;
+    });
 
-    exibirToast(`Marcador de ${fronteiraLabel} excluído.`, 'sucesso');
+    if (window.JurisPecas && typeof JurisPecas.normalizarContinua === 'function') {
+        JurisPecas.normalizarContinua(topico.marcosExtracao, docTipo);
+    }
+
+    if (window.GeneralPinsManager && typeof GeneralPinsManager.limparSugestaoSeCorresponder === 'function') {
+        GeneralPinsManager.limparSugestaoSeCorresponder(topicoId, docTipo);
+    }
+
+    exibirToast(`Marcador de ${fronteiraLabel}${segLabel} excluído.`, 'sucesso');
 
     // Atualização em Cascata (Assíncrona para não bloquear a UI)
     requestAnimationFrame(() => {
@@ -4118,6 +4167,56 @@ window.excluirMarcadorExtracao = function(topicoId, docTipo, fronteira, onAfterD
         if (typeof onAfterDelete === 'function') {
             onAfterDelete();
         } else if (window.ExportManager && typeof window.ExportManager.abrirPainelExportacao === 'function') {
+            window.ExportManager.abrirPainelExportacao({ pularGuardrail: true });
+        }
+    });
+};
+
+/**
+ * Encerra a pausa (continua: true) de uma peça própria do tópico sem adicionar mais trechos.
+ */
+window.encerrarContinuacaoExtracao = function(topicoId, docTipo, segmento = null) {
+    const topico = topicos.find(t => t.id === topicoId);
+    if (!topico || !Array.isArray(topico.marcosExtracao)) return;
+
+    const fins = topico.marcosExtracao.filter(m => m.docTipo === docTipo && m.fronteira === 'fim');
+    if (fins.length === 0) return;
+
+    const segParsed = (segmento !== null && segmento !== undefined && segmento !== '')
+        ? parseInt(segmento, 10)
+        : NaN;
+    const segAlvo = Number.isInteger(segParsed)
+        ? segParsed
+        : Math.max(...fins.map(m => m.segmento || 1));
+
+    const marcoFim = fins.find(m => (m.segmento || 1) === segAlvo);
+    if (!marcoFim) return;
+
+    delete marcoFim.continua;
+    if (window.JurisPecas && typeof JurisPecas.normalizarContinua === 'function') {
+        JurisPecas.normalizarContinua(topico.marcosExtracao, docTipo);
+    }
+
+    if (window.GeneralPinsManager && typeof GeneralPinsManager.limparSugestaoSeCorresponder === 'function') {
+        GeneralPinsManager.limparSugestaoSeCorresponder(topicoId, docTipo);
+    }
+
+    const parAtualizado = window.JurisPecas
+        ? JurisPecas.agruparPares(topico.marcosExtracao).find(p => p.docTipo === docTipo)
+        : null;
+    const aindaIncompleta = Boolean(parAtualizado && !parAtualizado.completa);
+    exibirToast(
+        aindaIncompleta
+            ? 'Continuação encerrada. Complete os trechos pendentes para liberar a exportação.'
+            : 'Continuação encerrada: peça pronta para exportação.',
+        aindaIncompleta ? 'info' : 'sucesso'
+    );
+
+    requestAnimationFrame(() => {
+        if (typeof salvarBackupAutomatico === 'function') salvarBackupAutomatico();
+        if (window.sincronizarHighlightsGerais) window.sincronizarHighlightsGerais();
+        if (window.atualizarStatusBotaoExtrator) window.atualizarStatusBotaoExtrator();
+        if (window.ExportManager && typeof window.ExportManager.abrirPainelExportacao === 'function') {
             window.ExportManager.abrirPainelExportacao({ pularGuardrail: true });
         }
     });

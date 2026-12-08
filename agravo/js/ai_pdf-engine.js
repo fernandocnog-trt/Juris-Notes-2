@@ -988,7 +988,7 @@ window.PdfEngine = (function () {
     /* ================================================
        HIGHLIGHTS E MARCAÇÕES (DOM ISOLADO)
        ================================================ */
-    function _renderizarHighlightsDaPagina(pageNum, highlightLayerDiv) {
+    function _renderizarHighlightsDaPagina(pageNum, highlightLayerDiv, cacheAgrupado = null) {
         highlightLayerDiv.innerHTML = ''; 
         const topicos = _deps.getTopicos();
         
@@ -1103,57 +1103,109 @@ window.PdfEngine = (function () {
         });
 
         // Renderização consolidada dos Alfinetes de Extração (Peças Gerais + Marcos Próprios sem duplicação)
+        // Lazy-build por página (Fix M2) com cache compartilhado em ciclos globais
         const { zoom: pageZoom, rotation: pageRot } = getPageViewState(pageNum);
         if (pageRot === 0) {
             const alfinetesDaPagina = [];
+            const podeClassificarPapel = Boolean(
+                window.JurisPecas && typeof JurisPecas.classificarPapelMarco === 'function'
+            );
 
-            (_deps.getMarcosGerais() || []).forEach(marco => {
-                if (marco.pagina === pageNum) {
+            const marcosGeraisTodos = _deps.getMarcosGerais() || [];
+            const geraisNaPagina = marcosGeraisTodos.filter(m => m.pagina === pageNum);
+            if (geraisNaPagina.length > 0) {
+                let mapaParesGerais = cacheAgrupado?.gerais || null;
+                if (!mapaParesGerais) {
+                    mapaParesGerais = window.JurisPecas
+                        ? new Map(JurisPecas.agruparPares(marcosGeraisTodos).map(p => [p.docTipo, p]))
+                        : new Map();
+                    if (cacheAgrupado) cacheAgrupado.gerais = mapaParesGerais;
+                }
+
+                geraisNaPagina.forEach(marco => {
+                    const par = mapaParesGerais.get(marco.docTipo);
+                    const papelInfo = podeClassificarPapel
+                        ? JurisPecas.classificarPapelMarco(par, marco)
+                        : {
+                            papel: marco.fronteira === 'inicio' ? 'inicio_simples' : 'fim_simples',
+                            isIntermediario: false,
+                            ordemTrecho: 1,
+                            totalTrechos: 1
+                        };
+
                     alfinetesDaPagina.push({
                         marco,
+                        papelInfo,
                         cor: '#4f46e5',
                         nomeTopico: 'Peças Gerais (Processo)',
                         isGeral: true,
                         vinculos: _deps.contarVinculosGeral(marco.docTipo)
                     });
-                }
-            });
+                });
+            }
 
             topicos.forEach(topico => {
-                if (Array.isArray(topico.marcosExtracao)) {
-                    topico.marcosExtracao.forEach(marco => {
-                        if (marco.pagina === pageNum) {
-                            alfinetesDaPagina.push({
-                                marco,
-                                cor: topico.cor,
-                                nomeTopico: topico.nome,
-                                isGeral: false,
-                                vinculos: 0
-                            });
-                        }
-                    });
+                if (!Array.isArray(topico.marcosExtracao) || topico.marcosExtracao.length === 0) return;
+                const marcosNaPagina = topico.marcosExtracao.filter(m => m.pagina === pageNum);
+                if (marcosNaPagina.length === 0) return;
+
+                let mapaParesTopico = cacheAgrupado?.porTopico?.get(topico.id) || null;
+                if (!mapaParesTopico) {
+                    mapaParesTopico = window.JurisPecas
+                        ? new Map(JurisPecas.agruparPares(topico.marcosExtracao).map(p => [p.docTipo, p]))
+                        : new Map();
+                    if (cacheAgrupado?.porTopico) cacheAgrupado.porTopico.set(topico.id, mapaParesTopico);
                 }
+
+                marcosNaPagina.forEach(marco => {
+                    const par = mapaParesTopico.get(marco.docTipo);
+                    const papelInfo = podeClassificarPapel
+                        ? JurisPecas.classificarPapelMarco(par, marco)
+                        : {
+                            papel: marco.fronteira === 'inicio' ? 'inicio_simples' : 'fim_simples',
+                            isIntermediario: false,
+                            ordemTrecho: 1,
+                            totalTrechos: 1
+                        };
+
+                    alfinetesDaPagina.push({
+                        marco,
+                        papelInfo,
+                        cor: topico.cor,
+                        nomeTopico: topico.nome,
+                        isGeral: false,
+                        vinculos: 0
+                    });
+                });
             });
 
             alfinetesDaPagina.sort((a, b) => (a.marco.offsetY || 0) - (b.marco.offsetY || 0));
 
             const ultimaPosPorColuna = [];
-            alfinetesDaPagina.forEach(({ marco, cor, nomeTopico, isGeral, vinculos }) => {
+            alfinetesDaPagina.forEach(({ marco, papelInfo, cor, nomeTopico, isGeral, vinculos }) => {
                 const topPx = marco.offsetY * pageZoom;
                 let coluna = 0;
-                while (ultimaPosPorColuna[coluna] !== undefined && Math.abs(topPx - ultimaPosPorColuna[coluna]) < 22) {
+                while (ultimaPosPorColuna[coluna] !== undefined && Math.abs(topPx - ultimaPosPorColuna[coluna]) < 24) {
                     coluna++;
                 }
                 ultimaPosPorColuna[coluna] = topPx;
 
                 const pin = document.createElement('div');
-                pin.className = isGeral ? 'pdf-extrator-pin pdf-extrator-pin--geral' : 'pdf-extrator-pin';
+                const classes = ['pdf-extrator-pin'];
+                if (isGeral) classes.push('pdf-extrator-pin--geral');
+                if (papelInfo.isIntermediario) classes.push('pdf-extrator-pin--intermediario');
+
+                pin.className = classes.join(' ');
                 pin.style.top = `${topPx}px`;
-                pin.style.left = `${4 + (coluna * 26)}px`;
-                pin.style.borderColor = cor;
+                // Passo de 28px (coluna 0 permanece em 4px — zero delta visual sem colisão)
+                pin.style.left = `${4 + (coluna * 28)}px`;
+                // Fix M1: borda grafite sutil aplicada pelo JS sem depender de !important no CSS
+                pin.style.borderColor = papelInfo.isIntermediario ? 'rgba(15, 23, 42, 0.28)' : cor;
                 pin.style.color = cor;
 
                 pin.dataset.tooltipFronteira = marco.fronteira;
+                pin.dataset.tooltipPapel = papelInfo.papel;
+                pin.dataset.tooltipTrecho = String(papelInfo.ordemTrecho);
                 pin.dataset.tooltipDoc = marco.docTipo;
                 if (marco.docLabel) pin.dataset.tooltipDocLabel = marco.docLabel;
                 pin.dataset.tooltipTopico = nomeTopico;
@@ -1194,12 +1246,13 @@ window.PdfEngine = (function () {
     }
 
     function sincronizarHighlightsGerais() {
+        const cacheAgrupado = { gerais: null, porTopico: new Map() };
         document.querySelectorAll('.pdf-page-container').forEach(container => {
             if (container.dataset.loaded === 'true') {
-                const pageNum = parseInt(container.dataset.pageNumber);
+                const pageNum = parseInt(container.dataset.pageNumber, 10);
                 const highlightLayerDiv = container.querySelector('.highlightLayer');
                 if (highlightLayerDiv) {
-                    _renderizarHighlightsDaPagina(pageNum, highlightLayerDiv);
+                    _renderizarHighlightsDaPagina(pageNum, highlightLayerDiv, cacheAgrupado);
                 }
             }
         });
