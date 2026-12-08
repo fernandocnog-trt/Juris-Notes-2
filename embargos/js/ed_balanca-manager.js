@@ -36,7 +36,13 @@ window.BalancaManager = (function() {
                 if (data.html && typeof data.html === 'string') {
                     htmlState = data.html;
                     _renderIframeWithBridge(htmlState, true);
-                    if (typeof window.salvarBackupAutomatico === 'function') window.salvarBackupAutomatico();
+                    atualizarInterface();
+                    if (typeof window.salvarBackupAutomatico === 'function') {
+                        window.salvarBackupAutomatico();
+                    }
+                    if (typeof window.exibirToast === 'function') {
+                        window.exibirToast('Dossiê vinculado com sucesso!', 'sucesso');
+                    }
                 }
                 break;
                 
@@ -92,7 +98,9 @@ window.BalancaManager = (function() {
             const parser = new DOMParser();
             const doc = parser.parseFromString(rawHtml, 'text/html');
             doc.documentElement.setAttribute('data-theme', obterTemaModulo());
-            
+
+            doc.querySelectorAll('#jn-ipc-bridge').forEach(el => el.remove());
+
             // Script da Ponte (Roda no contexto isolado do iframe)
             const bridgeScript = doc.createElement('script');
             bridgeScript.id = 'jn-ipc-bridge';

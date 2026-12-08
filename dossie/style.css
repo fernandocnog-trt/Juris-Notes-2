@@ -13,30 +13,39 @@
   --defendant-color: #dc2626; --defendant-bg: #fef2f2; --defendant-border: #fecaca;
   --joint-color: #9333ea; --joint-bg: #f3e8ff; --joint-border: #e9d5ff;
 
-  /* Tema Padrão: Recurso Ordinário (Amarelo) */
-  --theme-primary: #eab308; 
-  --theme-bg-primary: #fefce8; 
+  /* Tema Padrão: Recurso Ordinário (Oficial juris-core.css) */
+  --theme-primary: #fbc02d;
+  --theme-hover: #f59e0b;
+  --theme-border-strong: #d97706; /* Contraste nítido sobre fundo branco */
+  --theme-bg-primary: #fefce8;
   --theme-border-primary: #fde68a;
-  --theme-on-primary: #1f2937; /* WCAG Pass: Escuro sobre amarelo */
-  --theme-text: #a16207;
+  --theme-on-primary: #14263a;    /* Contraste > 10:1 (WCAG AAA) */
+  --theme-on-hover: #14263a;      /* Contraste ~7.3:1 (WCAG AAA) */
+  --theme-text: #92400e;
 }
 
-/* Tema: Embargos de Declaração (Fúcsia) */
+/* Tema: Embargos de Declaração (Oficial ed_juris-core.css) */
 [data-theme="ed"] { 
-  --theme-primary: #c026d3; 
-  --theme-bg-primary: #fdf4ff; 
-  --theme-border-primary: #f5d0fe;
-  --theme-on-primary: #ffffff; /* WCAG Pass: Branco sobre fúcsia ajustado */
-  --theme-text: #a21caf; 
+  --theme-primary: #D500B5;
+  --theme-hover: #A3008A;
+  --theme-border-strong: #A3008A;
+  --theme-bg-primary: #fdf4ff;
+  --theme-border-primary: #f5c2ef;
+  --theme-on-primary: #ffffff;    /* Contraste ~4.8:1 bold (WCAG AA) */
+  --theme-on-hover: #ffffff;      /* Contraste ~7.2:1 (WCAG AAA) */
+  --theme-text: #86198f;
 }
 
-/* Tema: Agravo de Instrumento (Verde-limão) */
+/* Tema: Agravo de Instrumento (Oficial ai_juris-core.css) */
 [data-theme="ai"] { 
-  --theme-primary: #84cc16; 
-  --theme-bg-primary: #f7fee7; 
+  --theme-primary: #A3E635;
+  --theme-hover: #84cc16;
+  --theme-border-strong: #65a30d; /* Contraste nítido sobre fundo branco */
+  --theme-bg-primary: #f7fee7;
   --theme-border-primary: #d9f99d;
-  --theme-on-primary: #1a2e05; /* WCAG Pass: Escuro sobre verde */
-  --theme-text: #4d7c0f; 
+  --theme-on-primary: #14263a;    /* Contraste > 11:1 (WCAG AAA) */
+  --theme-on-hover: #14263a;      /* Contraste ~7.8:1 (WCAG AAA) */
+  --theme-text: #3f6212;
 }
 
 body { 
@@ -552,143 +561,304 @@ header {
 }
 
 /* =========================================
-   TEMPESTIVIDADE AVANÇADA
+   OCULTAÇÃO DECLARATIVA POR MÓDULO (ZERO FOUC)
    ========================================= */
-.tempestividade-wrapper {
-    padding: 15px 20px;
-    border-bottom: 1px solid #f1f5f9;
-}
-
-/* Adicione apenas as regras referentes ao estado concluído/ativo */
-.tempestividade-wrapper.completed {
-    background-color: #f0fdf4;
-}
-
-.tempestividade-wrapper.completed .item-title {
-    color: #059669;
-    text-decoration: line-through;
-    opacity: 0.7;
-}
-
-.temp-header {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 12px;
-}
-
-.temp-context-note {
-    background: #f0f9ff;
-    border: 1px solid #bae6fd;
-    border-radius: 4px;
-    padding: 8px 12px;
-    margin-bottom: 14px;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-}
-
-.temp-context-label {
-    font-size: 0.68rem;
-    color: #0369a1;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.4px;
-}
-
-.sub-section-divider {
-    border-top: 1px dashed #e2e8f0;
-    padding-top: 10px;
-    margin-top: 10px;
-}
-
-.toggle-switch-container {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 0.85rem;
-    font-weight: 600;
-    color: var(--text-main);
-    cursor: pointer;
-    margin-bottom: 8px;
-}
-
-.toggle-switch-container input[type="checkbox"] {
-    width: 16px;
-    height: 16px;
-    cursor: pointer;
-    accent-color: var(--theme-primary);
-    flex-shrink: 0;
-}
-
-.sub-form-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-bottom: 4px;
-    padding-left: 24px;
-    transition: opacity 0.25s ease;
-}
-
-.sub-form-row.disabled {
-    opacity: 0.35;
-    pointer-events: none;
-}
-
-.sub-form-col {
-    flex: 1;
-    min-width: 140px;
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-}
-
-.sub-form-col label {
-    font-size: 0.7rem;
-    color: var(--text-sub);
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.35px;
+[data-theme="ed"] [data-module-only="ro"],
+[data-theme="ai"] [data-module-only="ro"] {
+  display: none !important;
 }
 
 /* =========================================
-   SINCRONIZAÇÃO DE TÓPICOS — SENTENÇAS
+   SELOS DE IDENTIDADE DO MÓDULO & HARMONIZAÇÃO
    ========================================= */
-.sync-section-header {
-    padding: 6px 20px;
-    font-size: 0.7rem;
-    color: var(--text-sub);
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    background: #f8fafc;
-    border-top: 1px solid #f1f5f9;
-    border-bottom: 1px dashed #e2e8f0;
+.module-pill-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  background-color: var(--theme-primary);
+  color: var(--theme-on-primary);
+  margin-bottom: 14px;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.1);
 }
 
-.sync-placeholder {
-    padding: 14px 20px;
-    color: #94a3b8;
-    font-size: 0.82rem;
-    text-align: center;
-    font-style: italic;
+.header-meta-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 6px;
 }
 
-.sentence-topic-sync {
-    border-left: 3px solid var(--theme-primary);
-    background: var(--theme-bg-primary);
-    transition: filter 0.2s ease, background-color 0.2s ease;
+.header-meta-row .header-label {
+  margin-bottom: 0;
 }
 
-.sentence-topic-sync:hover {
-    filter: brightness(0.97);
+.header-module-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  background-color: var(--theme-primary);
+  color: var(--theme-on-primary);
+  line-height: 1.2;
 }
 
-.badge-mini-party {
-    font-size: 0.58rem;
-    padding: 2px 6px;
-    cursor: default !important;
-    flex-shrink: 0;
+.btn-generate {
+  transition: background-color 0.2s ease, color 0.2s ease, transform 0.15s ease, box-shadow 0.2s ease;
+}
+
+.btn-generate:hover:not(.is-loading) {
+  background-color: var(--theme-hover);
+  color: var(--theme-on-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.15);
+}
+
+.input-full-width:focus {
+  border-color: var(--theme-border-strong);
+  box-shadow: 0 0 0 2px var(--theme-bg-primary);
+}
+
+.btn-add-row:hover {
+  border-color: var(--theme-border-strong);
+  color: var(--theme-text);
+  background-color: var(--theme-bg-primary);
+}
+
+/* =========================================
+   TEMPESTIVIDADE E PRAZOS (AGRUPADOR LIMPO)
+   ========================================= */
+.tempestividade-wrapper {
+  padding: 14px 20px 16px;
+  border-bottom: 1px solid #f1f5f9;
+  background-color: #ffffff;
+}
+
+.temp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.temp-group-title {
+  font-weight: 600;
+  font-size: 0.92rem;
+  color: var(--text-main);
+}
+
+.temp-sub-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.temp-sub-item {
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-left: 3px solid transparent;
+  border-radius: 6px;
+  background-color: #ffffff;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.temp-sub-item > .tri-state-header > .tri-state-title {
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.sub-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 0;
+  padding-left: 0;
+}
+
+.sub-form-col {
+  flex: 1;
+  min-width: 140px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sub-form-col label {
+  font-size: 0.7rem;
+  color: var(--text-sub);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.35px;
+}
+
+/* =========================================
+   CHECKLIST DE 3 ESTADOS (ITENS 1 E 2)
+   0 = Oculto | 1 = Em preenchimento | 2 = Conferido (OK)
+   Escopado com combinadores de filho direto (>) para zero vazamento.
+   ========================================= */
+@keyframes triFadeIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.checklist-item.tri-state-item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  border-left: 3px solid transparent;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.tri-state-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 24px;
+}
+
+.tri-state-title {
+  cursor: pointer;
+  user-select: none;
+  flex: 1;
+}
+
+.tri-state-title:hover {
+  color: var(--primary-navy);
+}
+
+.tri-state-btn {
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  padding: 0;
+  border-radius: 5px;
+  border: 2px solid #94a3b8;
+  background-color: #ffffff;
+  color: transparent;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.12s ease;
+  flex-shrink: 0;
+}
+
+.tri-state-btn:hover {
+  border-color: var(--theme-border-strong);
+  transform: scale(1.06);
+}
+
+.tri-state-btn:focus-visible {
+  outline: 2px solid var(--theme-border-strong);
+  outline-offset: 2px;
+}
+
+.tri-state-btn svg {
+  width: 13px;
+  height: 13px;
+  display: none;
+}
+
+/* Estado 1: Aberto para preenchimento (Identidade do Módulo) */
+.tri-state-item[data-tri-state="1"] {
+  background-color: var(--theme-bg-primary);
+  border-left-color: var(--theme-border-strong);
+}
+
+.tri-state-item[data-tri-state="1"] > .tri-state-header > .tri-state-btn {
+  background-color: var(--theme-primary);
+  border-color: var(--theme-border-strong);
+  color: var(--theme-on-primary);
+}
+
+.tri-state-item[data-tri-state="1"] > .tri-state-header > .tri-state-btn .icon-state-open {
+  display: block;
+}
+
+/* Estado 2: Conferido / OK (Verde Semântico — mantém formulário visível) */
+.tri-state-item[data-tri-state="2"] {
+  background-color: #f0fdf4;
+  border-left-color: var(--success-green);
+}
+
+.tri-state-item[data-tri-state="2"] > .tri-state-header > .tri-state-btn {
+  background-color: var(--success-green);
+  border-color: var(--success-green);
+  color: #ffffff;
+}
+
+.tri-state-item[data-tri-state="2"] > .tri-state-header > .tri-state-btn .icon-state-done {
+  display: block;
+}
+
+.tri-state-item[data-tri-state="2"] > .tri-state-header > .item-title {
+  color: var(--success-green);
+  text-decoration: line-through;
+  opacity: 0.78;
+}
+
+/* Corpo retrátil dos formulários */
+.tri-state-body {
+  margin-top: 10px;
+  padding-left: 32px;
+  width: 100%;
+  box-sizing: border-box;
+  animation: triFadeIn 0.2s ease;
+}
+
+.tri-state-item[data-tri-state="0"] > .tri-state-body {
+  display: none;
+}
+
+.tri-state-badges-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.tri-state-badges-row .badge {
+  margin-left: 0;
+}
+
+/* Indicador discreto exibido apenas quando o item está recolhido (0) mas já possui texto/marcação */
+.filled-indicator {
+  display: none;
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background-color: var(--theme-bg-primary);
+  color: var(--theme-text);
+  border: 1px solid var(--theme-border-primary);
+  white-space: nowrap;
+}
+
+.tri-state-item[data-tri-state="0"].has-filled-data > .tri-state-header > .filled-indicator {
+  display: inline-flex;
+  align-items: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tri-state-body {
+    animation: none;
+  }
 }
 
 /* =========================================

@@ -44,12 +44,13 @@
            root.setAttribute('data-theme', finalTheme);
        })();
    </script>
-    <link rel="stylesheet" href="style.css" id="main-css">
+    <link rel="stylesheet" href="style.css?v=2.0.0" id="main-css">
 </head>
 <body>
 
     <div id="json-importer">
-        <h2 style="color: #0f172a; margin-bottom: 10px;">Gerador de Dossiê Recursal</h2>
+        <div class="module-pill-badge" id="importer-module-badge">Recurso Ordinário</div>
+        <h2 id="importer-title" style="color: #0f172a; margin-bottom: 10px;">Gerador de Dossiê Recursal</h2>
         <p style="color: #64748b; margin-bottom: 20px;">Cole o JSON gerado pelo Gemini abaixo:</p>
         <textarea id="json-input" placeholder='Cole o JSON aqui...'></textarea>
         
@@ -79,13 +80,14 @@
         
         <header>
             <div class="header-content">
-                <small class="header-label">TRIBUNAL REGIONAL DO TRABALHO - PORTÁTIL</small>
+                <div class="header-meta-row">
+                    <small class="header-label">TRIBUNAL REGIONAL DO TRABALHO - PORTÁTIL</small>
+                    <span class="header-module-pill" id="header-module-badge">Recurso Ordinário</span>
+                </div>
                 <input type="text" id="process-id" class="header-input-processo" placeholder="Nº do Processo (Preencha Manualmente)" autocomplete="off" oninput="this.setAttribute('value', this.value);">
                 <input type="text" id="parties-display" class="header-input-partes" placeholder="Partes: Recorrente x Recorrido (Preencha Manualmente)" autocomplete="off" oninput="this.setAttribute('value', this.value);">
             </div>
             <div class="header-actions" style="display: flex; align-items: center; gap: 20px;">
-                <!-- Contador removido -->
-                
                 <button id="btn-save-minimal" class="btn-save-minimal" onclick="triggerSave(this)" title="Salvar Dossiê Localmente">
                     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
@@ -96,78 +98,113 @@
             </div>
         </header>
 
-        <div class="section-title">1. Informações sobre Sentenças</div>
-        <div class="checklist-container" id="sentences-list">
+        <!-- SEÇÃO 1: EXCLUSIVA DE RO (Ocultada via CSS sem FOUC e removida fisicamente no export em ED/AI) -->
+        <div class="section-title" id="section-title-sentences" data-section-key="sentences" data-module-only="ro">
+            <span class="section-num">1.</span> Informações sobre Sentenças
+        </div>
+        <div class="checklist-container" id="sentences-list" data-module-only="ro">
 
-            <div class="checklist-item" style="flex-wrap: wrap; align-items: flex-start;">
-                <input type="checkbox" class="chk-input" style="margin-top: 5px;" onchange="toggleRow(this);">
-                <div class="item-content" style="flex-direction: column; align-items: flex-start; gap: 6px;">
-                    <div style="display: flex; align-items: center; gap: 10px;">
-                        <span class="item-title">Qual foi o resultado global da sentença?</span>
+            <div class="checklist-item tri-state-item" data-tri-state="0">
+                <div class="tri-state-header">
+                    <button type="button" class="tri-state-btn" role="checkbox" aria-checked="false" onclick="cycleTriState(this)" title="Clique para abrir o formulário">
+                        <svg class="icon-state-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                        <svg class="icon-state-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                    </button>
+                    <span class="item-title tri-state-title" onclick="openTriStateFromTitle(this)">Qual foi o resultado global da sentença?</span>
+                    <span class="filled-indicator">Preenchido</span>
+                </div>
+                <div class="tri-state-body">
+                    <div class="tri-state-badges-row">
                         <span class="badge badge-procedente" onclick="rotateSentenceBadge(this);" title="Clique para alternar o resultado">PROCEDENTE</span>
                     </div>
                     <div class="input-block-wrapper">
-                        <input type="text" class="input-details input-full-width" placeholder="Digite observações gerais aqui..." oninput="this.setAttribute('value', this.value);">
+                        <input type="text" class="input-details input-full-width" placeholder="Digite observações gerais aqui..." oninput="this.setAttribute('value', this.value); updateFilledIndicator(this.closest('.tri-state-item'));">
                     </div>
                 </div>
             </div>
 
-            <!-- Acordeão dinâmico removido -->
-
-            <div class="checklist-item" style="flex-wrap: wrap; align-items: flex-start;">
-                <input type="checkbox" class="chk-input" style="margin-top: 5px;" onchange="toggleRow(this);">
-                <div class="item-content" style="flex-direction: column; align-items: flex-start; gap: 6px;">
-                    <div style="display: flex; align-items: center; gap: 10px;">
-                        <span class="item-title">Justiça gratuita?</span>
+            <div class="checklist-item tri-state-item" data-tri-state="0">
+                <div class="tri-state-header">
+                    <button type="button" class="tri-state-btn" role="checkbox" aria-checked="false" onclick="cycleTriState(this)" title="Clique para abrir o formulário">
+                        <svg class="icon-state-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                        <svg class="icon-state-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                    </button>
+                    <span class="item-title tri-state-title" onclick="openTriStateFromTitle(this)">Justiça gratuita?</span>
+                    <span class="filled-indicator">Preenchido</span>
+                </div>
+                <div class="tri-state-body">
+                    <div class="tri-state-badges-row">
                         <span class="badge badge-sim" onclick="rotateSimNaoBadge(this);" title="Clique para alternar entre SIM e NÃO">SIM</span>
                     </div>
                     <div class="input-block-wrapper">
-                        <input type="text" class="input-details input-full-width" placeholder="Observações sobre justiça gratuita..." oninput="this.setAttribute('value', this.value);">
+                        <input type="text" class="input-details input-full-width" placeholder="Observações sobre justiça gratuita..." oninput="this.setAttribute('value', this.value); updateFilledIndicator(this.closest('.tri-state-item'));">
                     </div>
                 </div>
             </div>
 
-            <div class="checklist-item" style="flex-wrap: wrap; align-items: flex-start;">
-                <input type="checkbox" class="chk-input" style="margin-top: 5px;" onchange="toggleRow(this);">
-                <div class="item-content" style="flex-direction: column; align-items: flex-start; gap: 6px;">
-                    <div style="display: flex; align-items: center; gap: 10px;">
-                        <span class="item-title">Sentença de embargos de declaração?</span>
+            <div class="checklist-item tri-state-item" data-tri-state="0">
+                <div class="tri-state-header">
+                    <button type="button" class="tri-state-btn" role="checkbox" aria-checked="false" onclick="cycleTriState(this)" title="Clique para abrir o formulário">
+                        <svg class="icon-state-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                        <svg class="icon-state-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                    </button>
+                    <span class="item-title tri-state-title" onclick="openTriStateFromTitle(this)">Sentença de embargos de declaração?</span>
+                    <span class="filled-indicator">Preenchido</span>
+                </div>
+                <div class="tri-state-body">
+                    <div class="tri-state-badges-row">
                         <span class="badge badge-sim" onclick="rotateSimNaoBadge(this);" title="Clique para alternar entre SIM e NÃO">SIM</span>
                         <span class="badge badge-acolhido badge-resultado-embargo" onclick="rotateEmbargoBadge(this);" title="Clique para alternar o resultado">ACOLHIDO</span>
                     </div>
                     <div class="input-block-wrapper">
-                        <input type="text" class="input-details input-full-width" placeholder="Observações dos embargos de declaração..." oninput="this.setAttribute('value', this.value);">
+                        <input type="text" class="input-details input-full-width" placeholder="Observações dos embargos de declaração..." oninput="this.setAttribute('value', this.value); updateFilledIndicator(this.closest('.tri-state-item'));">
                     </div>
                 </div>
             </div>
 
         </div>
 
-        <div class="section-title">2. Admissibilidade & Pressupostos</div>
+        <!-- SEÇÃO 2 (Torna-se 1. em ED e AI) -->
+        <div class="section-title" id="section-title-admissibility" data-section-key="admissibility">
+            <span class="section-num">2.</span> Admissibilidade & Pressupostos
+        </div>
         <div class="checklist-container" id="admissibility-list">
             <div id="adm-general"></div>
             
-            <div class="checklist-item representation-row" id="rep-row-main" style="display:block;">
-                <div style="width: 100%;">
-                    <div style="font-weight: 600; font-size: 0.9rem; margin-bottom: 8px; color: #334155;">Representação Processual</div>
+            <div class="checklist-item representation-row tri-state-item" id="rep-row-main" data-tri-state="0">
+                <div class="tri-state-header">
+                    <button type="button" class="tri-state-btn" role="checkbox" aria-checked="false" onclick="cycleTriState(this)" title="Clique para abrir o formulário">
+                        <svg class="icon-state-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                        <svg class="icon-state-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                    </button>
+                    <span class="item-title tri-state-title" onclick="openTriStateFromTitle(this)">Representação Processual</span>
+                    <span class="filled-indicator">Preenchido</span>
+                </div>
+                <div class="tri-state-body">
                     <div class="rep-grid">
                         <div class="rep-col">
                             <label class="rep-label"><input type="checkbox" class="chk-input" id="chk-rep-autor" onchange="checkRepStatus()"> Autor:</label>
-                            <input type="text" class="input-details" id="input-rep-autor" placeholder="ID Procuração..." oninput="this.setAttribute('value', this.value);">
+                            <input type="text" class="input-details" id="input-rep-autor" placeholder="ID Procuração..." oninput="this.setAttribute('value', this.value); updateFilledIndicator(this.closest('.tri-state-item'));">
                         </div>
                         <div class="rep-col">
                             <label class="rep-label"><input type="checkbox" class="chk-input" id="chk-rep-reu" onchange="checkRepStatus()"> Réu:</label>
-                            <input type="text" class="input-details" id="input-rep-reu" placeholder="ID Procuração..." oninput="this.setAttribute('value', this.value);">
+                            <input type="text" class="input-details" id="input-rep-reu" placeholder="ID Procuração..." oninput="this.setAttribute('value', this.value); updateFilledIndicator(this.closest('.tri-state-item'));">
                         </div>
                     </div>
                 </div>
             </div>
         </div>
 
-        <div class="section-title">3. Painel de Temas Vinculantes</div>
+        <!-- SEÇÃO 3 (Torna-se 2. em ED e AI) -->
+        <div class="section-title" id="section-title-themes" data-section-key="themes">
+            <span class="section-num">3.</span> Painel de Temas Vinculantes
+        </div>
         <div id="theme-panel"></div>
 
-        <div class="section-title" id="secao-trilha-julgamento">4. Trilha de Julgamento (Arraste para Reordenar)</div>
+        <!-- SEÇÃO 4 (Torna-se 3. em ED e AI; ID preservado para rolagem automática) -->
+        <div class="section-title" id="secao-trilha-julgamento" data-section-key="trail">
+            <span class="section-num">4.</span> Trilha de Julgamento (Arraste para Reordenar)
+        </div>
         <div class="checklist-container" id="sortable-list"></div>
 
         <button class="btn-add-row btn-add-topic" onclick="addNewTopic()">
@@ -195,6 +232,6 @@
     </div>
 
     <script src="versions.js"></script>
-    <script src="script.js"></script>
+    <script src="script.js?v=2.0.0" id="dossie-app-script"></script>
 </body>
 </html>

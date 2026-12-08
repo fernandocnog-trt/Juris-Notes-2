@@ -21,6 +21,274 @@ const SVG_INDENT = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" 
 
 const SVG_OUTDENT = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>`;
 
+const SVG_TRI_STATE_BTN = `
+    <svg class="icon-state-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+    <svg class="icon-state-done" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
+`;
+
+const DOSSIE_CONFIG = {
+    ro: {
+        code: 'RO',
+        label: 'Recurso Ordinário',
+        importerTitle: 'Gerador de Dossiê Recursal',
+        filePrefix: 'dossie',
+        showSentences: true,
+        showPreparo: true,
+        tempestividadeBlocks: [
+            {
+                id: 'ed',
+                title: 'Embargos de Declaração',
+                prazoLabel: 'Prazo ED',
+                prazoPlaceholder: 'Ex: 05 dias úteis',
+                autoraLabel: 'Data ED — Parte Autora',
+                reLabel: 'Data ED — Parte Ré'
+            },
+            {
+                id: 'ro',
+                title: 'Recurso Ordinário',
+                prazoLabel: 'Prazo Recursal (Comum)',
+                prazoPlaceholder: 'Ex: 08 dias úteis',
+                autoraLabel: 'Data Recurso — Parte Autora',
+                reLabel: 'Data Recurso — Parte Ré'
+            },
+            {
+                id: 'cr',
+                title: 'Contrarrazões',
+                prazoLabel: 'Prazo das Contrarrazões',
+                prazoPlaceholder: 'Ex: 08 dias úteis',
+                autoraLabel: 'Data CR — Parte Autora',
+                reLabel: 'Data CR — Parte Ré'
+            }
+        ]
+    },
+    ed: {
+        code: 'ED',
+        label: 'Embargos de Declaração',
+        importerTitle: 'Gerador de Dossiê — Embargos de Declaração',
+        filePrefix: 'dossie_ed',
+        showSentences: false,
+        showPreparo: false,
+        tempestividadeBlocks: [
+            {
+                id: 'ed',
+                title: 'Embargos de Declaração',
+                prazoLabel: 'Prazo ED',
+                prazoPlaceholder: 'Ex: 05 dias úteis',
+                autoraLabel: 'Data ED — Parte Autora',
+                reLabel: 'Data ED — Parte Ré'
+            },
+            {
+                id: 'cr-ed',
+                title: 'Contrarrazões aos Embargos de Declaração',
+                prazoLabel: 'Prazo das Contrarrazões',
+                prazoPlaceholder: 'Ex: 05 dias úteis',
+                autoraLabel: 'Data CR — Parte Autora',
+                reLabel: 'Data CR — Parte Ré'
+            }
+        ]
+    },
+    ai: {
+        code: 'AI',
+        label: 'Agravo de Instrumento',
+        importerTitle: 'Gerador de Dossiê — Agravo de Instrumento',
+        filePrefix: 'dossie_ai',
+        showSentences: false,
+        showPreparo: false,
+        tempestividadeBlocks: [
+            {
+                id: 'ai',
+                title: 'Agravo de Instrumento',
+                prazoLabel: 'Prazo AI',
+                prazoPlaceholder: 'Ex: 08 dias úteis',
+                autoraLabel: 'Data AI — Parte Autora',
+                reLabel: 'Data AI — Parte Ré'
+            },
+            {
+                id: 'cm-ai',
+                title: 'Contraminuta ao Agravo de Instrumento',
+                prazoLabel: 'Prazo da Contraminuta',
+                prazoPlaceholder: 'Ex: 08 dias úteis',
+                autoraLabel: 'Data Contraminuta — Parte Autora',
+                reLabel: 'Data Contraminuta — Parte Ré'
+            }
+        ]
+    }
+};
+
+function escapeHtml(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function getActiveModuleKey() {
+    const theme = (document.documentElement.getAttribute('data-theme') || 'ro').toLowerCase();
+    return DOSSIE_CONFIG[theme] ? theme : 'ro';
+}
+
+function getActiveModuleConfig() {
+    return DOSSIE_CONFIG[getActiveModuleKey()];
+}
+
+// Idempotente: segura para execução no gerador, na reidratação de backups e em SYNC_TOPICS
+function applyModuleUI() {
+    const cfg = getActiveModuleConfig();
+
+    const importerBadge = document.getElementById('importer-module-badge');
+    if (importerBadge) importerBadge.textContent = cfg.label;
+
+    const importerTitle = document.getElementById('importer-title');
+    if (importerTitle) importerTitle.textContent = cfg.importerTitle;
+
+    const headerBadge = document.getElementById('header-module-badge');
+    if (headerBadge) headerBadge.textContent = cfg.label;
+
+    document.querySelectorAll('[data-module-only="ro"]').forEach(el => {
+        el.hidden = !cfg.showSentences;
+    });
+
+    // Renumeração sequencial das seções visíveis (1..4 em RO; 1..3 em ED/AI)
+    let sectionIndex = 1;
+    document.querySelectorAll('.section-title[data-section-key]').forEach(titleEl => {
+        const isRoOnly = titleEl.getAttribute('data-module-only') === 'ro';
+        if (isRoOnly && !cfg.showSentences) return;
+
+        const numSpan = titleEl.querySelector('.section-num');
+        if (numSpan) {
+            numSpan.textContent = `${sectionIndex}.`;
+        }
+        sectionIndex++;
+    });
+
+    syncAllFilledIndicators();
+}
+
+// --- MOTOR DE CHECKLIST EM 3 ESTADOS (0 = Oculto | 1 = Aberto | 2 = Conferido OK) ---
+const TRI_STATE_TOOLTIPS = {
+    0: 'Clique para abrir o formulário',
+    1: 'Em preenchimento — clique novamente para marcar como conferido (OK)',
+    2: 'Conferido (OK) — clique para recolher (dados mantidos)'
+};
+
+function setTriState(itemEl, nextState, options = {}) {
+    if (!itemEl) return;
+    const state = [0, 1, 2].includes(nextState) ? nextState : 0;
+
+    itemEl.setAttribute('data-tri-state', String(state));
+    itemEl.classList.toggle('completed', state === 2);
+
+    if (options.isAutoOk && state === 2) {
+        itemEl.setAttribute('data-auto-ok', 'true');
+    } else {
+        itemEl.removeAttribute('data-auto-ok');
+    }
+
+    const btn = itemEl.querySelector(':scope > .tri-state-header > .tri-state-btn');
+    if (btn) {
+        const ariaValue = state === 2 ? 'true' : (state === 1 ? 'mixed' : 'false');
+        btn.setAttribute('aria-checked', ariaValue);
+        btn.setAttribute('title', TRI_STATE_TOOLTIPS[state]);
+    }
+
+    updateFilledIndicator(itemEl);
+
+    if (state === 1 && options.focusInput) {
+        const firstInput = itemEl.querySelector(':scope > .tri-state-body input[type="text"]:not(:disabled)');
+        if (firstInput) firstInput.focus();
+    }
+}
+
+window.cycleTriState = function(btn) {
+    const item = btn?.closest('.tri-state-item');
+    if (!item) return;
+    const current = parseInt(item.getAttribute('data-tri-state') || '0', 10);
+    const next = (current + 1) % 3;
+    setTriState(item, next, { focusInput: next === 1, isAutoOk: false });
+};
+
+window.openTriStateFromTitle = function(titleEl) {
+    const item = titleEl?.closest('.tri-state-item');
+    if (!item) return;
+    const btn = item.querySelector(':scope > .tri-state-header > .tri-state-btn');
+    if (btn) window.cycleTriState(btn);
+};
+
+window.updateFilledIndicator = function(itemEl) {
+    if (!itemEl) return;
+    const body = itemEl.querySelector(':scope > .tri-state-body');
+    if (!body) return;
+
+    const hasText = Array.from(body.querySelectorAll('input[type="text"], textarea')).some(el => {
+        const val = (el.value || '').trim();
+        return val !== '' && val !== 'N/A';
+    });
+    const hasChecked = Array.from(body.querySelectorAll('input[type="checkbox"]')).some(el => el.checked);
+
+    itemEl.classList.toggle('has-filled-data', hasText || hasChecked);
+};
+
+function syncAllFilledIndicators() {
+    document.querySelectorAll('.tri-state-item').forEach(item => updateFilledIndicator(item));
+}
+
+function renderTempestividadeSubBlock(block) {
+    return `
+        <div class="temp-sub-item tri-state-item" id="sub-temp-${block.id}" data-tri-state="0">
+            <div class="tri-state-header">
+                <button type="button" class="tri-state-btn" role="checkbox" aria-checked="false" onclick="cycleTriState(this)" title="${TRI_STATE_TOOLTIPS[0]}">
+                    ${SVG_TRI_STATE_BTN}
+                </button>
+                <span class="item-title tri-state-title" onclick="openTriStateFromTitle(this)">${escapeHtml(block.title)}</span>
+                <span class="filled-indicator">Preenchido</span>
+            </div>
+            <div class="tri-state-body">
+                <div class="sub-form-row">
+                    <div class="sub-form-col">
+                        <label>${escapeHtml(block.prazoLabel)}</label>
+                        <input type="text" class="input-details input-full-width" placeholder="${escapeHtml(block.prazoPlaceholder)}" oninput="this.setAttribute('value', this.value); updateFilledIndicator(this.closest('.tri-state-item'));">
+                    </div>
+                    <div class="sub-form-col">
+                        <label>${escapeHtml(block.autoraLabel)}</label>
+                        <input type="text" class="input-details input-full-width" placeholder="DD/MM/AAAA" oninput="this.setAttribute('value', this.value); updateFilledIndicator(this.closest('.tri-state-item'));">
+                    </div>
+                    <div class="sub-form-col">
+                        <label>${escapeHtml(block.reLabel)}</label>
+                        <input type="text" class="input-details input-full-width" placeholder="DD/MM/AAAA" oninput="this.setAttribute('value', this.value); updateFilledIndicator(this.closest('.tri-state-item'));">
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function createTriStateRowHTML(title, value = '') {
+    const safeTitle = escapeHtml(title);
+    const safeValue = escapeHtml(value);
+    const hasDataClass = safeValue.trim() !== '' ? 'has-filled-data' : '';
+
+    return `
+        <div class="checklist-item tri-state-item ${hasDataClass}" data-tri-state="0">
+            <div class="tri-state-header">
+                <button type="button" class="tri-state-btn" role="checkbox" aria-checked="false" onclick="cycleTriState(this)" title="${TRI_STATE_TOOLTIPS[0]}">
+                    ${SVG_TRI_STATE_BTN}
+                </button>
+                <span class="item-title tri-state-title" onclick="openTriStateFromTitle(this)">${safeTitle}</span>
+                <span class="filled-indicator">Preenchido</span>
+            </div>
+            <div class="tri-state-body">
+                <div class="input-block-wrapper">
+                    <input type="text" class="input-details input-full-width" 
+                           value="${safeValue}" 
+                           placeholder="Digite observações aqui..."
+                           oninput="this.setAttribute('value', this.value); updateFilledIndicator(this.closest('.tri-state-item'));">
+                </div>
+            </div>
+        </div>`;
+}
+
 // --- 1. NORMALIZAÇÃO E TRADUTOR FLEXÍVEL ---
 function normalizeData(data) {
     const mapping = {
@@ -114,6 +382,9 @@ function limparJSON() {
 }
 
 function renderContent(data) {
+    const cfg = getActiveModuleConfig();
+    applyModuleUI();
+
     const themePanel = document.getElementById('theme-panel');
     themePanel.innerHTML = '';
     
@@ -121,8 +392,8 @@ function renderContent(data) {
         data.temas_vinculantes.forEach(tema => {
             themePanel.innerHTML += `
                 <div class="theme-card-top">
-                    <div class="theme-info"><strong>${SVG_BALANCE} ${tema.numero || ''}:</strong> ${tema.descricao || ''}</div>
-                    <div style="font-size:0.7rem; background: #fff; padding:2px 6px; border-radius:4px;">${tema.impacto || ''}</div>
+                    <div class="theme-info"><strong>${SVG_BALANCE} ${escapeHtml(tema.numero || '')}:</strong> ${escapeHtml(tema.descricao || '')}</div>
+                    <div style="font-size:0.7rem; background: #fff; padding:2px 6px; border-radius:4px;">${escapeHtml(tema.impacto || '')}</div>
                 </div>`;
         });
     }
@@ -131,91 +402,28 @@ function renderContent(data) {
     admGenContainer.innerHTML = '';
     
     const admData = data.admissibilidade || {};
-    const tempValue = admData.tempestividade || '';
-    
-    // Adicionamos a classe 'completed' direto no estado inicial.
-    // O condicional que gerava o bloco .temp-context-note foi removido.
+    const subBlocksHTML = cfg.tempestividadeBlocks.map(renderTempestividadeSubBlock).join('');
+
+    // Agrupador limpo sem checkbox binário: todos os prazos seguem o padrão uniforme de 3 estados
     let admHTML = `
         <div class="tempestividade-wrapper">
             <div class="temp-header">
-                <input type="checkbox" class="chk-input" onchange="toggleRow(this);">
-                <span class="item-title">Tempestividade e Prazos</span>
+                <span class="temp-group-title">Tempestividade e Prazos</span>
             </div>
-
-            <div class="sub-section-divider">
-                <label class="toggle-switch-container">
-                    <input type="checkbox" id="chk-ed" onchange="toggleForm('form-ed', this.checked)">
-                    <span>Embargos de Declaração</span>
-                </label>
-            </div>
-            <div id="form-ed" class="sub-form-row disabled">
-                <div class="sub-form-col">
-                    <label>Prazo ED</label>
-                    <input type="text" class="input-details input-full-width" placeholder="Ex: 05 dias úteis" oninput="this.setAttribute('value', this.value);">
-                </div>
-                <div class="sub-form-col">
-                    <label>Data ED — Parte Autora</label>
-                    <input type="text" class="input-details input-full-width" placeholder="DD/MM/AAAA" oninput="this.setAttribute('value', this.value);">
-                </div>
-                <div class="sub-form-col">
-                    <label>Data ED — Parte Ré</label>
-                    <input type="text" class="input-details input-full-width" placeholder="DD/MM/AAAA" oninput="this.setAttribute('value', this.value);">
-                </div>
-            </div>
-
-            <div class="sub-section-divider">
-                <label class="toggle-switch-container">
-                    <input type="checkbox" id="chk-ro" checked onchange="toggleForm('form-ro', this.checked)">
-                    <span>Recurso Ordinário</span>
-                </label>
-            </div>
-            <div id="form-ro" class="sub-form-row">
-                <div class="sub-form-col">
-                    <label>Prazo Recursal (Comum)</label>
-                    <input type="text" class="input-details input-full-width" placeholder="Ex: 08 dias úteis" oninput="this.setAttribute('value', this.value);">
-                </div>
-                <div class="sub-form-col">
-                    <label>Data Recurso — Parte Autora</label>
-                    <input type="text" class="input-details input-full-width" placeholder="DD/MM/AAAA" oninput="this.setAttribute('value', this.value);">
-                </div>
-                <div class="sub-form-col">
-                    <label>Data Recurso — Parte Ré</label>
-                    <input type="text" class="input-details input-full-width" placeholder="DD/MM/AAAA" oninput="this.setAttribute('value', this.value);">
-                </div>
-            </div>
-
-            <div class="sub-section-divider">
-                <label class="toggle-switch-container">
-                    <input type="checkbox" id="chk-cr" onchange="toggleForm('form-cr', this.checked)">
-                    <span>Contrarrazões</span>
-                </label>
-            </div>
-            <div id="form-cr" class="sub-form-row disabled">
-                <div class="sub-form-col">
-                    <label>Prazo das Contrarrazões</label>
-                    <input type="text" class="input-details input-full-width" placeholder="Ex: 08 dias úteis" oninput="this.setAttribute('value', this.value);">
-                </div>
-                <div class="sub-form-col">
-                    <label>Data CR — Parte Autora</label>
-                    <input type="text" class="input-details input-full-width" placeholder="DD/MM/AAAA" oninput="this.setAttribute('value', this.value);">
-                </div>
-                <div class="sub-form-col">
-                    <label>Data CR — Parte Ré</label>
-                    <input type="text" class="input-details input-full-width" placeholder="DD/MM/AAAA" oninput="this.setAttribute('value', this.value);">
-                </div>
+            <div class="temp-sub-list">
+                ${subBlocksHTML}
             </div>
         </div>
     `;
-    admHTML += createRowHTML('Preparo Recursal', admData.preparo || '');
+
+    // Preparo Recursal exibido exclusivamente em RO (excedente do JSON ignorado em ED/AI)
+    if (cfg.showPreparo) {
+        admHTML += createTriStateRowHTML('Preparo Recursal', admData.preparo || '');
+    }
+
     admGenContainer.innerHTML = admHTML;
 
     const repData = admData.representacao || {};
-    
-    const repRowMain = document.getElementById('rep-row-main');
-    if (repRowMain) {
-        repRowMain.classList.add('rep-grid');
-    }
-
     setupRepField('autor', repData.autor_da_acao);
     setupRepField('reu', repData.reu_da_acao);
 
@@ -223,22 +431,24 @@ function renderContent(data) {
     topicContainer.innerHTML = '';
     
     let topicsHTML = '';
-    if(data.topicos_do_recurso && Array.isArray(data.topicos_do_recurso)) { 
+    if (data.topicos_do_recurso && Array.isArray(data.topicos_do_recurso)) { 
         data.topicos_do_recurso.forEach(topic => {
             const topicId = generateTopicId();
             let partyClass = 'badge-author'; 
             let partyText = 'AUTOR';
             
             const recorrente = (topic.quem_recorre || '').toUpperCase();
-            if(recorrente === 'RÉU DA AÇÃO' || recorrente === 'RÉU') { 
+            if (recorrente === 'RÉU DA AÇÃO' || recorrente === 'RÉU') { 
                 partyClass = 'badge-defendant'; 
                 partyText = 'RÉU'; 
-            } else if(recorrente === 'AMBOS') { 
+            } else if (recorrente === 'AMBOS') { 
                 partyClass = 'badge-joint'; 
                 partyText = 'AMBOS'; 
             }
 
-            let themeBadgeHTML = topic.tema_numero ? `<span class="badge-theme-tag">${topic.tema_numero}</span>` : '';
+            const themeBadgeHTML = topic.tema_numero
+                ? `<span class="badge-theme-tag">${escapeHtml(topic.tema_numero)}</span>`
+                : '';
 
             topicsHTML += `
                 <div class="checklist-item" draggable="true" data-topic-id="${topicId}">
@@ -250,7 +460,7 @@ function renderContent(data) {
                     </div>
                     <input type="checkbox" class="chk-input" onchange="toggleRow(this);">
                     <div class="item-content">
-                        <span class="item-title" title="${topic.resumo || ''}" onclick="copyTopicTitle(this)" style="cursor: pointer;">${topic.titulo || ''}</span>
+                        <span class="item-title" title="${escapeHtml(topic.resumo || '')}" onclick="copyTopicTitle(this)" style="cursor: pointer;">${escapeHtml(topic.titulo || '')}</span>
                     </div>
                     ${themeBadgeHTML}
                     <span class="badge ${partyClass}" 
@@ -263,11 +473,10 @@ function renderContent(data) {
     topicContainer.innerHTML = topicsHTML;
     setupDrag();
     updateTreeLines();
+    syncAllFilledIndicators();
 }
 
-let windowAvailableTopics = [];
-
-// 0. OUVINTE DE ERROS DO GATEKEEPER (NACK)
+// 0. OUVINTE DE ERROS DO GATEKEEPER (NACK) E SINCRONIZAÇÃO DE TEMA
 window.addEventListener('message', function(event) {
     if (!event.data || typeof event.data !== 'object') return;
 
@@ -281,22 +490,24 @@ window.addEventListener('message', function(event) {
         alert("Falha ao integrar o Dossiê: " + (event.data.message || "Erro desconhecido."));
     }
 
-    // Sincronização dinâmica de tema enviada pelo BalancaManager hospedeiro
     if (event.data.type === 'SYNC_TOPICS' && event.data.theme) {
         if (['ro', 'ed', 'ai'].includes(event.data.theme)) {
             document.documentElement.setAttribute('data-theme', event.data.theme);
+            applyModuleUI();
         }
     }
 });
 
-// 1. Ouvintes de mensagens obsoletos removidos (Clean Code)
-
 // --- 3. INICIALIZAÇÃO LIMPA E ATUALIZAÇÃO DE LINHAS ---
 document.addEventListener('DOMContentLoaded', () => {
+    // Nunca chama renderContent() na reidratação para preservar estado salvo
+    applyModuleUI();
+
     const importer = document.getElementById('json-importer');
     if (!importer || importer.style.display === 'none') {
         setupDrag(); 
         updateTreeLines();
+        syncAllFilledIndicators();
     }
     window.addEventListener('resize', updateTreeLines);
 });
@@ -356,31 +567,20 @@ function checkRepStatus() {
     const row = document.getElementById('rep-row-main');
 
     if (chkAutor && chkReu && row) {
+        const currentState = parseInt(row.getAttribute('data-tri-state') || '0', 10);
+        const isAutoOk = row.getAttribute('data-auto-ok') === 'true';
+
         if (chkAutor.checked && chkReu.checked) {
-            row.classList.add('completed');
+            if (currentState !== 2) {
+                setTriState(row, 2, { isAutoOk: true });
+            }
+        } else if (currentState === 2 && isAutoOk) {
+            // Rebaixa apenas se o OK foi automático; respeita integralmente o OK manual
+            setTriState(row, 1, { isAutoOk: false });
         } else {
-            row.classList.remove('completed');
+            updateFilledIndicator(row);
         }
     }
-}
-
-function createRowHTML(title, value = '', isCompleted = false) {
-    const classCompleted = isCompleted ? 'completed' : '';
-    const checkedAttr = isCompleted ? 'checked' : '';
-    
-    return `
-        <div class="checklist-item ${classCompleted}" style="align-items: flex-start; flex-wrap: wrap;">
-            <input type="checkbox" class="chk-input" style="margin-top: 5px;" onchange="toggleRow(this);" ${checkedAttr}> 
-            <div class="item-content" style="display: block; width: calc(100% - 40px);">
-                <div class="item-title" style="margin-bottom: 4px;">${title}</div>
-                <div class="input-block-wrapper">
-                    <input type="text" class="input-details input-full-width" 
-                           value="${value}" 
-                           placeholder="Digite observações aqui..."
-                           oninput="this.setAttribute('value', this.value);">
-                </div>
-            </div>
-        </div>`;
 }
 
 function rotateBadge(el) {
@@ -393,32 +593,48 @@ function rotateBadge(el) {
     el.innerText = texts[nextIdx];
 }
 
-// ATUALIZAR: Garante que o checkbox funcione em listas ou no wrapper isolado
+// Preservado exclusivamente para os checkboxes da Trilha de Julgamento (Seção 4)
 function toggleRow(chk) {
-    const item = chk.closest('.checklist-item') || chk.closest('.tempestividade-wrapper');
-    if(item) chk.checked ? item.classList.add('completed') : item.classList.remove('completed');
+    const item = chk.closest('.checklist-item');
+    if (item) chk.checked ? item.classList.add('completed') : item.classList.remove('completed');
 }
 
-/* Funções de sanfona obsoletas removidas */
-
+// Construção segura via DOM APIs (imune a aspas e tags HTML; preserva handlers em outerHTML)
 function editTopicTitle(btn) {
-    const contentDiv = btn.closest('.checklist-item').querySelector('.item-content');
-    const titleSpan = contentDiv.querySelector('.item-title');
-    if (titleSpan) {
-        const currentTitle = titleSpan.innerText;
-        const currentTooltip = titleSpan.getAttribute('title') || '';
-        contentDiv.innerHTML = `<input type="text" class="item-title-input" value="${currentTitle}" data-orig-tooltip="${currentTooltip}" oninput="this.setAttribute('value', this.value);" onblur="saveTopicTitle(this)" onkeypress="if(event.key === 'Enter') this.blur();">`;
-        const input = contentDiv.querySelector('.item-title-input');
-        input.focus();
-    }
+    const contentDiv = btn.closest('.checklist-item')?.querySelector('.item-content');
+    const titleSpan = contentDiv?.querySelector('.item-title');
+    if (!titleSpan) return;
+
+    const currentTitle = titleSpan.textContent || '';
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'item-title-input';
+    input.value = currentTitle;
+    input.setAttribute('value', currentTitle);
+    input.setAttribute('data-orig-tooltip', titleSpan.getAttribute('title') || '');
+    input.setAttribute('oninput', "this.setAttribute('value', this.value);");
+    input.setAttribute('onblur', 'saveTopicTitle(this)');
+    input.setAttribute('onkeypress', "if(event.key === 'Enter') this.blur();");
+
+    contentDiv.replaceChildren(input);
+    input.focus();
 }
 
 function saveTopicTitle(input) {
     const newTitle = input.value.trim() || 'Tópico sem nome';
     const originalTooltip = input.getAttribute('data-orig-tooltip') || '';
     const contentDiv = input.closest('.item-content');
-    contentDiv.innerHTML = `<span class="item-title" title="${originalTooltip}" onclick="copyTopicTitle(this)" style="cursor: pointer;">${newTitle}</span>`;
-    updateTreeLines(); 
+    if (!contentDiv) return;
+
+    const span = document.createElement('span');
+    span.className = 'item-title';
+    span.title = originalTooltip;
+    span.style.cursor = 'pointer';
+    span.setAttribute('onclick', 'copyTopicTitle(this)');
+    span.textContent = newTitle;
+
+    contentDiv.replaceChildren(span);
+    updateTreeLines();
 }
 
 function toggleSubtopic(btn) {
@@ -479,61 +695,80 @@ function addNewTopic() {
 // --- 5. EXPORTAÇÃO COMPLETA ---
 async function downloadBundledHTML(isInternalGenerator = false) {
     document.querySelectorAll('input[type="checkbox"]').forEach(c => c.checked ? c.setAttribute('checked', 'checked') : c.removeAttribute('checked'));
-    document.querySelectorAll('input[type="text"]').forEach(i => i.setAttribute('value', i.value));
+    document.querySelectorAll('input[type="text"]').forEach(i => {
+        i.setAttribute('value', i.value);
+        if (i.disabled) i.setAttribute('disabled', 'disabled');
+        else i.removeAttribute('disabled');
+    });
     
+    const cfg = getActiveModuleConfig();
+    const activeTheme = getActiveModuleKey();
     const clone = document.documentElement.cloneNode(true);
     
-    // BLINDAGEM DE TEMA: Congela o tema ativo no HTML final e remove o script detector por ID
-    const activeTheme = document.documentElement.getAttribute('data-theme') || 'ro';
+    // Congela o módulo ativo para autonomia do arquivo standalone (no iframe, o hospedeiro reforça via data-theme)
     clone.setAttribute('data-theme', activeTheme);
     
-    const themeDetector = clone.querySelector('#theme-detector');
-    if (themeDetector) themeDetector.remove();
+    // Higienização determinística do clone
+    clone.querySelector('#theme-detector')?.remove();
+    clone.querySelector('#jn-ipc-bridge')?.remove();
+    clone.querySelector('#json-importer')?.remove();
+    clone.querySelector('#btn-version')?.remove();
+    clone.querySelector('#version-modal')?.remove();
+    clone.querySelector('script[src*="versions.js"]')?.remove();
 
-    // HIGIENE DO CLONE (Removendo rastros do gerador e histórico no HTML final)
-    const importer = clone.querySelector('#json-importer');
-    if(importer) importer.remove();
-
-    const versionBtn = clone.querySelector('#btn-version');
-    if(versionBtn) versionBtn.remove();
-    
-    const versionModal = clone.querySelector('#version-modal');
-    if(versionModal) versionModal.remove();
-    
-    const versionScript = clone.querySelector('script[src*="versions.js"]');
-    if(versionScript) versionScript.remove();
+    // Remove fisicamente blocos exclusivos de RO ao exportar ED ou AI
+    if (!cfg.showSentences) {
+        clone.querySelectorAll('[data-module-only="ro"]').forEach(el => el.remove());
+    }
     
     const container = clone.querySelector('#panel-container');
-    if(container) container.style.display = 'block';
+    if (container) container.style.display = 'block';
 
     try {
-        const cssLink = document.getElementById('main-css');
-        if (cssLink) {
+        // Inline do CSS apenas se ainda houver <link> externo (pula em re-salvamentos no srcdoc/standalone)
+        const cloneLink = clone.querySelector('link#main-css, link[href*="style.css"]');
+        const liveCssLink = document.getElementById('main-css');
+        if (cloneLink && liveCssLink && liveCssLink.href) {
             try {
-                const cssResponse = await fetch(cssLink.href);
-                const styleTag = document.createElement('style');
-                styleTag.textContent = await cssResponse.text();
-                const cloneLink = clone.querySelector('link[href*="style.css"]');
-                if(cloneLink) cloneLink.replaceWith(styleTag);
-            } catch (err) { console.warn("CSS externo inacessível."); }
+                const cssResponse = await fetch(liveCssLink.href);
+                if (cssResponse.ok) {
+                    const styleTag = document.createElement('style');
+                    styleTag.id = 'dossie-inline-css';
+                    styleTag.textContent = await cssResponse.text();
+                    cloneLink.replaceWith(styleTag);
+                }
+            } catch (err) {
+                console.warn("CSS externo inacessível no empacotamento.", err);
+            }
         }
 
-        const scriptTag = document.createElement('script');
-        try {
-            const jsResponse = await fetch('script.js');
-            scriptTag.textContent = await jsResponse.text();
-        } catch (err) {
-            console.warn("Falha ao buscar script.js. Usando fallback inline.");
-            scriptTag.textContent = document.scripts[document.scripts.length - 1].textContent;
+        // Inline do JS apenas se o script ainda for externo (evita fetch quebrado em about:srcdoc)
+        const cloneExternalScript = clone.querySelector('script#dossie-app-script[src], script[src*="script.js"]');
+        if (cloneExternalScript) {
+            const liveAppScript = document.getElementById('dossie-app-script') || document.querySelector('script[src*="script.js"]');
+            const scriptTag = document.createElement('script');
+            scriptTag.id = 'dossie-app-script';
+
+            try {
+                const scriptUrl = liveAppScript?.src || 'script.js';
+                const jsResponse = await fetch(scriptUrl);
+                if (!jsResponse.ok) throw new Error(`HTTP ${jsResponse.status}`);
+                scriptTag.textContent = await jsResponse.text();
+            } catch (err) {
+                console.warn("Falha ao buscar script.js externo. Usando fallback seguro por ID.", err);
+                const inlineFallback = document.getElementById('dossie-app-script');
+                if (inlineFallback && inlineFallback.textContent.trim()) {
+                    scriptTag.textContent = inlineFallback.textContent;
+                }
+            }
+
+            if (scriptTag.textContent.trim()) {
+                cloneExternalScript.replaceWith(scriptTag);
+            }
         }
 
-        const cloneScript = clone.querySelector('script[src*="script.js"]');
-        if(cloneScript) cloneScript.replaceWith(scriptTag);
-
-        // Garante DOCTYPE estrito para evitar Quirks Mode em srcdoc e arquivos locais
         const finalHTML = '<!DOCTYPE html>\n' + clone.outerHTML;
 
-        // RESOLUÇÃO DO CRÍTICO: Comunicação desacoplada para evitar loop de evento
         if (isInternalGenerator && window.parent && window.parent !== window) {
             window.parent.postMessage({ 
                 type: 'DOSSIE_GENERATED', 
@@ -541,7 +776,7 @@ async function downloadBundledHTML(isInternalGenerator = false) {
             }, '*');
         }
 
-        const blob = new Blob([finalHTML], {type: 'text/html'});
+        const blob = new Blob([finalHTML], { type: 'text/html' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -553,11 +788,12 @@ async function downloadBundledHTML(isInternalGenerator = false) {
         const hh = String(now.getHours()).padStart(2, '0');
         const min = String(now.getMinutes()).padStart(2, '0');
 
-        const rawProc = document.getElementById('process-id').value;
+        const rawProc = document.getElementById('process-id')?.value || '';
         const procNum = rawProc.replace(/[^0-9]/g, '');
         const processoSeguro = procNum ? procNum : 'sem_processo';
 
-        a.download = `${yyyy}${mm}${dd}_dossie_${processoSeguro}_${hh}${min}.html`;
+        // Nomeação contextual: _dossie_ (RO), _dossie_ed_ (ED) ou _dossie_ai_ (AI)
+        a.download = `${yyyy}${mm}${dd}_${cfg.filePrefix}_${processoSeguro}_${hh}${min}.html`;
         
         document.body.appendChild(a);
         a.click();
@@ -643,34 +879,6 @@ function setupDrag() {
 // (Funcionalidades legadas de versão removidas para limpeza de dependências do Dossiê)
 
 /* Função syncSentenceTopics removida */
-
-/**
- * Ativa ou desativa um bloco de formulário da Tempestividade.
- * CORRIGIDO: usa setAttribute para garantir a captura pelo exportador de HTML.
- */
-window.toggleForm = function(formId, isChecked) {
-    const form = document.getElementById(formId);
-    if (!form) return;
-
-    if (isChecked) {
-        form.classList.remove('disabled');
-        form.querySelectorAll('input[type="text"]').forEach(input => {
-            input.disabled = false;
-            // Limpa o marcador 'N/A' tanto na propriedade quanto no atributo
-            if (input.value === 'N/A') {
-                input.value = '';
-                input.setAttribute('value', '');
-            }
-        });
-    } else {
-        form.classList.add('disabled');
-        form.querySelectorAll('input[type="text"]').forEach(input => {
-            input.disabled = true;
-            input.value = 'N/A';
-            input.setAttribute('value', 'N/A'); // ← garante captura no export
-        });
-    }
-};
 
 // --- 8. NOVAS FUNÇÕES DE ROTAÇÃO DE BADGES (SENTENÇA / EMBARGOS) ---
 function rotateSentenceBadge(el) {
