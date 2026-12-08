@@ -137,8 +137,6 @@ window.AudioManager = (function() {
         }
         document.getElementById('audio-player-panel').style.display = 'flex'; 
         
-        if (window.toggleModoFoco) window.toggleModoFoco(true);
-        
         const indicator = document.getElementById('active-audio-indicator');
         if (indicator) {
             indicator.style.display = 'flex';
@@ -151,8 +149,6 @@ window.AudioManager = (function() {
 
     function fecharPlayer() { 
         document.getElementById('audio-player-panel').style.display = 'none'; 
-        
-        if (window.toggleModoFoco) window.toggleModoFoco(false);
         
         syncIndicatorState(); 
     }

@@ -1036,7 +1036,7 @@
     <!-- 1. Bibliotecas Externas Estáticas (Fora do Bootstrapper p/ evitar bloqueios) -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/morphdom/2.7.4/morphdom-umd.min.js"></script>
 
-    <!-- Barra Flutuante de Captura Composta (filha direta de <body>, imune a .pdf-foco-ativo) -->
+    <!-- Barra Flutuante de Captura Composta (filha direta de <body>, fora de .main-content) -->
     <div id="multi-capture-dock" class="multi-capture-dock" role="region" aria-label="Trechos acumulados para aglutinação" data-ignore-outside="true" style="display: none;">
         <div class="multi-capture-info">
             <span class="multi-capture-count" id="multi-capture-count">0 trechos</span>
@@ -1089,18 +1089,18 @@
                     "js/ai_backup-manager.js?v=1.4.0",
                     "js/ai_thesis-guard.js?v=1.1.0",
                     "js/ai_document-views.js?v=1.1.0",
-                    "js/ai_topics-manager.js?v=1.2.0",
+                    "js/ai_topics-manager.js?v=1.3.0",
                     "js/ai_balanca-manager.js?v=1.1.0",
                     "js/ai_interaction-tools.js?v=1.6.0",
                     "js/ai_general-pins-manager.js?v=1.3.0",
-                    "js/ai_audio-manager.js?v=1.2.0",
+                    "js/ai_audio-manager.js?v=1.3.0",
                     "js/ai_juris-editor.js",
                     "js/ai_annotation-actions.js?v=1.3.0",
                     "js/ai_export-manager.js?v=1.2.0",
                     "js/ai_pdf-engine.js?v=1.4.0",
                     "js/ai_pje-parser.js?v=2.1.0",
                     "js/ai_text-capture-manager.js?v=1.1.0",
-                    "js/ai_pdf-drawing-manager.js?v=1.0.0",
+                    "js/ai_pdf-drawing-manager.js?v=1.1.0",
                     "js/ai_app-core.js?v=2.0.0",
                     "js/ai_acervo-controller.js?v=1.2.0",
                     "js/ai_recommendation-service.js?v=1.1.0"
@@ -1220,6 +1220,7 @@
                             });
 
                             backdrop.style.display = hasOpenTool ? 'block' : 'none';
+                            backdrop.classList.toggle('is-visible', hasOpenTool);
                         });
                     };
 

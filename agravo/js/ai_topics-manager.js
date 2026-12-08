@@ -365,13 +365,6 @@ window.TopicsManager = (function () {
     }
 
     // Fallback legado de Escape (inativo quando JurisBackdrop está presente)
-    document.addEventListener('keydown', (e) => {
-        if (window.JurisBackdrop) return;
-        const modal = document.getElementById('reading-mode-modal');
-        if (e.key === 'Escape' && modal && modal.style.display === 'flex') {
-            fecharModoLeitura();
-        }
-    });
 
     async function copiarTextoModoLeitura() {
         const paragrafosHtml = _textoLeituraAtualHTML
@@ -2460,7 +2453,6 @@ window.TopicsManager = (function () {
                 onClose: (ctx) => fecharModalNotasOcultas(ctx)
             });
         } else {
-            if (window.RenderCycle) RenderCycle.bloquearScrollBody(true);
             backdrop.style.display = 'block';
         }
     }
@@ -2476,7 +2468,6 @@ window.TopicsManager = (function () {
             });
         } else {
             if (backdrop) backdrop.style.display = 'none';
-            if (window.RenderCycle) RenderCycle.bloquearScrollBody(false);
         }
     }
 
