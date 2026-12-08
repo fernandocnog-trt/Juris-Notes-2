@@ -1,5 +1,5 @@
 /* ================================================
-   ai_juris-backdrop.js — v1.1.0
+   ai_juris-backdrop.js — v1.1.1
    Controlador LIFO Centralizado de Backdrops e Camadas Modais (AI)
    ================================================ */
 window.JurisBackdrop = (function () {
@@ -80,11 +80,7 @@ window.JurisBackdrop = (function () {
 
     function _detectDisplayMode(backdropEl, explicitMode) {
         if (explicitMode === 'legacy' || explicitMode === 'class') return explicitMode;
-        if (
-            backdropEl.classList.contains('juris-backdrop--legacy') ||
-            backdropEl.id === 'wizard-backdrop' ||
-            backdropEl.style.display === 'none'
-        ) {
+        if (backdropEl.style.display === 'none') {
             return 'legacy';
         }
         return 'class';

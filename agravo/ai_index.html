@@ -36,13 +36,13 @@
 </script>
     
     <!-- 1. Estilos Base, Variáveis Globais e Estrutura Principal (Core) -->
-<link rel="stylesheet" href="ai_juris-core.css?v=2.6.1">
+<link rel="stylesheet" href="ai_juris-core.css?v=2.7.0">
 
 <!-- 2. Ferramentas Globais, PDF, Áudio e Modais (Ferramentas de Entrada) -->
-<link rel="stylesheet" href="ai_juris-reader-tools.css?v=3.7.0">
+<link rel="stylesheet" href="ai_juris-reader-tools.css?v=3.8.0">
 
 <!-- 3. Fichário, Timeline, Fases Metodológicas e Acervo (Síntese e Saída) -->
-<link rel="stylesheet" href="ai_juris-timeline-cards.css?v=3.2.0">
+<link rel="stylesheet" href="ai_juris-timeline-cards.css?v=3.3.0">
 
     <!-- Preload prioritário do logotipo para a Splash Screen -->
     <link rel="preload" as="image" href="../imagens/logo.png" fetchpriority="high">
@@ -1074,7 +1074,7 @@
             try {
                 // PASSO 1: Injeção Idempotente de Templates e Módulos (Assets de AI e Globais com isolamento de falhas)
                 const assets = [
-                    { html: 'ai_modais.html?v=1.7.0', js: null, id: 'modal-gerador-contexto', required: true },
+                    { html: 'ai_modais.html?v=1.8.0', js: null, id: 'modal-gerador-contexto', required: true },
                     // ATENÇÃO: Uso de '../' para voltar à raiz a partir da pasta do módulo AI
                     { html: '../ferramentas/juris-relatorio.template.html', js: '../ferramentas/juris-relatorio.js', id: 'modal-juris-relatorio', required: false },
                     { html: '../ferramentas/juris-prompts.template.html?v=2.2.0', js: '../ferramentas/juris-prompts.js?v=2.2.0', id: 'modal-juris-prompts', required: false },
@@ -1084,7 +1084,7 @@
                 // Declarado ANTES de setTotalSteps para cálculo exato e sem TDZ (4 + 21 + 1 = 26 passos)
                 const scriptsParaCarregar = [
                     "js/ai_store.js",
-                    "js/ai_juris-backdrop.js?v=1.1.0",
+                    "js/ai_juris-backdrop.js?v=1.1.1",
                     "js/ai_pecas-service.js?v=1.2.0",
                     "js/ai_backup-manager.js?v=1.4.0",
                     "js/ai_thesis-guard.js?v=1.1.0",
@@ -1100,7 +1100,7 @@
                     "js/ai_pdf-engine.js?v=1.5.0",
                     "js/ai_pje-parser.js?v=2.1.0",
                     "js/ai_text-capture-manager.js?v=1.1.0",
-                    "js/ai_pdf-drawing-manager.js?v=1.1.0",
+                    "js/ai_pdf-drawing-manager.js?v=1.2.0",
                     "js/ai_app-core.js?v=2.1.0",
                     "js/ai_acervo-controller.js?v=1.2.0",
                     "js/ai_recommendation-service.js?v=1.1.0"

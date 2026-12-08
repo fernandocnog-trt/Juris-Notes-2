@@ -1,5 +1,5 @@
 /* ================================================
-   ai_pdf-drawing-manager.js — v1.1.0
+   ai_pdf-drawing-manager.js — v1.2.0
    Motor Vetorial (SVG) de Desenho Livre sobre o PDF (Módulo AI)
    ================================================ */
 window.PdfDrawingManager = (function () {
@@ -49,15 +49,24 @@ window.PdfDrawingManager = (function () {
     function _isElementoVisivel(el) {
         if (!el || !el.isConnected || el.hidden) return false;
         if (el.getAttribute('aria-hidden') === 'true') return false;
+        if (el.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
         if (el.classList.contains('is-hidden') || el.classList.contains('hidden')) return false;
         if (el.style.display === 'none') return false;
         const cs = window.getComputedStyle(el);
-        return cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity) > 0;
+        return (
+            cs.display !== 'none' &&
+            cs.visibility !== 'hidden' &&
+            parseFloat(cs.opacity) > 0 &&
+            el.getClientRects().length > 0
+        );
     }
 
     function _existeModalAberto() {
-        if (typeof window.isOverlayModalAtivo === 'function' && window.isOverlayModalAtivo()) {
-            return true;
+        // Delegação SSOT para a guarda global do Lote 1 (evita varredura DOM e falsos positivos)
+        if (typeof window.isOverlayModalAtivo === 'function') {
+            if (window.isOverlayModalAtivo()) return true;
+            // Painel de áudio principal (não-modal) pode estar aberto sobre o PDF
+            return _isElementoVisivel(document.getElementById('audio-player-panel'));
         }
         if (window.JurisBackdrop && typeof window.JurisBackdrop.isOpen === 'function' && window.JurisBackdrop.isOpen()) {
             return true;
