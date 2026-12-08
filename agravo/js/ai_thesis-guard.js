@@ -10,6 +10,7 @@ window.ThesisGuard = (function () {
     let _itemAtual = null;
     let _loteMultiploAtivo = false;
     let _salvamentoAdiado = false;
+    let _proximoTimer = null;
 
     function _beforeUnloadHandler(e) {
         if (temDecisaoPendente()) {
@@ -431,9 +432,28 @@ window.ThesisGuard = (function () {
 
         aoTrocarDestinoUI(select.value);
 
-        backdrop.style.display = 'block';
-        requestAnimationFrame(() => backdrop.classList.add('active'));
         modal.style.display = 'flex';
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.open({
+                id: 'thesis-guard',
+                backdropEl: backdrop,
+                modalEl: modal,
+                displayMode: 'legacy',
+                closeOnBackdropClick: false,
+                closeOnEsc: Boolean(itemOrfao.snapshotRollback),
+                initialFocus: '#select-destino-nos-tese',
+                onClose: ({ reason, force }) => {
+                    if (force) {
+                        cancelarTudoForcado();
+                    } else if (reason === 'escape') {
+                        desfazerOperacao();
+                    }
+                }
+            });
+        } else {
+            backdrop.style.display = 'block';
+            requestAnimationFrame(() => backdrop.classList.add('active'));
+        }
     }
 
     function aoTrocarDestinoUI(valorSelecionado) {
@@ -565,26 +585,60 @@ window.ThesisGuard = (function () {
         exibirToast('Alteração desfeita. O grupo de ideias e o Cartão de Óbice/Tese foram restaurados.', 'info');
     }
 
-    function _fecharModal() {
-        const backdrop = document.getElementById('redirecionar-nos-tese-backdrop');
+    function _fecharModal(opcoes = {}) {
+        const force = Boolean(opcoes.force);
+        const temProximo = !force && _filaOrfaos.length > 0;
         const modal = document.getElementById('modal-redirecionar-nos-tese');
-        if (backdrop) {
-            backdrop.classList.remove('active');
-            setTimeout(() => { backdrop.style.display = 'none'; }, 250);
+
+        if (_proximoTimer !== null) {
+            clearTimeout(_proximoTimer);
+            _proximoTimer = null;
         }
+
         if (modal) modal.style.display = 'none';
 
-        _itemAtual = null;
-        if (_filaOrfaos.length > 0) {
-            setTimeout(_processarProximoDaFila, 280);
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.close('thesis-guard', {
+                restoreFocus: !force && !temProximo
+            });
         } else {
-            _loteMultiploAtivo = false;
-            _atualizarListenerBeforeUnload();
-            if (_salvamentoAdiado && typeof salvarBackupAutomatico === 'function') {
-                _salvamentoAdiado = false;
-                salvarBackupAutomatico();
+            const backdrop = document.getElementById('redirecionar-nos-tese-backdrop');
+            if (backdrop) {
+                backdrop.classList.remove('active', 'is-visible');
+                backdrop.style.display = 'none';
             }
         }
+
+        _itemAtual = null;
+
+        if (temProximo) {
+            _proximoTimer = setTimeout(() => {
+                _proximoTimer = null;
+                _processarProximoDaFila();
+            }, 60);
+            return;
+        }
+
+        _loteMultiploAtivo = false;
+        _atualizarListenerBeforeUnload();
+
+        if (!force && _salvamentoAdiado && typeof salvarBackupAutomatico === 'function') {
+            _salvamentoAdiado = false;
+            salvarBackupAutomatico();
+        } else if (force) {
+            _salvamentoAdiado = false;
+        }
+    }
+
+    function cancelarTudoForcado() {
+        if (_proximoTimer !== null) {
+            clearTimeout(_proximoTimer);
+            _proximoTimer = null;
+        }
+        _filaOrfaos = [];
+        _salvamentoAdiado = false;
+        _loteMultiploAtivo = false;
+        _fecharModal({ force: true });
     }
 
     function validarInvariantes(topico) {
@@ -628,6 +682,7 @@ window.ThesisGuard = (function () {
         confirmarRedirecionamento,
         descartarNosOrfaos,
         desfazerOperacao,
+        cancelarTudoForcado,
         validarInvariantes
     };
 })();

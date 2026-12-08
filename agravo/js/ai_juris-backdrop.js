@@ -1,5 +1,5 @@
 /* ================================================
-   ai_juris-backdrop.js — v1.0.0
+   ai_juris-backdrop.js — v1.1.0
    Controlador LIFO Centralizado de Backdrops e Camadas Modais (AI)
    ================================================ */
 window.JurisBackdrop = (function () {
@@ -8,10 +8,17 @@ window.JurisBackdrop = (function () {
     const STACKED_UNDER_CLASS = 'juris-backdrop--stacked-under';
     const EXTERNAL_DIALOG_SELECTOR =
         '[role="dialog"], [role="alertdialog"], .crop-wizard-popup, .doc-modal, .safe-cut-modal';
-    const BG_INERT_SELECTORS = ['.sidebar', '.main-content', '#multi-capture-dock'];
+    const BG_INERT_SELECTORS = [
+        '.sidebar',
+        '.main-content',
+        '#multi-capture-dock',
+        '#scroll-fab-container',
+        '#audio-player-panel'
+    ];
 
     const stack = [];
     const boundBackdrops = new WeakSet();
+    let _lastPointerDownTarget = null;
     let _debug = false;
 
     function _log(action, detail) {
@@ -51,14 +58,14 @@ window.JurisBackdrop = (function () {
 
     /**
      * Teto dinâmico em duas faixas derivado dos Design Tokens CSS (AI):
-     * - Modais comuns (baseZ < --z-juris-prompt): teto em promptZ - 2 (4998; backdrop <= 4997)
-     * - Modais elevados (baseZ >= --z-juris-prompt, Etapa 3): prioriza --z-toast-feedback (AI: 9000 -> teto 8990)
+     * - Modais comuns (effectiveBaseZ < --z-juris-prompt): teto em promptZ - 2 (4998; backdrop <= 4997)
+     * - Modais elevados (effectiveBaseZ >= --z-juris-prompt): prioriza --z-toast-feedback (AI: 9000 -> teto 8990)
      *   e recorre a --z-toast somente se superior a promptZ, evitando colisão com --z-toast: 3000 (tooltips no AI).
      */
-    function _getCeilingForBaseZ(baseZ) {
+    function _getCeilingForBaseZ(effectiveBaseZ) {
         const promptZ = _readCssTokenInt('--z-juris-prompt', 5000);
-        if (baseZ < promptZ) {
-            return Math.max(promptZ - 2, baseZ + 1);
+        if (effectiveBaseZ < promptZ) {
+            return Math.max(promptZ - 2, effectiveBaseZ + 1);
         }
         const toastFeedbackZ = _readCssTokenInt('--z-toast-feedback', NaN);
         let toastZ;
@@ -68,7 +75,7 @@ window.JurisBackdrop = (function () {
             const legacyToastZ = _readCssTokenInt('--z-toast', NaN);
             toastZ = (Number.isFinite(legacyToastZ) && legacyToastZ > promptZ) ? legacyToastZ : 7000;
         }
-        return Math.max(toastZ - 10, baseZ + 1);
+        return Math.max(toastZ - 10, effectiveBaseZ + 1);
     }
 
     function _detectDisplayMode(backdropEl, explicitMode) {
@@ -81,6 +88,16 @@ window.JurisBackdrop = (function () {
             return 'legacy';
         }
         return 'class';
+    }
+
+    function _isInStack(el) {
+        if (!el) return false;
+        return stack.some(e =>
+            e.modalEl === el ||
+            e.backdropEl === el ||
+            (e.modalEl && (e.modalEl.contains(el) || el.contains(e.modalEl))) ||
+            (e.isWrapper && e.backdropEl && e.backdropEl.contains(el))
+        );
     }
 
     function _isElementVisible(el) {
@@ -108,9 +125,28 @@ window.JurisBackdrop = (function () {
         }
     }
 
+    function _applyInitialFocus(entry) {
+        if (!entry || !entry.initialFocus) return;
+        requestAnimationFrame(() => {
+            if (!stack.includes(entry)) return;
+            let target = null;
+            if (typeof entry.initialFocus === 'function') {
+                try { target = entry.initialFocus(); } catch (_) { target = null; }
+            } else if (entry.initialFocus instanceof HTMLElement) {
+                target = entry.initialFocus;
+            } else if (typeof entry.initialFocus === 'string') {
+                const scope = entry.modalEl || entry.backdropEl || document;
+                target = scope.querySelector(entry.initialFocus) || document.querySelector(entry.initialFocus);
+            }
+            if (target && _isElementFocusableAndVisible(target)) {
+                _restoreFocusSafely(target);
+            }
+        });
+    }
+
     /**
-     * Trava declarativamente o plano de fundo (.sidebar, .main-content, #multi-capture-dock)
-     * com `inert` enquanto houver ao menos 1 modal na pilha (cobre também #pdf-drawing-dock em .main-content).
+     * Trava declarativamente o plano de fundo (.sidebar, .main-content, docks e painéis flutuantes)
+     * com `inert` enquanto houver ao menos 1 modal na pilha.
      * Sempre liberado ANTES de restaurar o foco ao fechar o último modal.
      */
     function _syncBackgroundInert() {
@@ -122,17 +158,17 @@ window.JurisBackdrop = (function () {
     }
 
     /**
-     * Detecta qualquer camada externa não gerenciada (dropdowns, JurisPrompt, Favoritos,
-     * ferramentas compartilhadas do Passo 3.1 ou modais Etapa 3) visivelmente acima do topo da pilha.
+     * Detecta qualquer camada externa não gerenciada (dropdowns, ferramentas compartilhadas,
+     * PangeaGAB ou modais ainda legados) visivelmente acima do topo da pilha.
      */
     function _hasExternalOverlayAbove() {
         if (document.querySelector('.jcs-options-portal')) return true;
 
         const promptEl = document.getElementById('juris-prompt-backdrop');
-        if (promptEl && promptEl.classList.contains('is-active')) return true;
+        if (promptEl && promptEl.classList.contains('is-active') && !_isInStack(promptEl)) return true;
 
         const favPanel = document.getElementById('favoritos-panel');
-        if (favPanel && favPanel.classList.contains('is-active')) return true;
+        if (favPanel && favPanel.classList.contains('is-active') && !_isInStack(favPanel)) return true;
 
         const top = stack.length > 0 ? stack[stack.length - 1] : null;
 
@@ -148,10 +184,7 @@ window.JurisBackdrop = (function () {
         const candidates = document.querySelectorAll(EXTERNAL_DIALOG_SELECTOR);
         for (let i = 0; i < candidates.length; i++) {
             const el = candidates[i];
-            if (stack.some(e => e.modalEl === el || e.backdropEl === el ||
-                (e.modalEl && (e.modalEl.contains(el) || el.contains(e.modalEl))))) {
-                continue;
-            }
+            if (_isInStack(el)) continue;
             if (!_isElementVisible(el)) continue;
 
             const extZ = _readComputedZ(el, 0);
@@ -167,8 +200,15 @@ window.JurisBackdrop = (function () {
     function _showBackdrop(entry) {
         const el = entry.backdropEl;
         if (!el) return;
-        // Backdrops são puramente decorativos: sempre aria-hidden="true"
-        el.setAttribute('aria-hidden', 'true');
+
+        // Backdrops envoltórios (ex.: #juris-prompt-backdrop) contêm o diálogo vivo:
+        // nunca podem permanecer com aria-hidden="true" enquanto abertos.
+        if (entry.isWrapper) {
+            el.removeAttribute('aria-hidden');
+        } else {
+            el.setAttribute('aria-hidden', 'true');
+        }
+
         if (entry.displayMode === 'legacy') {
             el.style.display = 'block';
         }
@@ -180,6 +220,12 @@ window.JurisBackdrop = (function () {
     function _hideBackdrop(entry) {
         const el = entry.backdropEl;
         if (!el) return;
+
+        // Garante remoção do foco antes de aplicar aria-hidden="true"
+        if (document.activeElement && el.contains(document.activeElement)) {
+            try { document.activeElement.blur(); } catch (_) {}
+        }
+
         el.classList.remove(STACKED_UNDER_CLASS);
         if (entry.visibleClass) {
             el.classList.remove(entry.visibleClass);
@@ -201,17 +247,25 @@ window.JurisBackdrop = (function () {
         for (let i = 0; i < stack.length; i++) {
             const entry = stack[i];
             const isTop = (i === stack.length - 1);
-            const maxZ = _getCeilingForBaseZ(entry.baseZ);
 
-            let targetBackdropZ = entry.baseZ;
-            if (i > 0 && targetBackdropZ <= ceilingModalZ) {
-                targetBackdropZ = Math.min(ceilingModalZ + 1, maxZ - 1);
-            }
+            // Promoção monotônica de faixa: um modal empilhado sobre uma camada elevada
+            // herda automaticamente o piso elevado para nunca renderizar atrás do modal enterrado.
+            const effectiveBaseZ = (i > 0) ? Math.max(entry.baseZ, ceilingModalZ + 1) : entry.baseZ;
+            const maxZ = _getCeilingForBaseZ(effectiveBaseZ);
 
-            let targetModalZ = Math.max(entry.modalNaturalZ, targetBackdropZ + 1);
-            if (targetModalZ > maxZ) {
-                targetModalZ = maxZ;
-                targetBackdropZ = Math.min(targetBackdropZ, maxZ - 1);
+            let targetBackdropZ = effectiveBaseZ;
+            let targetModalZ;
+
+            if (entry.isWrapper) {
+                if (targetBackdropZ > maxZ) targetBackdropZ = maxZ;
+                targetModalZ = targetBackdropZ;
+            } else {
+                if (targetBackdropZ > maxZ - 1) targetBackdropZ = maxZ - 1;
+                targetModalZ = Math.max(entry.modalNaturalZ, targetBackdropZ + 1);
+                if (targetModalZ > maxZ) {
+                    targetModalZ = maxZ;
+                    targetBackdropZ = Math.min(targetBackdropZ, maxZ - 1);
+                }
             }
 
             entry.appliedBackdropZ = targetBackdropZ;
@@ -225,10 +279,12 @@ window.JurisBackdrop = (function () {
             }
 
             if (entry.modalEl) {
-                if (i > 0 || targetModalZ !== entry.modalNaturalZ) {
-                    entry.modalEl.style.zIndex = String(targetModalZ);
-                } else {
-                    entry.modalEl.style.zIndex = entry.prevModalZIndex;
+                if (!entry.isWrapper) {
+                    if (i > 0 || targetModalZ !== entry.modalNaturalZ) {
+                        entry.modalEl.style.zIndex = String(targetModalZ);
+                    } else {
+                        entry.modalEl.style.zIndex = entry.prevModalZIndex;
+                    }
                 }
                 // Desabilita foco/interação de modais enterrados na pilha
                 if (!isTop && entry.modalEl !== topEntry.modalEl) {
@@ -267,7 +323,10 @@ window.JurisBackdrop = (function () {
         boundBackdrops.add(backdropEl);
 
         backdropEl.addEventListener('click', (e) => {
-            if (e.target !== backdropEl) return;
+            const startedOnBackdrop = (_lastPointerDownTarget === backdropEl);
+            _lastPointerDownTarget = null;
+
+            if (!startedOnBackdrop || e.target !== backdropEl) return;
             const topEntry = stack.length > 0 ? stack[stack.length - 1] : null;
             if (!topEntry || topEntry.backdropEl !== backdropEl) return;
             if (!topEntry.closeOnBackdropClick) return;
@@ -277,6 +336,15 @@ window.JurisBackdrop = (function () {
             _requestClose(topEntry, 'backdrop', false);
         });
     }
+
+    // Rastreia a origem real do clique (proteção contra drag-select solto sobre o backdrop)
+    document.addEventListener('pointerdown', (e) => {
+        _lastPointerDownTarget = e.target;
+    }, true);
+
+    document.addEventListener('pointercancel', () => {
+        _lastPointerDownTarget = null;
+    }, true);
 
     // Registro IMEDIATO na avaliação do módulo (2º script na fila) garantindo
     // precedência real na fase de bolha de `document` sobre todos os consumidores.
@@ -306,6 +374,7 @@ window.JurisBackdrop = (function () {
         }
 
         const modalEl = _resolveElement(config.modalEl);
+        const isWrapper = Boolean(config.isWrapper) || Boolean(modalEl && backdropEl.contains(modalEl));
         _bindBackdropClick(backdropEl);
 
         const existingIdx = stack.findIndex(item => item.id === config.id);
@@ -328,9 +397,11 @@ window.JurisBackdrop = (function () {
             ? config.baseZ
             : (backdropOwner ? backdropOwner.baseZ : _readComputedZ(backdropEl, 4000));
 
-        const modalNaturalZ = modalEl
-            ? (modalOwner ? modalOwner.modalNaturalZ : _readComputedZ(modalEl, baseZ + 1))
-            : baseZ + 1;
+        const modalNaturalZ = isWrapper
+            ? baseZ
+            : (modalEl
+                ? (modalOwner ? modalOwner.modalNaturalZ : _readComputedZ(modalEl, baseZ + 1))
+                : baseZ + 1);
 
         const returnFocusEl = config.returnFocusEl !== undefined
             ? config.returnFocusEl
@@ -340,10 +411,13 @@ window.JurisBackdrop = (function () {
             id: config.id,
             backdropEl,
             modalEl,
+            isWrapper,
             onClose: typeof config.onClose === 'function' ? config.onClose : null,
             closeOnBackdropClick: config.closeOnBackdropClick !== false,
             closeOnEsc: config.closeOnEsc !== false,
             returnFocusEl: returnFocusEl || null,
+            initialFocus: config.initialFocus || null,
+            keepInertOnClose: Boolean(config.keepInertOnClose),
             displayMode: _detectDisplayMode(backdropEl, config.displayMode),
             visibleClass: config.visibleClass === undefined ? 'is-visible' : config.visibleClass,
             baseZ,
@@ -363,6 +437,7 @@ window.JurisBackdrop = (function () {
         stack.push(entry);
         _showBackdrop(entry);
         _syncStack();
+        _applyInitialFocus(entry);
 
         _log('open', getStack());
         _emitChange('open', entry.id);
@@ -401,14 +476,20 @@ window.JurisBackdrop = (function () {
         const [entry] = stack.splice(idx, 1);
 
         if (entry.modalEl) {
-            const modalStillUsed = stack.some(item => item.modalEl === entry.modalEl);
-            if (!modalStillUsed) {
-                entry.modalEl.style.zIndex = entry.prevModalZIndex;
-                entry.modalEl.inert = false;
-            }
             if (document.activeElement && entry.modalEl.contains(document.activeElement)) {
                 try { document.activeElement.blur(); } catch (_) {}
             }
+            const modalStillUsed = stack.some(item => item.modalEl === entry.modalEl);
+            if (!modalStillUsed) {
+                if (!entry.isWrapper) {
+                    entry.modalEl.style.zIndex = entry.prevModalZIndex;
+                }
+                entry.modalEl.inert = entry.keepInertOnClose ? true : false;
+            }
+        }
+
+        if (document.activeElement && entry.backdropEl && entry.backdropEl.contains(document.activeElement)) {
+            try { document.activeElement.blur(); } catch (_) {}
         }
 
         const backdropStillUsed = stack.some(item => item.backdropEl === entry.backdropEl);
@@ -444,9 +525,9 @@ window.JurisBackdrop = (function () {
 
     /**
      * Fecha toda a pilha executando os teardowns de negócio via onClose({ reason, force }).
-     * - force = true (ex.: encerrarSessao): ignora guards de confirmação e impede reabertura de pais;
+     * - force = true (ex.: encerrarSessao): ignora guards de confirmação e impede backups tardios;
      *   se algum consumidor ainda falhar em fechar, força ocultação do modal + remoção da pilha.
-     * - force = false: para imediatamente se algum modal recusar fechamento (nunca deixa modal sem fundo).
+     * - force = false: para imediatamente se algum modal recusar fechamento.
      */
     function closeAll(options = {}) {
         const reason = options.reason || 'session-end';
@@ -470,7 +551,6 @@ window.JurisBackdrop = (function () {
                 close(top.id, { restoreFocus: false });
             }
 
-            // Verifica se o item continuou no topo (recusou fechar ou esqueceu close())
             if (stack.length >= prevLen && stack[stack.length - 1]?.id === top.id) {
                 if (!force) break;
                 if (top.modalEl) {

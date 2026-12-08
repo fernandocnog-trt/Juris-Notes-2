@@ -8,6 +8,7 @@ window.BalancaManager = (function() {
     let htmlState = null;
     let pendingTasksCount = 0;
     let _resolveStateRequest = null;
+    let _isClosing = false;
 
     function obterTemaModulo() {
         const metaModulo = document.querySelector('meta[name="juris-module"]');
@@ -64,6 +65,9 @@ window.BalancaManager = (function() {
 
             case 'DOSSIE_HOTKEY':
                 if (data.key === 'AltB' || data.key === 'Escape') {
+                    if (window.JurisBackdrop && window.JurisBackdrop.isOpen()) {
+                        if (window.JurisBackdrop.getTop()?.id !== 'balanca-painel') return;
+                    }
                     fecharPainel();
                 }
                 break;
@@ -72,18 +76,31 @@ window.BalancaManager = (function() {
 
     // Atalho Alt + B protegido e inteligente (quando o foco está no painel pai)
     document.addEventListener('keydown', function(e) {
-        if (e.altKey && (e.key === 'b' || e.key === 'B')) {
-            const activeTag = document.activeElement ? document.activeElement.tagName.toLowerCase() : '';
-            const isTyping = activeTag === 'input' || activeTag === 'textarea' || document.activeElement.isContentEditable;
-            
-            if (!isTyping) {
-                e.preventDefault();
-                const painel = document.getElementById('balanca-painel');
-                if (painel && painel.style.display === 'flex') {
-                    fecharPainel();
-                } else {
-                    htmlState ? abrirPainel() : resetToGenerator();
-                }
+        if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'b' || e.key === 'B')) {
+            const activeEl = document.activeElement;
+            const activeTag = activeEl ? activeEl.tagName.toLowerCase() : '';
+            const isTyping = activeTag === 'input' || activeTag === 'textarea' || activeTag === 'select' || Boolean(activeEl && activeEl.isContentEditable);
+            if (isTyping) return;
+
+            const painel = document.getElementById('balanca-painel');
+            const balancaAberta = Boolean(painel && painel.style.display === 'flex');
+
+            // Impede abrir/alternar Dossiê por cima de outro modal ou gate bloqueante
+            if (window.JurisBackdrop && window.JurisBackdrop.isOpen()) {
+                const topId = window.JurisBackdrop.getTop()?.id;
+                if (topId !== 'balanca-painel') return;
+            } else {
+                const outroAberto = Array.from(
+                    document.querySelectorAll('.crop-wizard-popup, .doc-modal, .text-edit-modal, [role="dialog"], [role="alertdialog"]')
+                ).some(el => el !== painel && (el.style.display === 'flex' || el.style.display === 'block' || el.classList.contains('is-active')));
+                if (outroAberto) return;
+            }
+
+            e.preventDefault();
+            if (balancaAberta) {
+                fecharPainel();
+            } else {
+                htmlState ? abrirPainel() : resetToGenerator();
             }
         }
     });
@@ -196,8 +213,25 @@ window.BalancaManager = (function() {
     }
 
     function abrirPainel() {
-        document.getElementById('balanca-modal-backdrop').style.display = 'block';
-        document.getElementById('balanca-painel').style.display = 'flex';
+        const painel = document.getElementById('balanca-painel');
+        const backdrop = document.getElementById('balanca-modal-backdrop');
+        if (!painel) return;
+
+        painel.style.display = 'flex';
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.open({
+                id: 'balanca-painel',
+                backdropEl: backdrop,
+                modalEl: painel,
+                displayMode: 'legacy',
+                closeOnEsc: true,
+                closeOnBackdropClick: true,
+                initialFocus: '#balanca-painel .wizard-header button',
+                onClose: ({ force }) => fecharPainel({ force, skipBackup: force, restoreFocus: !force })
+            });
+        } else if (backdrop) {
+            backdrop.style.display = 'block';
+        }
 
         const iframe = document.getElementById('balanca-iframe');
         _garantirPermissoesSandbox(iframe);
@@ -210,22 +244,65 @@ window.BalancaManager = (function() {
         }
     }
 
-    async function fecharPainel() {
-        const iframe = document.getElementById('balanca-iframe');
-        if (iframe && iframe.contentWindow && htmlState) {
-            await new Promise(resolve => {
-                _resolveStateRequest = resolve;
-                iframe.contentWindow.postMessage({ type: 'REQUEST_STATE' }, '*');
-                setTimeout(resolve, 1000);
-            });
+    async function fecharPainel(options = {}) {
+        const force = Boolean(options && options.force);
+        const skipBackup = force || Boolean(options && options.skipBackup);
+        const restoreFocus = options && options.restoreFocus !== undefined ? options.restoreFocus : !force;
+
+        const painel = document.getElementById('balanca-painel');
+        const backdrop = document.getElementById('balanca-modal-backdrop');
+
+        // Caminho síncrono imediato para encerrarSessao() — sem IPC nem gravação em disco
+        if (force) {
+            _isClosing = false;
+            if (_resolveStateRequest) {
+                const pending = _resolveStateRequest;
+                _resolveStateRequest = null;
+                pending();
+            }
+            if (painel) painel.style.display = 'none';
+            if (window.JurisBackdrop) {
+                window.JurisBackdrop.close('balanca-painel', { restoreFocus: false });
+            } else if (backdrop) {
+                backdrop.style.display = 'none';
+            }
+            return;
         }
-        
-        atualizarInterface();
-        document.getElementById('balanca-modal-backdrop').style.display = 'none';
-        document.getElementById('balanca-painel').style.display = 'none';
-        
-        if (typeof window.salvarBackupAutomatico === 'function') {
-            window.salvarBackupAutomatico();
+
+        if (_isClosing) return;
+        _isClosing = true;
+
+        try {
+            const iframe = document.getElementById('balanca-iframe');
+            if (iframe && iframe.contentWindow && htmlState) {
+                await new Promise(resolve => {
+                    let settled = false;
+                    const finish = () => {
+                        if (settled) return;
+                        settled = true;
+                        if (_resolveStateRequest === finish) _resolveStateRequest = null;
+                        resolve();
+                    };
+                    _resolveStateRequest = finish;
+                    iframe.contentWindow.postMessage({ type: 'REQUEST_STATE' }, '*');
+                    setTimeout(finish, 1000);
+                });
+            }
+
+            atualizarInterface();
+            if (painel) painel.style.display = 'none';
+
+            if (window.JurisBackdrop) {
+                window.JurisBackdrop.close('balanca-painel', { restoreFocus });
+            } else if (backdrop) {
+                backdrop.style.display = 'none';
+            }
+
+            if (!skipBackup && typeof window.salvarBackupAutomatico === 'function') {
+                window.salvarBackupAutomatico();
+            }
+        } finally {
+            _isClosing = false;
         }
     }
 
