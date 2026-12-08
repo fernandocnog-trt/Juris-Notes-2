@@ -1208,8 +1208,8 @@ window.PdfEngine = (function () {
                 pin.style.top = `${topPx}px`;
                 // Passo de 28px (coluna 0 permanece em 4px — zero delta visual sem colisão)
                 pin.style.left = `${4 + (coluna * 28)}px`;
-                // Fix M1: cor âmbar aplicada pelo JS sem depender de !important no CSS
-                pin.style.borderColor = papelInfo.isIntermediario ? 'rgba(245, 158, 11, 0.42)' : cor;
+                // Fix M1: borda grafite sutil aplicada pelo JS sem depender de !important no CSS
+                pin.style.borderColor = papelInfo.isIntermediario ? 'rgba(15, 23, 42, 0.28)' : cor;
                 pin.style.color = cor;
 
                 pin.dataset.tooltipFronteira = marco.fronteira;
