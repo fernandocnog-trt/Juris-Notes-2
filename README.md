@@ -1,6 +1,4 @@
-# Juris Notes (1.2.8) — Assistente de Mapeamento Estruturado para Elaboração de Acórdãos
-
-[3ª etapa para a coesão visual concluída apenas para RO. Pendente para ED e AI]
+# Juris Notes (1.2.9) — Assistente de Mapeamento Estruturado para Elaboração de Acórdãos
 
 ## Evolução do Ecossistema (Nota de Implantação)
 O Juris Notes foi concebido inicialmente focado no painel de Recursos Ordinários (RO), visando estruturar a análise de mérito e provas. Atualmente, a ferramenta encontra-se em fase de expansão e implantação de novos silos funcionais isolados, incorporando os ecossistemas dedicados aos Embargos de Declaração (ED) e ao Agravo de Instrumento (AI), garantindo que cada incidente processual possua seu próprio viés cognitivo e roteiro de análise focado em fluxos específicos da jurisdição trabalhista.
