@@ -819,7 +819,8 @@ header {
   animation: triFadeIn 0.2s ease;
 }
 
-.tri-state-item[data-tri-state="0"] > .tri-state-body {
+.tri-state-item[data-tri-state="0"] > .tri-state-body,
+.tri-state-item[data-tri-state="2"]:not(.has-filled-data) > .tri-state-body:not(:focus-within) {
   display: none;
 }
 

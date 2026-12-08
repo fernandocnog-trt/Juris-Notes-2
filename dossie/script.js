@@ -170,7 +170,7 @@ function applyModuleUI() {
 const TRI_STATE_TOOLTIPS = {
     0: 'Clique para abrir o formulário',
     1: 'Em preenchimento — clique novamente para marcar como conferido (OK)',
-    2: 'Conferido (OK) — clique para recolher (dados mantidos)'
+    2: 'Conferido (OK) — clique para desmarcar (dados mantidos)'
 };
 
 function setTriState(itemEl, nextState, options = {}) {
@@ -198,6 +198,11 @@ function setTriState(itemEl, nextState, options = {}) {
     if (state === 1 && options.focusInput) {
         const firstInput = itemEl.querySelector(':scope > .tri-state-body input[type="text"]:not(:disabled)');
         if (firstInput) firstInput.focus();
+    } else if (state === 2 && !itemEl.classList.contains('has-filled-data')) {
+        const activeInBody = itemEl.querySelector(':scope > .tri-state-body :focus');
+        if (activeInBody && typeof activeInBody.blur === 'function') {
+            activeInBody.blur();
+        }
     }
 }
 
