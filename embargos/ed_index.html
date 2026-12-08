@@ -39,7 +39,7 @@
 <link rel="stylesheet" href="ed_juris-core.css?v=2.9.0">
 
 <!-- 2. Ferramentas Globais, PDF, Áudio e Modais (Ferramentas de Entrada) -->
-<link rel="stylesheet" href="ed_juris-reader-tools.css?v=3.7.0">
+<link rel="stylesheet" href="ed_juris-reader-tools.css?v=3.8.0">
 
 <!-- 3. Fichário, Timeline, Fases Metodológicas e Acervo (Síntese e Saída) -->
 <link rel="stylesheet" href="ed_juris-timeline-cards.css?v=3.2.2">
@@ -1121,7 +1121,7 @@
                 : null;
 
             try {
-                const APP_VERSION = '3.13.0'; // Unificação de Backdrops Fase ED-2B (Fechamento Etapas 1–3)
+                const APP_VERSION = '3.14.0'; // Alfinete Multi-Trecho ciente de polo + Anel Grafite (ED)
                 const SHARED_TOOLS_VERSIONS = {
                     relatorio: '1.0.0', // Versionamento independente de ../ferramentas/juris-relatorio.*
                     prompts:   '2.2.0', // Mantém a mesma URL entre módulos para reaproveitar cache HTTP
@@ -1209,10 +1209,16 @@
                     'ExportManager.atualizarPainelExportacao',
                     'JurisPecas.gerarChaveComposta',
                     'JurisPecas.normalizarChave',
+                    'JurisPecas.normalizarContinua',
                     'JurisPecas.agruparPares',
                     'JurisPecas.obterMarcosEfetivos',
+                    'JurisPecas.classificarPapelMarco',
+                    'JurisPecas.resolverProximoSegmento',
+                    'JurisPecas.formatarResumoFolhas',
                     'GeneralPinsManager.getMarcos',
                     'GeneralPinsManager.contarVinculos',
+                    'GeneralPinsManager.encerrarContinuacao',
+                    'GeneralPinsManager.limparSugestaoSeCorresponder',
                     'PdfEngine.carregarPDF',
                     'PdfEngine.sincronizarHighlightsGerais',
                     'PdfEngine.normalizarPontoParaBase',
