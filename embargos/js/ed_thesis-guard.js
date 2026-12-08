@@ -379,32 +379,80 @@ window.ThesisGuard = (function () {
         });
     }
 
-    function _processarProximoDaFila() {
-        if (_filaOrfaos.length === 0) {
+    function _ocultarModalDOM(options = {}) {
+        const restoreFocus = options.restoreFocus !== false;
+        const backdrop = document.getElementById('redirecionar-nos-tese-backdrop');
+        const modal = document.getElementById('modal-redirecionar-nos-tese');
+        if (modal) modal.style.display = 'none';
+
+        if (window.JurisBackdrop && JurisBackdrop.isOpen('thesis-guard')) {
+            JurisBackdrop.close('thesis-guard', { restoreFocus });
+        } else if (backdrop) {
+            backdrop.classList.remove('is-visible', 'active');
+            backdrop.style.display = 'none';
+        }
+    }
+
+    function _lidarComFechamentoBackdrop(reason, force) {
+        if (force) {
+            _avancarOuEncerrarFila({ force: true });
+            return;
+        }
+
+        if (reason === 'escape') {
+            if (!_itemAtual) {
+                _avancarOuEncerrarFila({ force: true });
+                return;
+            }
+            if (_itemAtual.snapshotRollback) {
+                desfazerOperacao();
+            } else if (typeof exibirToast === 'function') {
+                exibirToast('Escolha o destino dos nós órfãos ou exclua-os para continuar.', 'aviso');
+            }
+        }
+    }
+
+    function _avancarOuEncerrarFila(options = {}) {
+        const force = Boolean(options && options.force);
+
+        if (force) {
+            _filaOrfaos = [];
             _itemAtual = null;
             _loteMultiploAtivo = false;
+            _salvamentoAdiado = false;
+            _ocultarModalDOM({ restoreFocus: false });
             _atualizarListenerBeforeUnload();
-            if (_salvamentoAdiado && typeof window.salvarBackupAutomatico === 'function') {
-                _salvamentoAdiado = false;
-                window.salvarBackupAutomatico();
-            }
             return;
         }
 
-        _itemAtual = _filaOrfaos.shift();
+        _itemAtual = null;
+        _processarProximoDaFila();
+    }
+
+    function _processarProximoDaFila() {
+        while (_filaOrfaos.length > 0) {
+            const candidato = _filaOrfaos.shift();
+            const topico = typeof topicos !== 'undefined'
+                ? topicos.find(t => t.id === candidato.topicoId)
+                : null;
+
+            if (topico) {
+                _itemAtual = candidato;
+                _atualizarListenerBeforeUnload();
+                _abrirModalDOM(topico, _itemAtual);
+                return;
+            }
+        }
+
+        _itemAtual = null;
+        _loteMultiploAtivo = false;
+        _ocultarModalDOM({ restoreFocus: true });
         _atualizarListenerBeforeUnload();
 
-        const topico = typeof topicos !== 'undefined'
-            ? topicos.find(t => t.id === _itemAtual.topicoId)
-            : null;
-
-        if (!topico) {
-            _itemAtual = null;
-            _processarProximoDaFila();
-            return;
+        if (_salvamentoAdiado && typeof window.salvarBackupAutomatico === 'function') {
+            _salvamentoAdiado = false;
+            window.salvarBackupAutomatico();
         }
-
-        _abrirModalDOM(topico, _itemAtual);
     }
 
     function _escapar(str) {
@@ -530,9 +578,30 @@ window.ThesisGuard = (function () {
 
         aoTrocarDestinoUI(select.value);
 
-        backdrop.style.display = 'block';
-        requestAnimationFrame(() => backdrop.classList.add('active'));
         modal.style.display = 'flex';
+        backdrop.classList.remove('active');
+
+        if (window.JurisBackdrop) {
+            if (!JurisBackdrop.isOpen('thesis-guard') || JurisBackdrop.getTop()?.id !== 'thesis-guard') {
+                JurisBackdrop.open({
+                    id: 'thesis-guard',
+                    backdropEl: backdrop,
+                    modalEl: modal,
+                    baseZ: 5000,
+                    displayMode: 'legacy',
+                    visibleClass: 'is-visible',
+                    closeOnBackdropClick: false,
+                    closeOnEsc: true,
+                    initialFocus: '#select-destino-nos-tese',
+                    onClose: ({ reason, force } = {}) => _lidarComFechamentoBackdrop(reason, force)
+                });
+            } else if (select && typeof select.focus === 'function') {
+                select.focus({ preventScroll: true });
+            }
+        } else {
+            backdrop.style.display = 'block';
+            backdrop.classList.add('is-visible');
+        }
     }
 
     function aoTrocarDestinoUI(valorSelecionado) {
@@ -550,7 +619,7 @@ window.ThesisGuard = (function () {
     function confirmarRedirecionamento() {
         if (!_itemAtual) return;
         const topico = topicos.find(t => t.id === _itemAtual.topicoId);
-        if (!topico) return _fecharModal();
+        if (!topico) return _avancarOuEncerrarFila();
 
         const select = document.getElementById('select-destino-nos-tese');
         const destino = select ? select.value : 'global';
@@ -636,7 +705,7 @@ window.ThesisGuard = (function () {
         }
 
         _salvamentoAdiado = true;
-        _fecharModal();
+        _avancarOuEncerrarFila();
         if (typeof renderizarTopicos === 'function') renderizarTopicos();
     }
 
@@ -658,14 +727,14 @@ window.ThesisGuard = (function () {
 
         exibirToast('Nós de ideia do grupo extinto foram excluídos.', 'info');
         _salvamentoAdiado = true;
-        _fecharModal();
+        _avancarOuEncerrarFila();
         if (typeof renderizarTopicos === 'function') renderizarTopicos();
     }
 
     function desfazerOperacao() {
         if (!_itemAtual) return;
         if (!_itemAtual.snapshotRollback) {
-            _fecharModal();
+            _avancarOuEncerrarFila();
             return;
         }
 
@@ -678,32 +747,10 @@ window.ThesisGuard = (function () {
         _loteMultiploAtivo = false;
         _salvamentoAdiado = true;
 
-        _fecharModal();
+        _avancarOuEncerrarFila();
         if (typeof renderizarTopicos === 'function') renderizarTopicos();
         if (window.sincronizarHighlightsGerais) window.sincronizarHighlightsGerais();
         exibirToast('Alteração desfeita. O grupo de ideias e suas diretrizes foram restaurados.', 'info');
-    }
-
-    function _fecharModal() {
-        const backdrop = document.getElementById('redirecionar-nos-tese-backdrop');
-        const modal = document.getElementById('modal-redirecionar-nos-tese');
-        if (backdrop) {
-            backdrop.classList.remove('active');
-            setTimeout(() => { backdrop.style.display = 'none'; }, 250);
-        }
-        if (modal) modal.style.display = 'none';
-
-        _itemAtual = null;
-        if (_filaOrfaos.length > 0) {
-            setTimeout(_processarProximoDaFila, 280);
-        } else {
-            _loteMultiploAtivo = false;
-            _atualizarListenerBeforeUnload();
-            if (_salvamentoAdiado && typeof window.salvarBackupAutomatico === 'function') {
-                _salvamentoAdiado = false;
-                window.salvarBackupAutomatico();
-            }
-        }
     }
 
     function validarInvariantes(topico) {

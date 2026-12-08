@@ -410,9 +410,15 @@ window.GeneralPinsManager = (function () {
             if (window.PecaContextManager) window.PecaContextManager.reconciliarEmbargosComAlfinete();
             if (typeof salvarBackupAutomatico === 'function') salvarBackupAutomatico();
 
-            const hubModal = document.getElementById('modal-exportacao-avancada');
-            if (hubModal && hubModal.style.display !== 'none' && window.ExportManager) {
-                ExportManager.abrirPainelExportacao();
+            if (window.ExportManager) {
+                if (typeof ExportManager.atualizarPainelExportacao === 'function') {
+                    ExportManager.atualizarPainelExportacao();
+                } else {
+                    const hubModal = document.getElementById('modal-exportacao-avancada');
+                    if (hubModal && hubModal.style.display !== 'none') {
+                        ExportManager.abrirPainelExportacao();
+                    }
+                }
             }
             return;
         }
@@ -549,28 +555,46 @@ window.GeneralPinsManager = (function () {
 
         const backdrop = document.getElementById('extrator-geral-backdrop');
         const modal = document.getElementById('modal-extrator-geral');
-        if (backdrop) {
+        if (!modal) return;
+
+        modal.style.display = 'flex';
+
+        if (window.JurisBackdrop && backdrop) {
+            JurisBackdrop.open({
+                id: 'extrator-geral',
+                backdropEl: backdrop,
+                modalEl: modal,
+                displayMode: 'legacy',
+                visibleClass: 'is-visible',
+                closeOnBackdropClick: true,
+                closeOnEsc: true,
+                onClose: ({ force } = {}) => fecharModal({ force })
+            });
+        } else if (backdrop) {
             backdrop.style.display = 'block';
             requestAnimationFrame(() => backdrop.classList.add('is-visible'));
         }
-        if (modal) modal.style.display = 'flex';
     }
 
-    function fecharModal() {
+    function fecharModal(options = {}) {
+        const force = Boolean(options && options.force);
         clearTimeout(_confirmacaoTimer);
         const backdrop = document.getElementById('extrator-geral-backdrop');
         const modal = document.getElementById('modal-extrator-geral');
-        if (backdrop) {
+        if (modal) modal.style.display = 'none';
+
+        if (window.JurisBackdrop && JurisBackdrop.isOpen('extrator-geral')) {
+            JurisBackdrop.close('extrator-geral', { restoreFocus: !force });
+        } else if (backdrop) {
             backdrop.classList.remove('is-visible');
             backdrop.style.display = 'none';
         }
-        if (modal) modal.style.display = 'none';
     }
 
     function iniciarMarcacaoDireta() {
-        fecharModal();
+        fecharModal({ force: true });
         if (window.ExportManager && typeof ExportManager.fecharPainelExportacao === 'function') {
-            ExportManager.fecharPainelExportacao();
+            ExportManager.fecharPainelExportacao({ force: true });
         }
         _forcarDestinoGeral = true;
         if (typeof trocarAba === 'function') trocarAba('leitura');
@@ -627,8 +651,12 @@ window.GeneralPinsManager = (function () {
         if (typeof salvarBackupAutomatico === 'function') salvarBackupAutomatico();
         if (window.atualizarStatusBotaoExtrator) window.atualizarStatusBotaoExtrator();
 
-        if (window.ExportManager && typeof ExportManager.abrirPainelExportacao === 'function') {
-            ExportManager.abrirPainelExportacao();
+        if (window.ExportManager) {
+            const atualizadoInPlace = typeof ExportManager.atualizarPainelExportacao === 'function'
+                && ExportManager.atualizarPainelExportacao();
+            if (!atualizadoInPlace && typeof ExportManager.abrirPainelExportacao === 'function') {
+                ExportManager.abrirPainelExportacao();
+            }
         }
         atualizarIndicadoresUI();
 
@@ -647,8 +675,12 @@ window.GeneralPinsManager = (function () {
         if (typeof salvarBackupAutomatico === 'function') salvarBackupAutomatico();
         if (window.sincronizarHighlightsGerais) window.sincronizarHighlightsGerais();
         if (window.atualizarStatusBotaoExtrator) window.atualizarStatusBotaoExtrator();
-        if (window.ExportManager && typeof ExportManager.abrirPainelExportacao === 'function') {
-            ExportManager.abrirPainelExportacao();
+        if (window.ExportManager) {
+            if (typeof ExportManager.atualizarPainelExportacao === 'function') {
+                ExportManager.atualizarPainelExportacao();
+            } else if (typeof ExportManager.abrirPainelExportacao === 'function') {
+                ExportManager.abrirPainelExportacao();
+            }
         }
     }
 
