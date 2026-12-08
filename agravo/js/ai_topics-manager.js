@@ -313,15 +313,33 @@ window.TopicsManager = (function () {
     let _textoLeituraAtualMarkdown = "";
     let _textoLeituraAtualHTML = "";
 
+    function _exibirModalModoLeitura() {
+        const modal = document.getElementById('reading-mode-modal');
+        const backdrop = document.getElementById('reading-mode-backdrop');
+        if (!modal) return;
+
+        modal.style.display = 'flex';
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.open({
+                id: 'reading-mode',
+                backdropEl: '#reading-mode-backdrop',
+                modalEl: modal,
+                initialFocus: () => modal.querySelector('.wizard-header button') || modal.querySelector('.wizard-actions button'),
+                onClose: (ctx) => fecharModoLeitura(ctx)
+            });
+        } else if (backdrop) {
+            backdrop.style.display = 'block';
+        }
+    }
+
     function abrirModoLeitura(btn) {
         const textoOriginal = btn.dataset.rawText || '';
         const tituloOriginal = btn.dataset.rawTitle || 'Anotação';
 
         const modal = document.getElementById('reading-mode-modal');
-        const backdrop = document.getElementById('reading-mode-backdrop');
         const tituloEl = document.getElementById('reading-mode-title-text');
         const conteudoEl = document.getElementById('reading-mode-content');
-        if (!modal || !backdrop || !tituloEl || !conteudoEl) return;
+        if (!modal || !tituloEl || !conteudoEl) return;
 
         _textoLeituraAtualMarkdown = textoOriginal;
         _textoLeituraAtualHTML = renderizarMarkdownSeguro(escaparHTML(textoOriginal));
@@ -329,18 +347,26 @@ window.TopicsManager = (function () {
         tituloEl.textContent = tituloOriginal;
         conteudoEl.innerHTML = _textoLeituraAtualHTML.replace(/\n/g, '<br>');
 
-        backdrop.style.display = 'block';
-        modal.style.display = 'flex';
+        _exibirModalModoLeitura();
     }
 
-    function fecharModoLeitura() {
+    function fecharModoLeitura(ctx = {}) {
         const modal = document.getElementById('reading-mode-modal');
         const backdrop = document.getElementById('reading-mode-backdrop');
         if (modal) modal.style.display = 'none';
-        if (backdrop) backdrop.style.display = 'none';
+
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.close('reading-mode', {
+                restoreFocus: !ctx?.force && ctx?.restoreFocus !== false
+            });
+        } else if (backdrop) {
+            backdrop.style.display = 'none';
+        }
     }
 
+    // Fallback legado de Escape (inativo quando JurisBackdrop está presente)
     document.addEventListener('keydown', (e) => {
+        if (window.JurisBackdrop) return;
         const modal = document.getElementById('reading-mode-modal');
         if (e.key === 'Escape' && modal && modal.style.display === 'flex') {
             fecharModoLeitura();
@@ -862,7 +888,7 @@ window.TopicsManager = (function () {
      * @param {boolean} isModalLeitura - Se true, encadeia o fechamento síncrono do modal antes de saltar para o PDF.
      */
     function _gerarMetaInterativo(topicoId, parentIndex, originalCIdx, metaTexto, isModalLeitura = false) {
-        const acaoFechamento = isModalLeitura ? 'TopicsManager.fecharModoLeitura(); ' : '';
+        const acaoFechamento = isModalLeitura ? 'TopicsManager.fecharModoLeitura({ restoreFocus: false }); ' : '';
         return `<span class="card-meta" style="cursor:pointer; font-size:0.85rem; color:var(--trt-blue); font-weight:700; text-decoration: underline dashed; text-underline-offset: 3px;" title="Clique: Copiar | Shift+Clique: Editar folha | Ctrl+Clique: Ir ao PDF" onclick="${acaoFechamento}handleMetaClick(event, '${topicoId}', ${parentIndex}, true, ${originalCIdx})">${metaTexto}</span>`;
     }
 
@@ -2424,24 +2450,41 @@ window.TopicsManager = (function () {
             container.appendChild(fragment);
         }
 
-        if (window.RenderCycle) RenderCycle.bloquearScrollBody(true);
-        backdrop.style.display = 'block';
         modal.style.display = 'flex';
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.open({
+                id: 'notas-ocultas',
+                backdropEl: '#notas-ocultas-modal-backdrop',
+                modalEl: modal,
+                initialFocus: () => container.querySelector('.hidden-note-topic-chip') || modal.querySelector('.wizard-header__close-btn'),
+                onClose: (ctx) => fecharModalNotasOcultas(ctx)
+            });
+        } else {
+            if (window.RenderCycle) RenderCycle.bloquearScrollBody(true);
+            backdrop.style.display = 'block';
+        }
     }
 
-    function fecharModalNotasOcultas() {
+    function fecharModalNotasOcultas(ctx = {}) {
         const backdrop = document.getElementById('notas-ocultas-modal-backdrop');
         const modal = document.getElementById('modal-notas-ocultas');
-        if (backdrop) backdrop.style.display = 'none';
         if (modal) modal.style.display = 'none';
-        if (window.RenderCycle) RenderCycle.bloquearScrollBody(false);
+
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.close('notas-ocultas', {
+                restoreFocus: !ctx?.force && ctx?.restoreFocus !== false
+            });
+        } else {
+            if (backdrop) backdrop.style.display = 'none';
+            if (window.RenderCycle) RenderCycle.bloquearScrollBody(false);
+        }
     }
 
     /**
      * Navega até o tópico selecionado no modal e rola até sua primeira nota oculta pendente.
      */
     function selecionarTopicoNotaOculta(topicoId) {
-        fecharModalNotasOcultas();
+        fecharModalNotasOcultas({ restoreFocus: false });
 
         const estavaNaAbaLeitura = !document.getElementById('tab-historico').classList.contains('active');
         if (estavaNaAbaLeitura && typeof window.trocarAba === 'function') {
@@ -2612,11 +2655,9 @@ window.TopicsManager = (function () {
             }
         });
 
-        const modal = document.getElementById('reading-mode-modal');
         document.getElementById('reading-mode-title-text').textContent = `Leitura da Pilha ${numeroRomano}`;
         document.getElementById('reading-mode-content').innerHTML = htmlAgrupado || '<p style="color:#666; font-style:italic;">Nenhuma ideia encontrada para este grupo.</p>';
-        document.getElementById('reading-mode-backdrop').style.display = 'block';
-        modal.style.display = 'flex';
+        _exibirModalModoLeitura();
     }
 
     function abrirModoLeituraPilhaProcessual(topicoId, parentIndex, pilhaProcId) {
@@ -2667,11 +2708,9 @@ window.TopicsManager = (function () {
         _textoLeituraAtualHTML = htmlAcumulado;
         
         // Renderização Visual no Modal
-        const modal = document.getElementById('reading-mode-modal');
         document.getElementById('reading-mode-title-text').innerHTML = `🗂️ Leitura: ${docSeguro}`;
         document.getElementById('reading-mode-content').innerHTML = htmlAgrupado;
-        document.getElementById('reading-mode-backdrop').style.display = 'block';
-        modal.style.display = 'flex';
+        _exibirModalModoLeitura();
     }
 
     function desagruparPilha(topicoId, grupoId) {
@@ -2734,13 +2773,33 @@ window.TopicsManager = (function () {
             inputDesc.placeholder = "Deixe vazio para o sistema extrair os textos automaticamente.";
         }
 
-        document.getElementById('pilha-modal-backdrop').style.display = 'block';
-        document.getElementById('modal-editar-pilha').style.display = 'flex';
+        const modalPilha = document.getElementById('modal-editar-pilha');
+        if (modalPilha) modalPilha.style.display = 'flex';
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.open({
+                id: 'editar-pilha',
+                backdropEl: '#pilha-modal-backdrop',
+                modalEl: modalPilha,
+                initialFocus: '#input-pilha-titulo',
+                onClose: (ctx) => fecharModalPilha(ctx)
+            });
+        } else {
+            const bk = document.getElementById('pilha-modal-backdrop');
+            if (bk) bk.style.display = 'block';
+        }
     }
 
-    function fecharModalPilha() {
-        document.getElementById('pilha-modal-backdrop').style.display = 'none';
-        document.getElementById('modal-editar-pilha').style.display = 'none';
+    function fecharModalPilha(ctx = {}) {
+        const modalPilha = document.getElementById('modal-editar-pilha');
+        if (modalPilha) modalPilha.style.display = 'none';
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.close('editar-pilha', {
+                restoreFocus: !ctx?.force && ctx?.restoreFocus !== false
+            });
+        } else {
+            const bk = document.getElementById('pilha-modal-backdrop');
+            if (bk) bk.style.display = 'none';
+        }
         _contextoEdicaoPilha = null;
     }
 
@@ -2775,7 +2834,7 @@ window.TopicsManager = (function () {
         atualizar(topico.diretrizesGlobais);
         if (topico.diretrizesPorObice) Object.values(topico.diretrizesPorObice).forEach(arr => atualizar(arr));
 
-        fecharModalPilha();
+        fecharModalPilha({ restoreFocus: false });
         renderizarFichario(topicos);
         if (window.salvarBackupAutomatico) salvarBackupAutomatico();
     }
@@ -2814,13 +2873,33 @@ window.TopicsManager = (function () {
         });
 
         document.getElementById('lista-checklist-pilha').innerHTML = html;
-        document.getElementById('pilha-processual-backdrop').style.display = 'block';
-        document.getElementById('modal-pilha-processual').style.display = 'flex';
+        const modalPilhaProc = document.getElementById('modal-pilha-processual');
+        if (modalPilhaProc) modalPilhaProc.style.display = 'flex';
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.open({
+                id: 'pilha-processual',
+                backdropEl: '#pilha-processual-backdrop',
+                modalEl: modalPilhaProc,
+                initialFocus: () => modalPilhaProc?.querySelector('.pilha-chk:not(:disabled)') || modalPilhaProc?.querySelector('.wizard-actions button'),
+                onClose: (ctx) => fecharModalPilhaProcessual(ctx)
+            });
+        } else {
+            const bk = document.getElementById('pilha-processual-backdrop');
+            if (bk) bk.style.display = 'block';
+        }
     }
 
-    function fecharModalPilhaProcessual() {
-        document.getElementById('pilha-processual-backdrop').style.display = 'none';
-        document.getElementById('modal-pilha-processual').style.display = 'none';
+    function fecharModalPilhaProcessual(ctx = {}) {
+        const modalPilhaProc = document.getElementById('modal-pilha-processual');
+        if (modalPilhaProc) modalPilhaProc.style.display = 'none';
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.close('pilha-processual', {
+                restoreFocus: !ctx?.force && ctx?.restoreFocus !== false
+            });
+        } else {
+            const bk = document.getElementById('pilha-processual-backdrop');
+            if (bk) bk.style.display = 'none';
+        }
         _pilhaProcContext = null;
     }
 
@@ -2841,7 +2920,7 @@ window.TopicsManager = (function () {
             topico.anotacoes[_pilhaProcContext.parentIndex].itensCorrelacionados[idx].pilhaProcId = novaPilhaId;
         });
 
-        fecharModalPilhaProcessual();
+        fecharModalPilhaProcessual({ restoreFocus: false });
         renderizarFichario(topicos); 
         if(window.salvarBackupAutomatico) salvarBackupAutomatico();
         if(typeof exibirToast === 'function') exibirToast('Pilha Processual criada!', 'sucesso');

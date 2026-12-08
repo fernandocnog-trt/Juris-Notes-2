@@ -255,12 +255,13 @@ window.AudioManager = (function() {
         if (window.JurisBackdrop) {
             window.JurisBackdrop.open({
                 id: 'audio-classification',
-                backdropEl: '#wizard-backdrop',
+                backdropEl: '#audio-classification-backdrop',
                 modalEl: modal,
-                onClose: () => cancelarAnotacao()
+                initialFocus: () => modal?.querySelector('.jcs-trigger') || document.getElementById('audio-speaker-role'),
+                onClose: (ctx) => cancelarAnotacao(ctx)
             });
         } else {
-            const backdrop = document.getElementById('wizard-backdrop');
+            const backdrop = document.getElementById('audio-classification-backdrop');
             if (backdrop) backdrop.style.display = 'block';
         }
     }
@@ -360,24 +361,32 @@ window.AudioManager = (function() {
         _deps.exibirToast('Trecho da oitiva salvo!', 'sucesso');
     }
 
-    function cancelarAnotacao() {
+    function cancelarAnotacao(ctx = {}) {
+        if (window.DropdownManager?.fecharAtivo) {
+            window.DropdownManager.fecharAtivo({ restoreFocus: false });
+        }
         const modal = document.getElementById('audio-classification-popup');
         if (modal) modal.style.display = 'none';
 
         if (window.JurisBackdrop) {
-            window.JurisBackdrop.close('audio-classification');
+            window.JurisBackdrop.close('audio-classification', {
+                restoreFocus: !ctx?.force && ctx?.restoreFocus !== false
+            });
         } else {
-            const backdrop = document.getElementById('wizard-backdrop');
+            const backdrop = document.getElementById('audio-classification-backdrop');
             if (backdrop) backdrop.style.display = 'none';
         }
 
         _timeStart = null; _timeEnd = null;
-        document.getElementById('audio-marker-start').innerText = `Início: ${formatTime(null)}`;
-        document.getElementById('audio-marker-end').innerText = `Fim: ${formatTime(null)}`;
+        const elStart = document.getElementById('audio-marker-start');
+        const elEnd = document.getElementById('audio-marker-end');
+        if (elStart) elStart.innerText = `Início: ${formatTime(null)}`;
+        if (elEnd) elEnd.innerText = `Fim: ${formatTime(null)}`;
     }
 
     function encerrar() {
-        fecharMiniPlayer(); // Garante teardown do modal
+        fecharMiniPlayer({ force: true }); // Garante teardown do modal
+        cancelarAnotacao({ force: true });
 
         if (_audioUrl) {
             URL.revokeObjectURL(_audioUrl);
@@ -745,7 +754,8 @@ window.AudioManager = (function() {
                 displayMode: 'class',
                 visibleClass: 'is-visible',
                 returnFocusEl: _mini.ultimoFoco,
-                onClose: () => fecharMiniPlayer()
+                initialFocus: _mini.closeBtn,
+                onClose: (ctx) => fecharMiniPlayer(ctx)
             });
         } else {
             _mini.backdrop.classList.add('is-visible');
@@ -756,6 +766,7 @@ window.AudioManager = (function() {
             document.removeEventListener('keydown', _mini.handlers.keydown, true);
         }
         _mini.handlers.keydown = function(e) {
+            if (window.JurisBackdrop && window.JurisBackdrop.getTop()?.id !== 'mini-audio-player') return;
             if (!window.JurisBackdrop && e.key === 'Escape' && !e.repeat && !e.isComposing) {
                 e.preventDefault();
                 e.stopPropagation();
@@ -803,11 +814,11 @@ window.AudioManager = (function() {
             _mini.audio.addEventListener('loadedmetadata', _mini.handlers.loaded, { once: true });
         }
 
-        _mini.closeBtn.focus();
+        if (!window.JurisBackdrop) _mini.closeBtn.focus();
         syncIndicatorState();
     }
 
-    function fecharMiniPlayer() {
+    function fecharMiniPlayer(ctx = {}) {
         if (!_mini.modal) return;
 
         if (_mini.audio) {
@@ -820,7 +831,10 @@ window.AudioManager = (function() {
             _mini.handlers.keydown = null;
         }
 
-        const closedByManager = Boolean(window.JurisBackdrop && window.JurisBackdrop.close('mini-audio-player'));
+        const shouldRestore = !ctx?.force && ctx?.restoreFocus !== false;
+        const closedByManager = Boolean(
+            window.JurisBackdrop && window.JurisBackdrop.close('mini-audio-player', { restoreFocus: shouldRestore })
+        );
         if (!closedByManager && _mini.backdrop) _mini.backdrop.classList.remove('is-visible');
         if (_mini.modal) _mini.modal.classList.remove('is-visible');
 
@@ -828,7 +842,7 @@ window.AudioManager = (function() {
         _mini.pending = null;
         syncIndicatorState();
 
-        if (!closedByManager && _mini.ultimoFoco && document.contains(_mini.ultimoFoco)) {
+        if (!closedByManager && shouldRestore && _mini.ultimoFoco && document.contains(_mini.ultimoFoco)) {
             _mini.ultimoFoco.focus();
         }
         _mini.ultimoFoco = null;

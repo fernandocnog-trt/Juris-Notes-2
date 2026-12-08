@@ -6,6 +6,8 @@
 // Variáveis de Estado Isolado para o Acervo
 let _idsRecomendadosIA = null;
 let _noAlvoParaSalvar = null;
+let _acervoViewSwapTimer = null;
+let _notebookAutoCopyTimer = null;
 
 window.aplicarFiltroIAAcervo = function(idsArray) {
     _idsRecomendadosIA = idsArray;
@@ -14,7 +16,7 @@ window.aplicarFiltroIAAcervo = function(idsArray) {
 
 window.limparFiltroIAAcervo = function() {
     _idsRecomendadosIA = null;
-    window.abrirModalAcervo(); 
+    window.abrirModalAcervo({ fromId: 'acervo-inserir' });
 };
 // ==========================================
 // ESTADO DO ACERVO (Isolado e Seguro)
@@ -163,9 +165,10 @@ window.abrirModalSalvarModelo = function() {
     if (modalSalvar) modalSalvar.style.display = 'flex';
     _abrirOuTrocarAcervo(null, {
         id: 'acervo-salvar-modelo',
-        backdropEl: '#wizard-backdrop',
+        backdropEl: '#salvar-modelo-backdrop',
         modalEl: modalSalvar,
-        onClose: () => window.fecharModalSalvarModelo()
+        initialFocus: '#input-nome-modelo',
+        onClose: (ctx) => window.fecharModalSalvarModelo(ctx)
     });
     window.toggleModoSalvarModelo(); 
 };
@@ -233,13 +236,18 @@ window.filtrarModelosSalvar = function(termo) {
 window.filtrarModelosSalvarDebounced = window.debounce(window.filtrarModelosSalvar, 300);
 
 // 4. CORREÇÃO CRÍTICA DO CICLO DE VIDA (Teardown)
-window.fecharModalSalvarModelo = function() {
+window.fecharModalSalvarModelo = function(ctx = {}) {
+    if (window.filtrarModelosSalvarDebounced?.cancel) {
+        window.filtrarModelosSalvarDebounced.cancel();
+    }
     const modalSalvar = document.getElementById('modal-salvar-modelo');
     if (modalSalvar) modalSalvar.style.display = 'none';
     if (window.JurisBackdrop) {
-        window.JurisBackdrop.close('acervo-salvar-modelo');
+        window.JurisBackdrop.close('acervo-salvar-modelo', {
+            restoreFocus: !ctx?.force && ctx?.restoreFocus !== false
+        });
     } else {
-        const bk = document.getElementById('wizard-backdrop');
+        const bk = document.getElementById('salvar-modelo-backdrop');
         if (bk) bk.style.display = 'none';
     }
     
@@ -311,35 +319,44 @@ window.abrirModalAcervo = function(opts = {}) {
         AcervoManager.carregarConfigTags().then(tags => { _tagsGlobais = tags; });
     }
     
+    if (_acervoViewSwapTimer) {
+        clearTimeout(_acervoViewSwapTimer);
+        _acervoViewSwapTimer = null;
+    }
+
     const modalAcervo = document.getElementById('modal-acervo-inserir');
-    if (modalAcervo) modalAcervo.style.display = 'flex';
-    _abrirOuTrocarAcervo(opts?.fromId || null, {
-        id: 'acervo-inserir',
-        backdropEl: '#wizard-backdrop',
-        modalEl: modalAcervo,
-        onClose: () => window.fecharModalAcervo()
-    });
-    
-    // Reset Arquitetural de View
-    document.getElementById('modal-acervo-inserir').classList.remove('is-fullscreen');
+    // Reset Arquitetural de View ANTES de initialFocus
+    if (modalAcervo) modalAcervo.classList.remove('is-fullscreen');
     document.getElementById('acervo-focus-view').style.display = 'none';
     document.getElementById('acervo-focus-view').classList.remove('is-active');
-    
+
     const listView = document.getElementById('acervo-list-view');
     if (listView) {
         listView.style.display = 'flex';
         listView.style.opacity = '1';
     }
-    
+
     // Tratamento de UI para Filtros IA vs Manual
     if (_idsRecomendadosIA) {
         _safeDisplay('banner-filtro-ia', 'flex');
-        _safeDisplay('acervo-search-wrapper', 'none'); 
+        _safeDisplay('acervo-search-wrapper', 'none');
     } else {
         _safeDisplay('banner-filtro-ia', 'none');
         _safeDisplay('acervo-search-wrapper', 'flex');
         document.getElementById('input-pesquisa-acervo').value = '';
     }
+
+    if (modalAcervo) modalAcervo.style.display = 'flex';
+    const fromIdAcervo = opts?.fromId || (window.JurisBackdrop?.isOpen('acervo-inserir') ? 'acervo-inserir' : null);
+    _abrirOuTrocarAcervo(fromIdAcervo, {
+        id: 'acervo-inserir',
+        backdropEl: '#acervo-inserir-backdrop',
+        modalEl: modalAcervo,
+        initialFocus: () => (_idsRecomendadosIA
+            ? document.querySelector('#banner-filtro-ia .btn-limpar-ia')
+            : document.getElementById('input-pesquisa-acervo')),
+        onClose: (ctx) => window.fecharModalAcervo(ctx)
+    });
     
     _safeDisplay('box-destino-dinamico-acervo', 'none');
     _safeDisplay('box-preview-acervo', 'none');
@@ -566,7 +583,14 @@ function iniciarObserverDeRolagem() {
 // ==========================================
 // CICLO DE VIDA: FECHAMENTO DO MODAL
 // ==========================================
-window.fecharModalAcervo = function() {
+window.fecharModalAcervo = function(ctx = {}) {
+    if (_acervoViewSwapTimer) {
+        clearTimeout(_acervoViewSwapTimer);
+        _acervoViewSwapTimer = null;
+    }
+    if (window.filtrarListaUIDebounced?.cancel) {
+        window.filtrarListaUIDebounced.cancel();
+    }
     const modalAcervo = document.getElementById('modal-acervo-inserir');
     if (modalAcervo) modalAcervo.style.display = 'none';
     
@@ -577,9 +601,11 @@ window.fecharModalAcervo = function() {
     }
 
     if (window.JurisBackdrop) {
-        window.JurisBackdrop.close('acervo-inserir');
+        window.JurisBackdrop.close('acervo-inserir', {
+            restoreFocus: !ctx?.force && ctx?.restoreFocus !== false
+        });
     } else {
-        const bk = document.getElementById('wizard-backdrop');
+        const bk = document.getElementById('acervo-inserir-backdrop');
         if (bk) bk.style.display = 'none';
     }
 };
@@ -729,11 +755,15 @@ window.abrirEdicaoModeloAcervo = async function(event, modeloId) {
     _sincronizarBotaoAuditoriaModalEdicao(_isModeloAuditado(modelo));
     const modalEditar = document.getElementById('modal-editar-modelo-acervo');
     if (modalEditar) modalEditar.style.display = 'flex';
-    const fromId = window.JurisBackdrop?.isOpen('acervo-inserir') ? 'acervo-inserir' : null;
-    _abrirOuTrocarAcervo(fromId, {
+    const fromIdEdit = window.JurisBackdrop?.isOpen('acervo-inserir')
+        ? 'acervo-inserir'
+        : (window.JurisBackdrop?.isOpen('acervo-editar-modelo') ? 'acervo-editar-modelo' : null);
+    if (!window.JurisBackdrop) _safeDisplay('acervo-inserir-backdrop', 'none');
+    _abrirOuTrocarAcervo(fromIdEdit, {
         id: 'acervo-editar-modelo',
-        backdropEl: '#wizard-backdrop',
+        backdropEl: '#editar-modelo-backdrop',
         modalEl: modalEditar,
+        initialFocus: '#select-edicao-escopo',
         onClose: (ctx) => window.fecharModalEdicaoAcervo(ctx)
     });
     _safeDisplay('modal-acervo-inserir', 'none');
@@ -868,10 +898,12 @@ window.abrirModalGerenciarTags = async function(opts = {}) {
     const modalTags = document.getElementById('modal-gerenciar-tags');
     if (modalTags) modalTags.style.display = 'flex';
     const fromId = opts?.fromId || (window.JurisBackdrop?.isOpen('acervo-inserir') ? 'acervo-inserir' : null);
+    if (!window.JurisBackdrop) _safeDisplay('acervo-inserir-backdrop', 'none');
     _abrirOuTrocarAcervo(fromId, {
         id: 'acervo-gerenciar-tags',
-        backdropEl: '#wizard-backdrop',
+        backdropEl: '#gerenciar-tags-backdrop',
         modalEl: modalTags,
+        initialFocus: '#input-nova-tag',
         onClose: (ctx) => window.fecharModalGerenciarTags(ctx)
     });
     _safeDisplay('modal-acervo-inserir', 'none');
@@ -932,10 +964,11 @@ window.fecharModalGerenciarTags = function(ctx = {}) {
         if (window.JurisBackdrop) {
             window.JurisBackdrop.close('acervo-gerenciar-tags', { restoreFocus: false });
         } else {
-            _safeDisplay('wizard-backdrop', 'none');
+            _safeDisplay('gerenciar-tags-backdrop', 'none');
         }
         return;
     }
+    if (!window.JurisBackdrop) _safeDisplay('gerenciar-tags-backdrop', 'none');
     window.abrirModalAcervo({ fromId: 'acervo-gerenciar-tags' });
 };
 
@@ -1016,10 +1049,11 @@ window.fecharModalEdicaoAcervo = function(ctx = {}) {
         if (window.JurisBackdrop) {
             window.JurisBackdrop.close('acervo-editar-modelo', { restoreFocus: false });
         } else {
-            _safeDisplay('wizard-backdrop', 'none');
+            _safeDisplay('editar-modelo-backdrop', 'none');
         }
         return;
     }
+    if (!window.JurisBackdrop) _safeDisplay('editar-modelo-backdrop', 'none');
     window.abrirModalAcervo({ fromId: 'acervo-editar-modelo' });
 };
 
@@ -1321,10 +1355,14 @@ window.exportarBaseParaNotebookLM = async function(event) {
 
         _safeDisplay('modal-gerenciar-tags', 'none');
         _safeDisplay('modal-acervo-inserir', 'none');
-        if (!window.JurisBackdrop) _safeDisplay('wizard-backdrop', 'none');
-        
+        if (!window.JurisBackdrop) _safeDisplay('gerenciar-tags-backdrop', 'none');
+
         window.abrirModalPromptNotebookLM({ fromId: 'acervo-gerenciar-tags' });
-        setTimeout(() => { window.copiarPromptNotebookLM(true); }, 80);
+        if (_notebookAutoCopyTimer) clearTimeout(_notebookAutoCopyTimer);
+        _notebookAutoCopyTimer = setTimeout(() => {
+            _notebookAutoCopyTimer = null;
+            window.copiarPromptNotebookLM(true);
+        }, 80);
 
         const manifestoLote = {
             loteId,
@@ -1355,14 +1393,21 @@ window.abrirModalPromptNotebookLM = function(opts = {}) {
         id: 'acervo-notebooklm',
         backdropEl: '#prompt-notebooklm-backdrop',
         modalEl: modalNb,
-        onClose: () => window.fecharModalPromptNotebookLM()
+        initialFocus: '#textarea-prompt-notebooklm',
+        onClose: (ctx) => window.fecharModalPromptNotebookLM(ctx)
     });
 };
 
-window.fecharModalPromptNotebookLM = function() {
+window.fecharModalPromptNotebookLM = function(ctx = {}) {
+    if (_notebookAutoCopyTimer) {
+        clearTimeout(_notebookAutoCopyTimer);
+        _notebookAutoCopyTimer = null;
+    }
     _safeDisplay('modal-prompt-notebooklm', 'none');
     if (window.JurisBackdrop) {
-        window.JurisBackdrop.close('acervo-notebooklm');
+        window.JurisBackdrop.close('acervo-notebooklm', {
+            restoreFocus: !ctx?.force && ctx?.restoreFocus !== false
+        });
     } else {
         _safeDisplay('prompt-notebooklm-backdrop', 'none');
     }
@@ -1402,11 +1447,13 @@ window.ativarModoFocoAcervo = function(tituloModelo) {
     const listView = document.getElementById('acervo-list-view');
     const focusView = document.getElementById('acervo-focus-view');
     
+    if (_acervoViewSwapTimer) clearTimeout(_acervoViewSwapTimer);
     listView.style.opacity = '0';
-    setTimeout(() => {
+    _acervoViewSwapTimer = setTimeout(() => {
+        _acervoViewSwapTimer = null;
         listView.style.display = 'none';
         focusView.style.display = 'flex';
-        void focusView.offsetWidth; 
+        void focusView.offsetWidth;
         focusView.classList.add('is-active');
     }, 250);
 };
@@ -1414,17 +1461,19 @@ window.ativarModoFocoAcervo = function(tituloModelo) {
 window.desativarModoFocoAcervo = function() {
     const listView = document.getElementById('acervo-list-view');
     const focusView = document.getElementById('acervo-focus-view');
-    
+
     document.getElementById('modal-acervo-inserir').classList.remove('is-fullscreen');
-    
+
+    if (_acervoViewSwapTimer) clearTimeout(_acervoViewSwapTimer);
     focusView.classList.remove('is-active');
     focusView.style.opacity = '0';
-    setTimeout(() => {
+    _acervoViewSwapTimer = setTimeout(() => {
+        _acervoViewSwapTimer = null;
         focusView.style.display = 'none';
         listView.style.display = 'flex';
         void listView.offsetWidth;
         listView.style.opacity = '1';
-        
+
         document.querySelectorAll('#lista-acervo-geral .acervo-item').forEach(el => el.classList.remove('selected'));
         _modeloSelecionadoId = null;
     }, 250);
@@ -1601,6 +1650,10 @@ window.abrirModalImportarRenomeacoes = async function(origem = 'tags') {
         btnConfirmar.textContent = '✔ Aplicar Atualizações Selecionadas';
     }
 
+    if (_notebookAutoCopyTimer) {
+        clearTimeout(_notebookAutoCopyTimer);
+        _notebookAutoCopyTimer = null;
+    }
     const fromId = origem === 'notebooklm' ? 'acervo-notebooklm' : 'acervo-gerenciar-tags';
     const modalImport = document.getElementById('modal-importar-renomeacoes');
     if (modalImport) modalImport.style.display = 'flex';
@@ -1608,6 +1661,7 @@ window.abrirModalImportarRenomeacoes = async function(origem = 'tags') {
         id: 'acervo-importar-renomeacoes',
         backdropEl: '#importar-renomeacoes-backdrop',
         modalEl: modalImport,
+        initialFocus: '#textarea-import-renomeacoes',
         onClose: (ctx) => window.fecharModalImportarRenomeacoes(ctx)
     });
 
@@ -1616,10 +1670,9 @@ window.abrirModalImportarRenomeacoes = async function(origem = 'tags') {
     _safeDisplay('modal-acervo-inserir', 'none');
     if (!window.JurisBackdrop) {
         _safeDisplay('prompt-notebooklm-backdrop', 'none');
-        _safeDisplay('wizard-backdrop', 'none');
+        _safeDisplay('gerenciar-tags-backdrop', 'none');
+        setTimeout(() => { if (textarea) textarea.focus(); }, 50);
     }
-
-    setTimeout(() => { if (textarea) textarea.focus(); }, 50);
 };
 
 window.fecharModalImportarRenomeacoes = function(ctx = {}) {

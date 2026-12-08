@@ -24,15 +24,35 @@ window.OutlineViewManager = (function() {
             contentEl.innerHTML = _construirHTML(topico);
         }
 
-        document.getElementById('outline-view-backdrop').style.display = 'block';
-        document.getElementById('outline-view-modal').style.display = 'flex';
+        const modal = document.getElementById('outline-view-modal');
+        if (modal) modal.style.display = 'flex';
+
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.open({
+                id: 'outline-view',
+                backdropEl: '#outline-view-backdrop',
+                modalEl: modal,
+                initialFocus: () => modal?.querySelector('.doc-modal__close-btn'),
+                onClose: (ctx) => fechar(ctx)
+            });
+        } else {
+            const backdrop = document.getElementById('outline-view-backdrop');
+            if (backdrop) backdrop.style.display = 'block';
+        }
     }
 
-    function fechar() {
+    function fechar(ctx = {}) {
         const backdrop = document.getElementById('outline-view-backdrop');
         const modal = document.getElementById('outline-view-modal');
-        if (backdrop) backdrop.style.display = 'none';
         if (modal) modal.style.display = 'none';
+
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.close('outline-view', {
+                restoreFocus: !ctx?.force && ctx?.restoreFocus !== false
+            });
+        } else if (backdrop) {
+            backdrop.style.display = 'none';
+        }
     }
 
     function _render(texto) {
@@ -251,13 +271,36 @@ window.MinutaViewManager = (function() {
         const contentEl = document.getElementById('minuta-view-content');
         if (contentEl) contentEl.innerHTML = _construirHTML(topico);
 
-        document.getElementById('minuta-view-backdrop').style.display = 'block';
-        document.getElementById('minuta-view-modal').style.display = 'flex';
+        const modal = document.getElementById('minuta-view-modal');
+        if (modal) modal.style.display = 'flex';
+
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.open({
+                id: 'minuta-view',
+                backdropEl: '#minuta-view-backdrop',
+                modalEl: modal,
+                initialFocus: () => modal?.querySelector('.doc-modal__close-btn'),
+                onClose: (ctx) => fechar(ctx)
+            });
+        } else {
+            const backdrop = document.getElementById('minuta-view-backdrop');
+            if (backdrop) backdrop.style.display = 'block';
+        }
     }
 
-    function fechar() {
-        document.getElementById('minuta-view-backdrop').style.display = 'none';
-        document.getElementById('minuta-view-modal').style.display = 'none';
+    function fechar(ctx = {}) {
+        const backdrop = document.getElementById('minuta-view-backdrop');
+        const modal = document.getElementById('minuta-view-modal');
+        if (modal) modal.style.display = 'none';
+
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.close('minuta-view', {
+                restoreFocus: !ctx?.force && ctx?.restoreFocus !== false
+            });
+        } else if (backdrop) {
+            backdrop.style.display = 'none';
+        }
+
         const contentEl = document.getElementById('minuta-view-content');
         if (contentEl) contentEl.innerHTML = '';
     }

@@ -397,6 +397,7 @@ window.PdfEngine = (function () {
 
         document.addEventListener('keydown', (e) => {
             if (_paginaAlvoTravada === null) return;
+            if (window.JurisBackdrop && window.JurisBackdrop.isOpen()) return;
             if (document.body.dataset.activeTab !== 'leitura') return;
             const active = document.activeElement;
             if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) return;

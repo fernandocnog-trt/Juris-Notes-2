@@ -87,7 +87,7 @@
 </div>
 
 <!-- MODAL NOTAS OCULTAS GLOBAIS -->
-<div id="notas-ocultas-modal-backdrop" class="juris-backdrop juris-backdrop--legacy backdrop-seguro" style="display: none;" onclick="TopicsManager.fecharModalNotasOcultas()"></div>
+<div id="notas-ocultas-modal-backdrop" class="juris-backdrop juris-backdrop--legacy backdrop-seguro" style="display: none;" aria-hidden="true"></div>
 <div id="modal-notas-ocultas" class="crop-wizard-popup modal-notas-ocultas-painel fechavel-por-esc" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="notas-ocultas-modal-title">
     <div class="wizard-header wizard-header--flex">
         <span class="wizard-header__title" id="notas-ocultas-modal-title">
@@ -137,8 +137,8 @@
 
 <!-- WIZARD DE RECORTE DE IMAGEM -->
 <div id="wizard-backdrop" class="juris-backdrop juris-backdrop--wizard juris-backdrop--legacy" aria-hidden="true"></div>
-<div id="crop-wizard-step1" class="crop-wizard-popup" style="display:none;">
-    <div class="wizard-header">📁 Passo 1 de 2 — Destino da Miniatura</div>
+<div id="crop-wizard-step1" class="crop-wizard-popup" role="dialog" aria-modal="true" aria-labelledby="crop-step1-title" style="display:none;">
+    <div class="wizard-header" id="crop-step1-title">📁 Passo 1 de 2 — Destino da Miniatura</div>
     <p class="popup-label">Para qual tópico esta imagem será enviada?</p>
     <select id="crop-topic-select" class="topic-select"></select>
     <div class="wizard-actions">
@@ -146,8 +146,8 @@
         <button class="chip-btn chip-autora" style="background: var(--trt-blue); color: white; border-color: var(--trt-blue);" onclick="avancarParaRecorte(); event.stopPropagation();">Confirmar e Recortar →</button>
     </div>
 </div>
-<div id="crop-wizard-step2" class="crop-wizard-popup" style="display:none;">
-    <div class="wizard-header">✂️ Passo 2 de 2 — Confirmar Recorte</div>
+<div id="crop-wizard-step2" class="crop-wizard-popup" role="dialog" aria-modal="true" aria-labelledby="crop-step2-title" style="display:none;">
+    <div class="wizard-header" id="crop-step2-title">✂️ Passo 2 de 2 — Confirmar Recorte</div>
     <div class="crop-preview-container"><img id="crop-preview-img" src="" alt="Prévia do Recorte" /></div>
     <p class="popup-label" style="margin-top: 8px;">Descrição (opcional):</p>
     <textarea id="crop-comment-input" class="popup-textarea" rows="2" style="display: block;" placeholder="Ex.: Valor indicado fl. 302..."></textarea>
@@ -204,8 +204,9 @@
     <details class="audio-history-section"><summary>📋 Histórico de Recortes</summary><div id="audio-history-list" class="doc-list-container"></div></details>
 </div>
 
-<div id="audio-classification-popup" class="crop-wizard-popup" style="display:none; z-index: 3001;">
-    <div class="wizard-header">🎙️ Classificar Trecho de Áudio</div>
+<div id="audio-classification-backdrop" class="juris-backdrop juris-backdrop--legacy" style="display: none;" aria-hidden="true"></div>
+<div id="audio-classification-popup" class="crop-wizard-popup" role="dialog" aria-modal="true" aria-labelledby="audio-class-title" style="display:none; z-index: 4005;">
+    <div class="wizard-header" id="audio-class-title">🎙️ Classificar Trecho de Áudio</div>
     <p class="popup-label">Tópico de Destino:</p>
     <select id="audio-topic-select" class="topic-select"></select>
     <div id="audio-agrupamento-box" style="margin-top: 8px;">
@@ -268,9 +269,9 @@
 
 <!-- ABAS E GERENCIAMENTO -->
 <!-- MODAL GESTOR DE IA -->
-<div id="ia-modal-backdrop" class="juris-backdrop juris-backdrop--temas juris-backdrop--legacy backdrop-seguro" style="display: none;" onclick="window.AIManager.fecharModal()"></div>
-<div id="modal-ia-config" class="crop-wizard-popup fechavel-por-esc" role="dialog" aria-modal="true" style="display:none; z-index: var(--z-temas-modal); min-width: 400px;">
-    <div class="wizard-header" style="display: flex; align-items: center; gap: 8px;">
+<div id="ia-modal-backdrop" class="juris-backdrop juris-backdrop--temas juris-backdrop--legacy backdrop-seguro" style="display: none;" aria-hidden="true"></div>
+<div id="modal-ia-config" class="crop-wizard-popup fechavel-por-esc" role="dialog" aria-modal="true" aria-labelledby="ia-modal-title" style="display:none; z-index: var(--z-temas-modal); min-width: 400px;">
+    <div class="wizard-header" id="ia-modal-title" style="display: flex; align-items: center; gap: 8px;">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 20px; height: 20px; color: var(--trt-blue);">
             <rect x="3" y="11" width="18" height="10" rx="2"></rect>
             <circle cx="12" cy="5" r="2"></circle>
@@ -333,7 +334,7 @@
     <div class="wizard-actions"><button type="button" class="chip-btn chip-cancelar" onclick="fecharModalGerenciarAbas()">✕ Fechar</button></div>
 </div>
 
-<div id="temas-modal-backdrop" class="juris-backdrop juris-backdrop--temas juris-backdrop--legacy backdrop-seguro" style="display: none;" onclick="fecharModalTemas()"></div>
+<div id="temas-modal-backdrop" class="juris-backdrop juris-backdrop--temas juris-backdrop--legacy backdrop-seguro" style="display: none;" aria-hidden="true"></div>
 <div id="modal-temas" class="crop-wizard-popup fechavel-por-esc" role="dialog" aria-modal="true" aria-labelledby="temas-modal-title" style="display:none; z-index: var(--z-temas-modal); min-width: 320px;">
     <div class="wizard-header" id="temas-modal-title">🎨 Configuração de Temas</div>
     
@@ -366,9 +367,9 @@
     </div>
 </div>
 
-<div id="pilha-modal-backdrop" class="juris-backdrop juris-backdrop--legacy backdrop-seguro" style="display: none;" onclick="TopicsManager.fecharModalPilha()"></div>
-<div id="modal-editar-pilha" class="crop-wizard-popup" style="display:none; z-index: 4005; max-width: 450px; width: 90%;">
-    <div class="wizard-header">📚 Personalizar Grupo de Ideias</div>
+<div id="pilha-modal-backdrop" class="juris-backdrop juris-backdrop--legacy backdrop-seguro" style="display: none;" aria-hidden="true"></div>
+<div id="modal-editar-pilha" class="crop-wizard-popup" role="dialog" aria-modal="true" aria-labelledby="pilha-modal-title" style="display:none; z-index: 4005; max-width: 450px; width: 90%;">
+    <div class="wizard-header" id="pilha-modal-title">📚 Personalizar Grupo de Ideias</div>
     <p class="popup-label">Título do Grupo:</p>
     <input type="text" id="input-pilha-titulo" class="topic-select" placeholder="Ex: Contradições da Testemunha">
     <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-top: 12px; margin-bottom: 4px;">
@@ -384,6 +385,7 @@
 </div>
 
 <!-- NOVAS TESES E SMART MOVE -->
+<div id="editar-tese-backdrop" class="juris-backdrop juris-backdrop--legacy" style="display: none;" aria-hidden="true"></div>
 <div id="modal-editar-tese" class="crop-wizard-popup fechavel-por-esc" role="dialog" aria-modal="true" aria-labelledby="modal-tese-title" style="display:none; z-index: 4005; min-width: 420px; max-width: 90vw;" onkeydown="handleModalTeseKeydown(event)">
     <div class="wizard-header" style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid var(--border-color); padding-bottom: 8px;">
         <span id="modal-tese-title" style="font-weight: 700; color: var(--trt-blue); display: flex; align-items: center; gap: 8px;">💡 Nomear Tese (Ideia <span id="tese-ideia-num"></span>)</span>
@@ -418,8 +420,9 @@
     </div>
 </div>
 
-<div id="modal-smart-move" class="crop-wizard-popup" style="display:none; z-index: 4005;">
-    <div class="wizard-header">🔄 Reordenar / Mover Prova</div>
+<div id="smart-move-backdrop" class="juris-backdrop juris-backdrop--legacy" style="display: none;" aria-hidden="true"></div>
+<div id="modal-smart-move" class="crop-wizard-popup" role="dialog" aria-modal="true" aria-labelledby="smart-move-title" style="display:none; z-index: 4005;">
+    <div class="wizard-header" id="smart-move-title">🔄 Reordenar / Mover Prova</div>
     <p class="popup-label">Para onde deseja mover esta prova?</p>
     <div style="display: flex; gap: 10px; margin-bottom: 8px; margin-top: 8px;">
         <label style="font-size:0.8rem; cursor:pointer;"><input type="radio" name="smart_move_tipo" value="nova" checked onchange="toggleSmartMoveInput()"> Transformar em Nova Ideia</label>
@@ -442,8 +445,8 @@
 
 <!-- REORDENAR E TRANSFERIR -->
 <div id="reordenar-modal-backdrop" class="juris-backdrop juris-backdrop--legacy backdrop-seguro" style="display: none;" aria-hidden="true"></div>
-<div id="modal-reordenar" class="crop-wizard-popup" style="display:none; z-index: 4005;">
-    <div class="wizard-header">↕️ Reposicionar Item</div>
+<div id="modal-reordenar" class="crop-wizard-popup" role="dialog" aria-modal="true" aria-labelledby="reordenar-modal-title" style="display:none; z-index: 4005;">
+    <div class="wizard-header" id="reordenar-modal-title">↕️ Reposicionar Item</div>
     <p class="popup-label">Digite a nova posição que este item deve assumir:</p>
     <p style="font-size: 0.8rem; color: #666; margin-bottom: 8px;">Os demais itens serão renumerados automaticamente.</p>
     <input type="number" id="input-nova-posicao" class="topic-select" placeholder="Ex: 2" min="1">
@@ -451,8 +454,8 @@
 </div>
 
 <div id="transferir-sub-backdrop" class="juris-backdrop juris-backdrop--legacy backdrop-seguro" style="display: none;" aria-hidden="true"></div>
-<div id="modal-transferir-sub" class="crop-wizard-popup" style="display:none; z-index: 4005;">
-    <div class="wizard-header">🚀 Transferir Nó de Ideia</div>
+<div id="modal-transferir-sub" class="crop-wizard-popup" role="dialog" aria-modal="true" aria-labelledby="transferir-sub-title" style="display:none; z-index: 4005;">
+    <div class="wizard-header" id="transferir-sub-title">🚀 Transferir Nó de Ideia</div>
     <p class="popup-label">Para qual Ideia Principal este nó deve ser enviado?</p>
     <p style="font-size: 0.75rem; color: #666; margin-bottom: 8px;">Digite o número da ideia de destino (Ex: 2).</p>
     <input type="number" id="input-transferir-sub-destino" class="topic-select" placeholder="Nº da Ideia (Ex: 2)" min="1" oninput="carregarSubAlvosTransferencia()">
@@ -592,8 +595,9 @@
 </div>
 
 <!-- ACERVO E SALVAMENTO -->
-<div id="modal-salvar-modelo" class="crop-wizard-popup" style="display:none; z-index: 4005; min-width: 380px;">
-    <div class="wizard-header">Salvar no Acervo</div>
+<div id="salvar-modelo-backdrop" class="juris-backdrop juris-backdrop--legacy" style="display: none;" aria-hidden="true"></div>
+<div id="modal-salvar-modelo" class="crop-wizard-popup" role="dialog" aria-modal="true" aria-labelledby="salvar-modelo-title" style="display:none; z-index: 4005; min-width: 380px;">
+    <div class="wizard-header" id="salvar-modelo-title">Salvar no Acervo</div>
     <div style="display:flex; gap:10px; margin: 12px 0;">
         <label style="font-size:0.85rem; cursor:pointer; color: var(--text-dark);"><input type="radio" name="modo_salvar_modelo" value="novo" checked onchange="toggleModoSalvarModelo()"> Criar Novo Modelo</label>
         <label style="font-size:0.85rem; cursor:pointer; color: var(--text-dark);"><input type="radio" name="modo_salvar_modelo" value="existente" onchange="toggleModoSalvarModelo()"> Agrupar a Existente</label>
@@ -603,8 +607,9 @@
     <div class="wizard-actions"><button class="chip-btn chip-cancelar" onclick="fecharModalSalvarModelo()">✕ Cancelar</button><button class="chip-btn chip-autora" style="background: var(--trt-blue); color: white; border: none;" onclick="confirmarSalvarModelo()">✔ Confirmar</button></div>
 </div>
 
-<div id="modal-acervo-inserir" class="crop-wizard-popup" style="display:none; z-index: 4005;">
-    <div class="wizard-header" style="display: flex; justify-content: space-between; align-items: center;"><span>Acervo de Modelos</span><button style="background: none; border: none; font-size: 1.2rem; cursor: pointer; color: #64748b; padding: 0 4px;" onclick="fecharModalAcervo()" title="Fechar Acervo">✕</button></div>
+<div id="acervo-inserir-backdrop" class="juris-backdrop juris-backdrop--legacy" style="display: none;" aria-hidden="true"></div>
+<div id="modal-acervo-inserir" class="crop-wizard-popup" role="dialog" aria-modal="true" aria-labelledby="acervo-inserir-title" style="display:none; z-index: 4005;">
+    <div class="wizard-header" style="display: flex; justify-content: space-between; align-items: center;"><span id="acervo-inserir-title">Acervo de Modelos</span><button type="button" aria-label="Fechar Acervo" style="background: none; border: none; font-size: 1.2rem; cursor: pointer; color: #64748b; padding: 0 4px;" onclick="fecharModalAcervo()" title="Fechar Acervo">✕</button></div>
     <div id="acervo-list-view">
         <div id="acervo-search-wrapper" style="display: flex; gap: 8px; margin-bottom: 12px; width: 100%;">
             <input type="text" id="input-pesquisa-acervo" class="topic-select" placeholder="Pesquisar modelo ou tag..." style="flex: 1;" oninput="filtrarListaUIDebounced(this.value, 'lista-acervo-geral')">
@@ -629,7 +634,8 @@
     </div>
 </div>
 
-<div id="modal-editar-modelo-acervo" class="crop-wizard-popup" style="display:none; z-index: 4006;">
+<div id="editar-modelo-backdrop" class="juris-backdrop juris-backdrop--legacy" style="display: none;" aria-hidden="true"></div>
+<div id="modal-editar-modelo-acervo" class="crop-wizard-popup" role="dialog" aria-modal="true" aria-labelledby="edit-modelo-nome" style="display:none; z-index: 4006;">
     <div class="wizard-header" style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid var(--border-color); padding-bottom: 8px;">
         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
             ✏️ <span id="edit-modelo-nome" style="color:var(--text-dark);"></span>
@@ -657,6 +663,7 @@
 </div>
 
 <!-- MODAL GERENCIAR TAGS -->
+<div id="gerenciar-tags-backdrop" class="juris-backdrop juris-backdrop--legacy" style="display: none;" aria-hidden="true"></div>
 <div id="modal-gerenciar-tags" class="crop-wizard-popup fechavel-por-esc" role="dialog" aria-modal="true" aria-labelledby="titulo-modal-tags" style="display:none; z-index: 4007; min-width: 480px; max-width: 640px;">
     <div class="wizard-header" id="titulo-modal-tags">🏷️ Gerenciar Tags e Governança do Acervo</div>
     <div style="display: flex; gap: 8px; margin-bottom: 10px; align-items: stretch;">
@@ -762,11 +769,11 @@
 </div>
 
 <!-- GERADOR DE CONTEXTO -->
-<div id="gerador-contexto-backdrop" class="juris-backdrop juris-backdrop--legacy backdrop-seguro" style="display: none;" onclick="fecharModalGeradorContexto()"></div>
-<div id="modal-gerador-contexto" class="crop-wizard-popup" style="display:none; z-index: 4005;">
+<div id="gerador-contexto-backdrop" class="juris-backdrop juris-backdrop--legacy backdrop-seguro" style="display: none;" aria-hidden="true"></div>
+<div id="modal-gerador-contexto" class="crop-wizard-popup" role="dialog" aria-modal="true" aria-labelledby="gerador-contexto-title" style="display:none; z-index: 4005;">
     <div class="wizard-header" style="display: flex; justify-content: space-between; align-items: center;">
-        <span>🧩 Gerador de Contexto para IA</span>
-        <button style="background: none; border: none; font-size: 1.2rem; cursor: pointer; color: #64748b;" onclick="fecharModalGeradorContexto()">✕</button>
+        <span id="gerador-contexto-title">🧩 Gerador de Contexto para IA</span>
+        <button type="button" aria-label="Fechar" style="background: none; border: none; font-size: 1.2rem; cursor: pointer; color: #64748b;" onclick="fecharModalGeradorContexto()">✕</button>
     </div>
     <div class="gerador-contexto-body">
         <!-- PAINEL DE OCULTAÇÃO RÁPIDA + RADAR DE SUGESTÕES (LGPD) -->
@@ -966,8 +973,8 @@
 
 <!-- EXTRATOR E HUB RAG -->
 <div id="extrator-modal-backdrop" class="juris-backdrop juris-backdrop--legacy backdrop-seguro" style="display: none;" aria-hidden="true"></div>
-<div id="extrator-wizard-popup" class="crop-wizard-popup" style="display:none; z-index: 4005;">
-    <div class="wizard-header">📍 Definir Limite de Extração</div>
+<div id="extrator-wizard-popup" class="crop-wizard-popup" role="dialog" aria-modal="true" aria-labelledby="extrator-wizard-title" style="display:none; z-index: 4005;">
+    <div class="wizard-header" id="extrator-wizard-title">📍 Definir Limite de Extração</div>
     <p class="popup-label">Destino do Alfinete:</p>
     <select id="extrator-topic-select" class="topic-select"></select>
     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px;">
@@ -991,10 +998,10 @@
     <div class="wizard-actions"><button class="chip-btn chip-cancelar" onclick="cancelarMarcadorExtracao()">✕ Cancelar</button><button class="chip-btn chip-autora" onclick="salvarMarcadorExtracao()">✔ Fixar Alfinete</button></div>
 </div>
 
-<div id="export-avancado-backdrop" class="juris-backdrop juris-backdrop--export juris-backdrop--legacy backdrop-seguro" style="display: none;" onclick="ExportManager.fecharPainelExportacao()"></div>
-<div id="modal-exportacao-avancada" class="crop-wizard-popup" style="display:none; z-index: var(--z-export-modal, 4011); max-width: 600px; width: 90vw;">
+<div id="export-avancado-backdrop" class="juris-backdrop juris-backdrop--export juris-backdrop--legacy backdrop-seguro" style="display: none;" aria-hidden="true"></div>
+<div id="modal-exportacao-avancada" class="crop-wizard-popup" role="dialog" aria-modal="true" aria-labelledby="export-avancado-title" style="display:none; z-index: var(--z-export-modal, 4011); max-width: 600px; width: 90vw;">
     <div class="wizard-header" style="display: flex; justify-content: space-between; align-items: center; gap: 10px;">
-        <span style="display: flex; align-items: center; gap: 8px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 20px; height: 20px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>Hub de Exportação de Contexto (IA)</span>
+        <span id="export-avancado-title" style="display: flex; align-items: center; gap: 8px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 20px; height: 20px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>Hub de Exportação de Contexto (IA)</span>
         <div style="display: flex; align-items: center; gap: 8px;">
             <button type="button" id="btn-abrir-extrator-geral" class="btn-export-geral-trigger" onclick="GeneralPinsManager.abrirModal()" title="Abrir Peças Gerais do Processo (Exportar ou Vincular neste Tópico)">
                 <svg viewBox="0 0 24 24" aria-hidden="true" style="width: 15px; height: 15px;"><use href="#icon-pecas-gerais"></use></svg>
@@ -1019,7 +1026,7 @@
 </div>
 
 <!-- MODAL: PEÇAS GERAIS DO PROCESSO (REPOSITÓRIO OCULTO COMPARTILHADO) -->
-<div id="extrator-geral-backdrop" class="backdrop-seguro extrator-geral-backdrop" style="display: none;" onclick="GeneralPinsManager.fecharModal()"></div>
+<div id="extrator-geral-backdrop" class="juris-backdrop juris-backdrop--geral juris-backdrop--legacy backdrop-seguro extrator-geral-backdrop" style="display: none;" aria-hidden="true"></div>
 <div id="modal-extrator-geral" class="crop-wizard-popup modal-extrator-geral fechavel-por-esc" role="dialog" aria-modal="true" aria-labelledby="extrator-geral-title" style="display: none;">
     <div class="wizard-header extrator-geral-header">
         <span id="extrator-geral-title" class="extrator-geral-title">
@@ -1061,9 +1068,9 @@
 </div>
 
 <!-- FILTRO REPETIÇÃO -->
-<div id="filtro-repeticao-backdrop" class="juris-backdrop juris-backdrop--filtro juris-backdrop--legacy backdrop-seguro" style="display: none;" onclick="ExportManager.fecharModalFiltro()"></div>
-<div id="modal-filtro-repeticao" class="crop-wizard-popup" style="display:none; z-index: var(--z-filtro-modal, 4021); max-width: 550px; width: 90vw;">
-    <div class="wizard-header" style="display: flex; justify-content: space-between; align-items: center;"><span style="display: flex; align-items: center; gap: 8px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 20px; height: 20px;"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>Borracha Inteligente</span><button style="background: none; border: none; font-size: 1.2rem; cursor: pointer; color: #64748b;" onclick="ExportManager.fecharModalFiltro()">✕</button></div>
+<div id="filtro-repeticao-backdrop" class="juris-backdrop juris-backdrop--filtro juris-backdrop--legacy backdrop-seguro" style="display: none;" aria-hidden="true"></div>
+<div id="modal-filtro-repeticao" class="crop-wizard-popup" role="dialog" aria-modal="true" aria-labelledby="filtro-repeticao-title" style="display:none; z-index: var(--z-filtro-modal, 4021); max-width: 550px; width: 90vw;">
+    <div class="wizard-header" style="display: flex; justify-content: space-between; align-items: center;"><span id="filtro-repeticao-title" style="display: flex; align-items: center; gap: 8px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 20px; height: 20px;"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>Borracha Inteligente</span><button type="button" aria-label="Fechar" style="background: none; border: none; font-size: 1.2rem; cursor: pointer; color: #64748b;" onclick="ExportManager.fecharModalFiltro()">✕</button></div>
     <p class="popup-label" style="margin-top: 12px;">Documento: <span id="label-doc-filtro" style="color: var(--trt-blue); font-weight: bold;"></span></p>
     <div style="background: #fff3e0; border-left: 3px solid #ff9800; padding: 8px; margin-bottom: 12px; border-radius: 4px;"><p style="font-size: 0.75rem; color: #e65100; margin: 0;"><strong>⚠️ Regra de Segurança:</strong> Cole um trecho longo o suficiente (mínimo de 20 caracteres) contendo palavras fixas (ex: nome da rua, e-mail). Evite colar apenas números ou palavras curtas.</p></div>
     <textarea id="textarea-filtro-repeticao" class="popup-textarea" style="display: block; min-height: 120px;" placeholder="Ex: Rua Moreira Cabral, n. 468... Página | 17..." oninput="ExportManager.validarTamanhoFiltro()"></textarea>
@@ -1073,26 +1080,26 @@
 </div>
 
 <!-- MODO LEITURA -->
-<div id="reading-mode-backdrop" class="juris-backdrop juris-backdrop--reading juris-backdrop--legacy backdrop-seguro" style="display: none;" aria-hidden="true" onclick="TopicsManager.fecharModoLeitura()"></div>
-<div id="reading-mode-modal" class="crop-wizard-popup" style="display:none; z-index: var(--z-reading-modal); max-width: 800px; width: 90vw; max-height: 85vh; flex-direction: column; padding: 0; overflow: hidden; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);">
+<div id="reading-mode-backdrop" class="juris-backdrop juris-backdrop--reading juris-backdrop--legacy backdrop-seguro" style="display: none;" aria-hidden="true"></div>
+<div id="reading-mode-modal" class="crop-wizard-popup" role="dialog" aria-modal="true" aria-labelledby="reading-mode-title-text" style="display:none; z-index: var(--z-reading-modal); max-width: 800px; width: 90vw; max-height: 85vh; flex-direction: column; padding: 0; overflow: hidden; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);">
     <div class="wizard-header" style="display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; background: #fdfdfd; border-bottom: 1px solid var(--border-color);"><span id="reading-mode-title" style="font-weight: 700; color: var(--trt-blue); font-size: 1.1rem; display: flex; align-items: center; gap: 10px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:20px; height:20px; flex-shrink:0;"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg><span id="reading-mode-title-text">Modo de Leitura</span></span><button style="background: none; border: none; font-size: 1.2rem; cursor: pointer; color: #64748b;" onclick="TopicsManager.fecharModoLeitura()">✕</button></div>
     <div id="reading-mode-content" style="flex: 1; overflow-y: auto; padding: 32px 40px; background: #ffffff; font-size: 1.1rem; line-height: 1.8; color: #2c2c2c;"></div>
     <div class="wizard-actions" style="padding: 16px 24px; background: #f8f9fa; border-top: 1px solid var(--border-color); justify-content: space-between;"><button class="chip-btn chip-cancelar" onclick="TopicsManager.fecharModoLeitura()">Fechar (Esc)</button><button class="chip-btn chip-autora" style="background: var(--trt-blue); color: white; border: none; padding: 10px 20px; font-weight: bold; display: flex; gap: 8px; align-items: center;" onclick="TopicsManager.copiarTextoModoLeitura()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 16px; height: 16px;"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>Copiar Inteligente (Docs / IA)</button></div>
 </div>
 
 <!-- OUTLINE E MINUTA -->
-<div id="outline-view-backdrop" class="juris-backdrop juris-backdrop--outline juris-backdrop--legacy" style="display: none;" aria-hidden="true" onclick="OutlineViewManager.fechar()"></div>
-<div id="outline-view-modal" class="doc-modal fechavel-por-esc" style="display:none;">
-    <div class="doc-modal__header"><span class="doc-modal__title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>Visão Estruturada (Documento Linear)</span><button class="doc-modal__close-btn" aria-label="Fechar" onclick="OutlineViewManager.fechar()">✕</button></div>
+<div id="outline-view-backdrop" class="juris-backdrop juris-backdrop--outline juris-backdrop--legacy" style="display: none;" aria-hidden="true"></div>
+<div id="outline-view-modal" class="doc-modal fechavel-por-esc" role="dialog" aria-modal="true" aria-labelledby="outline-view-title" style="display:none;">
+    <div class="doc-modal__header"><span class="doc-modal__title" id="outline-view-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>Visão Estruturada (Documento Linear)</span><button class="doc-modal__close-btn" aria-label="Fechar" onclick="OutlineViewManager.fechar()">✕</button></div>
     <div id="outline-view-content" class="doc-modal__content"></div>
     <div class="doc-modal__footer">
         <div class="doc-modal__actions"><button class="chip-btn icon-only-btn juris-tooltip" data-tooltip="Copiar p/ IA (Markdown)" aria-label="Copiar como Markdown" onclick="OutlineViewManager.copiarComoMarkdown()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg></button><button class="chip-btn chip-autora icon-only-btn juris-tooltip" data-tooltip="Copiar Texto Formatado (Word/PJe)" aria-label="Copiar Formatado" onclick="OutlineViewManager.copiarTudo()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg></button></div>
     </div>
 </div>
 
-<div id="minuta-view-backdrop" class="juris-backdrop juris-backdrop--outline juris-backdrop--legacy" style="display: none;" aria-hidden="true" onclick="MinutaViewManager.fechar()"></div>
-<div id="minuta-view-modal" class="doc-modal fechavel-por-esc" style="display:none;">
-    <div class="doc-modal__header"><span class="doc-modal__title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>Visão de Minuta (Leitura Fluida)</span><button class="doc-modal__close-btn" aria-label="Fechar" onclick="MinutaViewManager.fechar()">✕</button></div>
+<div id="minuta-view-backdrop" class="juris-backdrop juris-backdrop--outline juris-backdrop--legacy" style="display: none;" aria-hidden="true"></div>
+<div id="minuta-view-modal" class="doc-modal fechavel-por-esc" role="dialog" aria-modal="true" aria-labelledby="minuta-view-title" style="display:none;">
+    <div class="doc-modal__header"><span class="doc-modal__title" id="minuta-view-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>Visão de Minuta (Leitura Fluida)</span><button class="doc-modal__close-btn" aria-label="Fechar" onclick="MinutaViewManager.fechar()">✕</button></div>
     <div id="minuta-view-content" class="doc-modal__content"></div>
     <div class="doc-modal__footer">
         <div class="doc-modal__actions"><button class="chip-btn icon-only-btn juris-tooltip" data-tooltip="Copiar p/ IA (Markdown)" aria-label="Copiar como Markdown" onclick="MinutaViewManager.copiarComoMarkdown()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg></button><button class="chip-btn chip-autora icon-only-btn juris-tooltip" data-tooltip="Copiar Texto da Minuta" aria-label="Copiar Minuta" onclick="MinutaViewManager.copiarTexto()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg></button></div>
@@ -1100,9 +1107,9 @@
 </div>
 
 <!-- PILHA PROCESSUAL -->
-<div id="pilha-processual-backdrop" class="juris-backdrop juris-backdrop--legacy backdrop-seguro" style="display: none;" onclick="TopicsManager.fecharModalPilhaProcessual()"></div>
-<div id="modal-pilha-processual" class="crop-wizard-popup" style="display:none; z-index: 4005; max-width: 500px; width: 90vw;">
-    <div class="wizard-header"><span style="display:flex; align-items:center; gap:8px;">🗂️ Criar Pilha de Informação Processual</span><button style="background:none; border:none; cursor:pointer; color:#64748b;" onclick="TopicsManager.fecharModalPilhaProcessual()">✕</button></div>
+<div id="pilha-processual-backdrop" class="juris-backdrop juris-backdrop--legacy backdrop-seguro" style="display: none;" aria-hidden="true"></div>
+<div id="modal-pilha-processual" class="crop-wizard-popup" role="dialog" aria-modal="true" aria-labelledby="pilha-processual-title" style="display:none; z-index: 4005; max-width: 500px; width: 90vw;">
+    <div class="wizard-header"><span id="pilha-processual-title" style="display:flex; align-items:center; gap:8px;">🗂️ Criar Pilha de Informação Processual</span><button type="button" aria-label="Fechar" style="background:none; border:none; cursor:pointer; color:#64748b;" onclick="TopicsManager.fecharModalPilhaProcessual()">✕</button></div>
     <p class="popup-label" style="margin-top: 12px;">Selecione as provas que deseja empilhar:</p>
     <p style="font-size: 0.8rem; color: #64748b; margin-bottom: 12px;">Itens já agrupados ou de origens distintas estão ocultos por segurança.</p>
     <div id="lista-checklist-pilha" class="doc-list-container" style="max-height: 250px; overflow-y: auto; padding-right: 4px; display: flex; flex-direction: column; gap: 8px;"></div>
