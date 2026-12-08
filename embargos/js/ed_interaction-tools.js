@@ -1157,21 +1157,112 @@ const _gerarSlugSeguro = (texto) => {
         .replace(/^_|_$/g, '');
 };
 
+function _obterDocTipoSelecionadoExtrator() {
+    const selectDoc = document.getElementById('extrator-doc-select');
+    if (!selectDoc) return null;
+    if (selectDoc.value === 'custom') {
+        const raw = document.getElementById('extrator-doc-custom')?.value.replace(/\s+/g, ' ').trim() || '';
+        return raw.length >= 3 ? _gerarSlugSeguro(raw) : null;
+    }
+    return selectDoc.value;
+}
+
+function _obterPoloSelecionadoExtrator() {
+    const poloEl = document.querySelector('input[name="extrator_polo"]:checked');
+    return poloEl ? poloEl.value : 'Comum';
+}
+
+function _atualizarFeedbackTrechoExtrator() {
+    const box = document.getElementById('extrator-trecho-status');
+    const destinoId = document.getElementById('extrator-topic-select')?.value;
+    const fronteiraVal = document.getElementById('extrator-fronteira-select')?.value || 'inicio';
+    const docTipo = _obterDocTipoSelecionadoExtrator();
+    const polo = _obterPoloSelecionadoExtrator();
+    if (!box) return;
+
+    box.classList.remove('extrator-trecho-status--danger');
+
+    if (!destinoId || !docTipo || !window.JurisPecas || typeof JurisPecas.resolverProximoSegmento !== 'function') {
+        box.hidden = true;
+        box.textContent = '';
+        return;
+    }
+
+    const marcosDestino = (window.GeneralPinsManager && destinoId === GeneralPinsManager.GENERAL_ID)
+        ? GeneralPinsManager.getMarcos()
+        : (topicos.find(t => t.id === destinoId)?.marcosExtracao || []);
+
+    const isFimParcial = fronteiraVal === 'fim_parcial';
+    const fronteiraReal = isFimParcial ? 'fim' : fronteiraVal;
+    const res = JurisPecas.resolverProximoSegmento(marcosDestino, docTipo, fronteiraReal, polo);
+
+    // Fix A1 (Prioridade máxima): alerta explícito se Fim definitivo for esmagar uma pausa aberta
+    if (fronteiraReal === 'fim' && !isFimParcial && res.acao === 'substituir_fim' && res.aguardandoContinuacao) {
+        box.textContent = '⚠️ Esta peça está em pausa. Um Fim definitivo agora SUBSTITUIRÁ o fim parcial e tornará o trecho contínuo — o conteúdo intermediário voltará a ser exportado. Para pular o miolo, escolha "Marco de Início".';
+        box.classList.add('extrator-trecho-status--danger');
+        box.hidden = false;
+        return;
+    }
+
+    let msg = '';
+    if (isFimParcial) {
+        if (res.temSegmentoPosteriorFechado) {
+            msg = `ℹ️ Reparando o Fim do Trecho ${res.ordemVisual}: como já existe um trecho posterior fechado, este marco apenas fecha o Trecho ${res.ordemVisual} (sem criar nova pausa).`;
+        } else {
+            msg = `🟡 Pausa intermediária no Trecho ${res.ordemVisual}: o próximo clique no Alfinete abrirá pronto para iniciar o Trecho ${res.ordemVisual + 1}.`;
+        }
+    } else if (res.acao === 'retomada') {
+        const pagAtual = extratorTempState?.pagina || null;
+        if (pagAtual && res.paginaFimAnterior && pagAtual < res.paginaFimAnterior) {
+            const flAtual = window.PdfEngine?.getDisplayLabel?.(pagAtual) ?? pagAtual;
+            const flAnt = window.PdfEngine?.getDisplayLabel?.(res.paginaFimAnterior) ?? res.paginaFimAnterior;
+            msg = `🟡 Retomada no Trecho ${res.ordemVisual} — atenção: a fl. ${flAtual} é anterior ao fim do Trecho ${res.ordemVisual - 1} (fl. ${flAnt}). Os trechos serão exportados na ordem marcada.`;
+        } else {
+            msg = `🟡 Retomada ativa: este marco iniciará o Trecho ${res.ordemVisual} (mantendo os trechos anteriores).`;
+        }
+    } else if (res.acao === 'completar_inicio') {
+        msg = `ℹ️ Reparando lacuna: este marco preencherá o Início faltante do Trecho ${res.ordemVisual}.`;
+    } else if (res.totalAtual > 1 || res.ordemVisual > 1) {
+        msg = fronteiraReal === 'fim'
+            ? `🔴 Este marco encerrará definitivamente o Trecho ${res.ordemVisual} (fechamento completo da peça).`
+            : `ℹ️ Peça com ${res.totalAtual} trecho(s): este marco atualizará o Início do Trecho ${res.ordemVisual}.`;
+    }
+
+    if (msg) {
+        box.textContent = msg;
+        box.hidden = false;
+    } else {
+        box.textContent = '';
+        box.hidden = true;
+    }
+}
+
 // 2. CONTROLE DE EVENTOS E ESTADO DA UI DO EXTRATOR
 document.addEventListener('DOMContentLoaded', () => {
     const selectDoc = document.getElementById('extrator-doc-select');
+    const inputCustom = document.getElementById('extrator-doc-custom');
+    const selectFronteira = document.getElementById('extrator-fronteira-select');
+    const selectTopico = document.getElementById('extrator-topic-select');
+    const poloContainer = document.getElementById('extrator-polo-container');
+
     if (selectDoc) {
         selectDoc.addEventListener('change', (e) => {
-            const inputCustom = document.getElementById('extrator-doc-custom');
-            if (e.target.value === 'custom') {
-                inputCustom.removeAttribute('hidden');
-                requestAnimationFrame(() => inputCustom.focus());
-            } else {
-                inputCustom.setAttribute('hidden', '');
-                inputCustom.value = '';
+            if (inputCustom) {
+                if (e.target.value === 'custom') {
+                    inputCustom.removeAttribute('hidden');
+                    requestAnimationFrame(() => inputCustom.focus());
+                } else {
+                    inputCustom.setAttribute('hidden', '');
+                    inputCustom.value = '';
+                }
             }
+            _atualizarFeedbackTrechoExtrator();
         });
     }
+    if (inputCustom) inputCustom.addEventListener('input', _atualizarFeedbackTrechoExtrator);
+    if (selectFronteira) selectFronteira.addEventListener('change', _atualizarFeedbackTrechoExtrator);
+    if (selectTopico) selectTopico.addEventListener('change', _atualizarFeedbackTrechoExtrator);
+    if (poloContainer) poloContainer.addEventListener('change', _atualizarFeedbackTrechoExtrator);
 });
 
 window.iniciarMarcadorExtracao = function() {
@@ -1200,37 +1291,66 @@ window.salvarMarcadorExtracao = function() {
     }
 
     const selectValue = document.getElementById('extrator-doc-select').value;
-    const fronteira = document.getElementById('extrator-fronteira-select').value;
-    
+    const fronteiraSelectVal = document.getElementById('extrator-fronteira-select').value;
+    const isFimParcial = fronteiraSelectVal === 'fim_parcial';
+    const fronteira = isFimParcial ? 'fim' : fronteiraSelectVal;
+
     let docTipo = selectValue;
     let docLabel = null;
-    
+
     if (selectValue === 'custom') {
-        const rawInput = document.getElementById('extrator-doc-custom').value.replace(/\s+/g, ' ').trim();
+        const rawInput = document.getElementById('extrator-doc-custom')?.value.replace(/\s+/g, ' ').trim() || '';
         if (rawInput.length < 3) {
             exibirToast('Digite um nome válido (mínimo 3 caracteres).', 'aviso');
             return;
         }
         docTipo = _gerarSlugSeguro(rawInput);
         docLabel = rawInput;
-        
+
         // Guarda de colisão contra chaves do sistema
         if (Array.from(document.getElementById('extrator-doc-select').options).some(opt => opt.value === docTipo)) {
             exibirToast('Esta peça já existe nas opções padrão.', 'aviso');
             return;
         }
     }
-    
-    // 1. Captura Segura do Polo
-    const poloEl = document.querySelector('input[name="extrator_polo"]:checked');
-    const poloSelecionado = poloEl ? poloEl.value : 'Comum';
-    
-    const payload = { ...extratorTempState, docTipo, fronteira, polo: poloSelecionado };
+
+    const poloSelecionado = _obterPoloSelecionadoExtrator();
+    const isGeral = Boolean(window.GeneralPinsManager && destinoId === GeneralPinsManager.GENERAL_ID);
+    const topicoDestino = isGeral ? null : topicos.find(t => t.id === destinoId);
+    if (!isGeral && !topicoDestino) {
+        exibirToast('Tópico de destino não encontrado.', 'erro');
+        return;
+    }
+
+    const marcosAtuais = isGeral
+        ? GeneralPinsManager.getMarcos()
+        : (topicoDestino.marcosExtracao || []);
+
+    const resolucao = (window.JurisPecas && typeof JurisPecas.resolverProximoSegmento === 'function')
+        ? JurisPecas.resolverProximoSegmento(marcosAtuais, docTipo, fronteira, poloSelecionado)
+        : { segmento: 1, ordemVisual: 1, acao: 'novo_trecho', aguardandoContinuacao: false, temSegmentoPosteriorFechado: false };
+
+    // Fix A1: trava de confirmação contra reincorporação acidental de miolo omitido
+    if (fronteira === 'fim' && !isFimParcial && resolucao.acao === 'substituir_fim' && resolucao.aguardandoContinuacao) {
+        const confirmarUnificacao = confirm(
+            'Esta peça está em pausa aguardando um novo trecho.\n\n' +
+            'Salvar um "Marco de Fim (Encerrar)" agora substituirá o Fim Parcial e tornará a extração contínua, incluindo todo o conteúdo intermediário.\n\n' +
+            'Deseja substituir o Fim Parcial mesmo assim?\n(Para pular o miolo, clique em Cancelar e selecione "Marco de Início".)'
+        );
+        if (!confirmarUnificacao) return;
+    }
+
+    const payload = { ...extratorTempState, docTipo, fronteira, polo: poloSelecionado, segmento: resolucao.segmento };
+    if (isFimParcial && !resolucao.temSegmentoPosteriorFechado) {
+        payload.continua = true;
+    }
     if (docLabel) payload.docLabel = docLabel;
 
-    if (window.GeneralPinsManager && destinoId === GeneralPinsManager.GENERAL_ID) {
-        GeneralPinsManager.salvarMarco(payload);
-        GeneralPinsManager.registrarUltimoMarcoSalvo(destinoId, docTipo, docLabel, fronteira, poloSelecionado);
+    let continuaEfetiva = false;
+
+    if (isGeral) {
+        continuaEfetiva = Boolean(GeneralPinsManager.salvarMarco(payload));
+        GeneralPinsManager.registrarUltimoMarcoSalvo(destinoId, docTipo, docLabel, fronteira, poloSelecionado, continuaEfetiva);
         const resultadoCruzamento = window.PecaContextManager && typeof window.PecaContextManager.reconciliarEmbargosComAlfinete === 'function'
             ? window.PecaContextManager.reconciliarEmbargosComAlfinete({
                 docTipoFoco: docTipo,
@@ -1239,7 +1359,9 @@ window.salvarMarcadorExtracao = function() {
             : null;
         cancelarMarcadorExtracao();
 
-        if (resultadoCruzamento && Array.isArray(resultadoCruzamento.preenchidos) && resultadoCruzamento.preenchidos.length > 0) {
+        if (continuaEfetiva) {
+            exibirToast(`Fim parcial do Trecho ${resolucao.ordemVisual} salvo! Clique no Alfinete onde inicia o Trecho ${resolucao.ordemVisual + 1}.`, 'info');
+        } else if (resultadoCruzamento && Array.isArray(resultadoCruzamento.preenchidos) && resultadoCruzamento.preenchidos.length > 0) {
             if (resultadoCruzamento.preenchidos.length === 1) {
                 const info = resultadoCruzamento.preenchidos[0];
                 exibirToast(`Marco de ${fronteira} salvo! Atalho ${info.rotulo} definido na fl. ${info.page}.`, 'sucesso');
@@ -1250,35 +1372,37 @@ window.salvarMarcadorExtracao = function() {
                 exibirToast(`Marco de ${fronteira} salvo! Atalhos definidos: ${resumo}.`, 'sucesso');
             }
         } else {
-            exibirToast(`Marco de ${fronteira} salvo em "Peças Gerais"!`, 'sucesso');
+            exibirToast(`Marco de ${fronteira}${resolucao.ordemVisual > 1 ? ` (Trecho ${resolucao.ordemVisual})` : ''} salvo em "Peças Gerais"!`, 'sucesso');
         }
     } else {
-        const topico = topicos.find(t => t.id === destinoId);
-        if (!topico) {
-            exibirToast('Tópico de destino não encontrado.', 'erro');
-            return;
-        }
-        if (!topico.marcosExtracao) topico.marcosExtracao = [];
-        
-        // 2. Prevenção de Duplicidade ciente de Polo (Evita sobrescrever embargos de partes distintas)
-        topico.marcosExtracao = topico.marcosExtracao.filter(m => 
-            !(m.docTipo === docTipo && m.fronteira === fronteira && (m.polo || 'Comum') === poloSelecionado)
+        if (!topicoDestino.marcosExtracao) topicoDestino.marcosExtracao = [];
+
+        // Prevenção de duplicidade ciente de polo e segmento
+        topicoDestino.marcosExtracao = topicoDestino.marcosExtracao.filter(m =>
+            !(m.docTipo === docTipo && (m.polo || 'Comum') === poloSelecionado && (m.segmento || 1) === resolucao.segmento && m.fronteira === fronteira)
         );
-        
-        // 3. Persistência
-        topico.marcosExtracao.push(payload);
+        topicoDestino.marcosExtracao.push(payload);
+
+        // Fix A2: normaliza a invariante `continua` nos marcos do tópico (isolado por polo)
+        if (window.JurisPecas && typeof JurisPecas.normalizarContinua === 'function') {
+            JurisPecas.normalizarContinua(topicoDestino.marcosExtracao, docTipo, poloSelecionado);
+        }
+        continuaEfetiva = Boolean(payload.continua);
 
         if (window.GeneralPinsManager) {
-            GeneralPinsManager.registrarUltimoMarcoSalvo(destinoId, docTipo, docLabel, fronteira, poloSelecionado);
+            GeneralPinsManager.registrarUltimoMarcoSalvo(destinoId, docTipo, docLabel, fronteira, poloSelecionado, continuaEfetiva);
         }
 
         cancelarMarcadorExtracao();
-        exibirToast(`Marco de ${fronteira} definido com sucesso!`, 'sucesso');
+        const msg = continuaEfetiva
+            ? `Fim parcial do Trecho ${resolucao.ordemVisual} salvo! Marque o início do Trecho ${resolucao.ordemVisual + 1} quando pronto.`
+            : `Marco de ${fronteira}${resolucao.ordemVisual > 1 ? ` (Trecho ${resolucao.ordemVisual})` : ''} definido com sucesso!`;
+        exibirToast(msg, continuaEfetiva ? 'info' : 'sucesso');
     }
-    
+
     if (window.sincronizarHighlightsGerais) window.sincronizarHighlightsGerais();
     if (typeof salvarBackupAutomatico === 'function') salvarBackupAutomatico();
-    
+
     // Valida o botão imediatamente após salvar um novo marco
     if (window.atualizarStatusBotaoExtrator) window.atualizarStatusBotaoExtrator();
 };
@@ -1293,7 +1417,7 @@ window.cancelarMarcadorExtracao = function() {
         const bk = document.getElementById('extrator-modal-backdrop');
         if (bk) bk.style.display = 'none';
     }
-    
+
     const inputCustom = document.getElementById('extrator-doc-custom');
     if (inputCustom) {
         inputCustom.setAttribute('hidden', '');
@@ -1301,12 +1425,19 @@ window.cancelarMarcadorExtracao = function() {
     }
     const selectDoc = document.getElementById('extrator-doc-select');
     if (selectDoc) selectDoc.value = selectDoc.options[0].value;
-    
+
+    const statusBox = document.getElementById('extrator-trecho-status');
+    if (statusBox) {
+        statusBox.hidden = true;
+        statusBox.textContent = '';
+        statusBox.classList.remove('extrator-trecho-status--danger');
+    }
+
     extratorTempState = null;
     modoExtratorAtivo = false;
     document.body.classList.remove('modo-extrator-ativo');
     if (!modoRecorteAtivo) overlay.style.display = 'none';
-    
+
     const poloDefault = document.querySelector('input[name="extrator_polo"][value="Comum"]');
     if (poloDefault) poloDefault.checked = true;
 };
@@ -1388,7 +1519,10 @@ overlay.addEventListener('mousedown', function (e) {
         const radiosPolo = Array.from(document.querySelectorAll('input[name="extrator_polo"]'));
         const radioPoloAlvo = radiosPolo.find(r => r.value === poloAlvo) || radiosPolo.find(r => r.value === 'Comum');
         if (radioPoloAlvo) radioPoloAlvo.checked = true;
-        
+
+        // Chamado APÓS preencher destino, selectDoc, inputCustom, selectFronteira e radioPoloAlvo
+        _atualizarFeedbackTrechoExtrator();
+
         const extratorPopup = document.getElementById('extrator-wizard-popup');
         if (extratorPopup) extratorPopup.style.display = 'flex';
 
@@ -2690,7 +2824,28 @@ document.addEventListener('mouseover', (e) => {
     
     const safeTopicoNome = window.TopicsManager ? window.TopicsManager.escaparHTML(topicoNome) : topicoNome;
 
-    const corFronteira = fronteira === 'INÍCIO' ? '#34db98' : '#e74c3c';
+    const papel = pin.dataset.tooltipPapel || (fronteira === 'INÍCIO' ? 'inicio_simples' : 'fim_simples');
+    const numTrecho = pin.dataset.tooltipTrecho || '1';
+
+    let tituloMarco = '📍 MARCO DE INÍCIO';
+    let corFronteira = '#34db98';
+
+    if (papel === 'fim_simples') {
+        tituloMarco = '📍 MARCO DE FIM';
+        corFronteira = '#e74c3c';
+    } else if (papel === 'inicio_definitivo') {
+        tituloMarco = `📍 INÍCIO DEFINITIVO (TRECHO ${numTrecho})`;
+        corFronteira = '#34db98';
+    } else if (papel === 'fim_intermediario') {
+        tituloMarco = `🟡 PAUSA — FIM DO TRECHO ${numTrecho} (CONTINUA)`;
+        corFronteira = '#fbbf24';
+    } else if (papel === 'inicio_intermediario') {
+        tituloMarco = `🟡 RETOMADA — INÍCIO DO TRECHO ${numTrecho}`;
+        corFronteira = '#fbbf24';
+    } else if (papel === 'fim_definitivo') {
+        tituloMarco = `📍 FIM DEFINITIVO (TRECHO ${numTrecho})`;
+        corFronteira = '#e74c3c';
+    }
 
     // Montagem do balão informativo com polo e contagem de vínculos gerais (com escape anti-XSS)
     const polo = pin.dataset.tooltipPolo || 'Comum';
@@ -2703,7 +2858,7 @@ document.addEventListener('mouseover', (e) => {
 
     // 2. DOM MUTATION: Injeta o novo conteúdo e semântica de cores (com escape anti-XSS)
     _cachedTooltip.innerHTML = `
-        <strong style="color: ${corFronteira};">📍 MARCO DE ${fronteira}</strong>
+        <strong style="color: ${corFronteira};">${tituloMarco}</strong>
         <span style="display:block; margin-top:4px; font-size: 0.8rem; color:#ecf0f1;">
             <b>Doc:</b> ${nomeBonito}<br>
             <b>Tópico:</b> ${safeTopicoNome}${badgePolo}${linhaVinculos}

@@ -2457,9 +2457,14 @@ window.PecaContextManager = (function () {
             const atalhoKey = POLO_EMBARGOS_PARA_ATALHO[p.polo];
             if (atribuicoes.has(atalhoKey)) return;
 
-            const pagIni = Number(p.inicio.pagina);
-            const pagFim = Number(p.fim.pagina);
-            if (!Number.isInteger(pagIni) || !Number.isInteger(pagFim) || pagIni <= 0 || pagFim < pagIni) return;
+            const todasPags = (Array.isArray(p.trechos) && p.trechos.length > 0)
+                ? p.trechos.flatMap(t => [Number(t.inicio?.pagina), Number(t.fim?.pagina)])
+                : [Number(p.inicio.pagina), Number(p.fim.pagina)];
+            const pagsValidas = todasPags.filter(n => Number.isInteger(n) && n > 0);
+            if (pagsValidas.length < 2) return;
+
+            const pagIni = Math.min(...pagsValidas);
+            const pagFim = Math.max(...pagsValidas);
             if (totalPagsAtual > 0 && pagFim > totalPagsAtual) return;
 
             atribuicoes.set(atalhoKey, {
@@ -4215,31 +4220,118 @@ function identificarFaseMetodologica(docNome, docBase = null) {
 }
 
 /**
- * Exclui um marco de extração com segurança de estado e atualiza a UI.
+ * Exclui um marco de extração (suporta multi-trecho por segmento, ciente de polo no ED) e atualiza a UI.
  */
-window.excluirMarcadorExtracao = function(topicoId, docTipo, fronteira, polo = 'Comum', onAfterDelete = null) {
+window.excluirMarcadorExtracao = function(
+    topicoId, docTipo, fronteira, polo = 'Comum', onAfterDelete = null, segmento = null, ordemVisual = null
+) {
+    const poloNorm = (window.JurisPecas && typeof JurisPecas.normalizarPolo === 'function')
+        ? JurisPecas.normalizarPolo(polo)
+        : (polo || 'Comum');
     const fronteiraLabel = fronteira === 'inicio' ? 'INÍCIO' : 'FIM';
-    if (!confirm(`Deseja apagar o marcador de ${fronteiraLabel} deste documento?`)) return;
+    const trechoNum = Number.isInteger(ordemVisual)
+        ? ordemVisual
+        : (Number.isInteger(segmento) && segmento > 1 ? segmento : null);
+    const segLabel = Number.isInteger(trechoNum) ? ` (Trecho ${trechoNum})` : '';
+    if (!confirm(`Deseja apagar o marcador de ${fronteiraLabel}${segLabel} deste documento?`)) return;
 
     const topico = topicos.find(t => t.id === topicoId);
     if (!topico || !topico.marcosExtracao) return;
 
-    // Exclusão estrita via Identity Check Completo (ciente de polo no ED)
-    topico.marcosExtracao = topico.marcosExtracao.filter(m => 
-        !(m.docTipo === docTipo && m.fronteira === fronteira && (m.polo || 'Comum') === polo)
-    );
+    // Exclusão estrita via Identity Check Completo (docTipo + polo + segmento + fronteira)
+    topico.marcosExtracao = topico.marcosExtracao.filter(m => {
+        const mesmoAlvo = m.docTipo === docTipo && m.fronteira === fronteira && (m.polo || 'Comum') === poloNorm;
+        if (!mesmoAlvo) return true;
+        if (segmento === null || !Number.isInteger(segmento)) return false;
+        return (m.segmento || 1) !== segmento;
+    });
 
-    exibirToast(`Marcador de ${fronteiraLabel} excluído.`, 'sucesso');
-    
-    // Atualização em Cascata (Assíncrona para não bloquear a UI)
+    if (window.JurisPecas && typeof JurisPecas.normalizarContinua === 'function') {
+        JurisPecas.normalizarContinua(topico.marcosExtracao, docTipo, poloNorm);
+    }
+
+    if (window.GeneralPinsManager && typeof GeneralPinsManager.limparSugestaoSeCorresponder === 'function') {
+        GeneralPinsManager.limparSugestaoSeCorresponder(topicoId, docTipo, poloNorm);
+    }
+
+    exibirToast(`Marcador de ${fronteiraLabel}${segLabel} excluído.`, 'sucesso');
+
+    // Atualização em Cascata (Assíncrona + refresh in-place do Hub preservando JurisBackdrop)
     requestAnimationFrame(() => {
         if (typeof salvarBackupAutomatico === 'function') salvarBackupAutomatico();
         if (window.sincronizarHighlightsGerais) window.sincronizarHighlightsGerais();
         if (window.atualizarStatusBotaoExtrator) window.atualizarStatusBotaoExtrator();
         if (typeof onAfterDelete === 'function') {
             onAfterDelete();
-        } else if (window.ExportManager && typeof window.ExportManager.abrirPainelExportacao === 'function') {
-            window.ExportManager.abrirPainelExportacao();
+        } else if (window.ExportManager) {
+            if (typeof window.ExportManager.atualizarPainelExportacao === 'function') {
+                window.ExportManager.atualizarPainelExportacao();
+            } else if (typeof window.ExportManager.abrirPainelExportacao === 'function') {
+                window.ExportManager.abrirPainelExportacao();
+            }
+        }
+    });
+};
+
+/**
+ * Encerra a pausa (continua: true) de uma peça própria do tópico (ciente de polo) sem adicionar mais trechos.
+ */
+window.encerrarContinuacaoExtracao = function(topicoId, docTipo, polo = 'Comum', segmento = null) {
+    const topico = topicos.find(t => t.id === topicoId);
+    if (!topico || !Array.isArray(topico.marcosExtracao)) return;
+
+    const poloNorm = (window.JurisPecas && typeof JurisPecas.normalizarPolo === 'function')
+        ? JurisPecas.normalizarPolo(polo)
+        : (polo || 'Comum');
+
+    const fins = topico.marcosExtracao.filter(
+        m => m.docTipo === docTipo && m.fronteira === 'fim' && (m.polo || 'Comum') === poloNorm
+    );
+    if (fins.length === 0) return;
+
+    const segParsed = (segmento !== null && segmento !== undefined && segmento !== '')
+        ? parseInt(segmento, 10)
+        : NaN;
+    const segAlvo = Number.isInteger(segParsed)
+        ? segParsed
+        : Math.max(...fins.map(m => m.segmento || 1));
+
+    const marcoFim = fins.find(m => (m.segmento || 1) === segAlvo);
+    if (!marcoFim) return;
+
+    delete marcoFim.continua;
+    if (window.JurisPecas && typeof JurisPecas.normalizarContinua === 'function') {
+        JurisPecas.normalizarContinua(topico.marcosExtracao, docTipo, poloNorm);
+    }
+
+    if (window.GeneralPinsManager && typeof GeneralPinsManager.limparSugestaoSeCorresponder === 'function') {
+        GeneralPinsManager.limparSugestaoSeCorresponder(topicoId, docTipo, poloNorm);
+    }
+
+    const chaveAlvo = (window.JurisPecas && typeof JurisPecas.gerarChaveComposta === 'function')
+        ? JurisPecas.gerarChaveComposta(docTipo, poloNorm)
+        : `${docTipo}|${poloNorm}`;
+    const parAtualizado = window.JurisPecas
+        ? JurisPecas.agruparPares(topico.marcosExtracao).find(p => p.chave === chaveAlvo)
+        : null;
+    const aindaIncompleta = Boolean(parAtualizado && !parAtualizado.completa);
+    exibirToast(
+        aindaIncompleta
+            ? 'Continuação encerrada. Complete os trechos pendentes para liberar a exportação.'
+            : 'Continuação encerrada: peça pronta para exportação.',
+        aindaIncompleta ? 'info' : 'sucesso'
+    );
+
+    requestAnimationFrame(() => {
+        if (typeof salvarBackupAutomatico === 'function') salvarBackupAutomatico();
+        if (window.sincronizarHighlightsGerais) window.sincronizarHighlightsGerais();
+        if (window.atualizarStatusBotaoExtrator) window.atualizarStatusBotaoExtrator();
+        if (window.ExportManager) {
+            if (typeof window.ExportManager.atualizarPainelExportacao === 'function') {
+                window.ExportManager.atualizarPainelExportacao();
+            } else if (typeof window.ExportManager.abrirPainelExportacao === 'function') {
+                window.ExportManager.abrirPainelExportacao();
+            }
         }
     });
 };
