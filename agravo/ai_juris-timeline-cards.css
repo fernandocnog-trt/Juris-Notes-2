@@ -628,10 +628,8 @@
    5. FASES METODOLÓGICAS E DASHBOARD
    ================================================ */
 :root {
-    --z-reading-backdrop: 4030;
-    --z-reading-modal: 4031;
     --fase-1-color: #2196F3; --fase-2-color: #4CAF50; --fase-3-color: #9C27B0; --fase-4-color: #FF9800;
-    --fase-1-bg: #E4F3FD;    --fase-2-bg: #EBF6EB;    --fase-3-bg: #F4E7F6;    --fase-4-bg: #FFF4E5;  
+    --fase-1-bg: #E4F3FD;    --fase-2-bg: #EBF6EB;    --fase-3-bg: #F4E7F6;    --fase-4-bg: #FFF4E5;
 }
 
 .annotation-card.fase-1, .annotation-card.correlated-card.fase-1 { background-color: var(--fase-1-bg); border-left: 4px solid var(--fase-1-color); }
@@ -748,7 +746,6 @@
 .preamble-origem .preamble-icon { color: #3949ab; }
 .preamble-veredito { border-left: 4px solid #e65100; }
 .preamble-veredito .preamble-icon { color: #e65100; }
-.pdf-foco-ativo { filter: blur(4px); opacity: 0.6; pointer-events: none; transition: filter 0.2s ease, opacity 0.2s ease; }
 .preamble-content { display: flex; flex-direction: column; gap: 4px; width: 100%; min-width: 0; }
 .preamble-title { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; color: #777; letter-spacing: 0.5px; }
 .preamble-empty { font-size: 0.85rem; color: #aaa; font-style: italic; }
