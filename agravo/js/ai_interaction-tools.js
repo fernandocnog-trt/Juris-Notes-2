@@ -1,5 +1,5 @@
 /* ================================================
-   interaction-tools.js  —  v1.0
+   ai_interaction-tools.js  —  v1.8.0
    Ferramentas interativas de captura e classificação.
 
    Responsabilidades:
@@ -923,12 +923,32 @@ document.getElementById('seletor-topico').addEventListener('change', (e) => {
    ================================================ */
 
 // 1. HELPERS PUROS DE NORMALIZAÇÃO
-const _gerarSlugSeguro = (texto) => {
-    return 'custom_' + texto.trim().toLowerCase()
+const _normalizarChaveComparacao = (texto) => {
+    return String(texto || '')
+        .trim()
+        .toLowerCase()
         .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
         .replace(/[^a-z0-9]+/g, '_')
         .replace(/^_|_$/g, '');
 };
+
+const _gerarSlugSeguro = (texto) => {
+    return 'custom_' + _normalizarChaveComparacao(texto);
+};
+
+// Chaves herdadas do módulo RO cujo value literal diverge do significado jurídico no AI
+// (ex.: 'inicial' representa 'Recurso Ordinário Trancado', não 'Petição Inicial').
+// O guarda de colisão compara essas chaves apenas pelo rótulo exibido e pelo DOC_NOMES.
+const _CHAVES_ALIAS_HERDADAS_RO = new Set([
+    'sentenca',
+    'recurso_autora',
+    'recurso_re',
+    'recurso_re2',
+    'contrarrazões_autora',
+    'contrarrazões_re',
+    'contrarrazões_re2',
+    'inicial'
+]);
 
 // 2. CONTROLE DE EVENTOS E ESTADO DA UI DO EXTRATOR
 function _obterDocTipoSelecionadoExtrator() {
@@ -936,7 +956,8 @@ function _obterDocTipoSelecionadoExtrator() {
     if (!selectDoc) return null;
     if (selectDoc.value === 'custom') {
         const raw = document.getElementById('extrator-doc-custom')?.value.replace(/\s+/g, ' ').trim() || '';
-        return raw.length >= 3 ? _gerarSlugSeguro(raw) : null;
+        const slugBase = _normalizarChaveComparacao(raw);
+        return (raw.length >= 3 && slugBase.length >= 2) ? ('custom_' + slugBase) : null;
     }
     return selectDoc.value;
 }
@@ -1055,28 +1076,25 @@ window.salvarMarcadorExtracao = function() {
         return;
     }
 
-    const selectValue = document.getElementById('extrator-doc-select').value;
+    const selectDocEl = document.getElementById('extrator-doc-select');
+    const selectValue = selectDocEl.value;
     const fronteiraSelectVal = document.getElementById('extrator-fronteira-select').value;
     const isFimParcial = fronteiraSelectVal === 'fim_parcial';
     const fronteira = isFimParcial ? 'fim' : fronteiraSelectVal;
 
     let docTipo = selectValue;
     let docLabel = null;
+    let slugBaseCustom = '';
 
     if (selectValue === 'custom') {
         const rawInput = document.getElementById('extrator-doc-custom')?.value.replace(/\s+/g, ' ').trim() || '';
-        if (rawInput.length < 3) {
-            exibirToast('Digite um nome válido (mínimo 3 caracteres).', 'aviso');
+        slugBaseCustom = _normalizarChaveComparacao(rawInput);
+        if (rawInput.length < 3 || slugBaseCustom.length < 2) {
+            exibirToast('Digite um nome válido (mínimo 3 caracteres com letras ou números).', 'aviso');
             return;
         }
-        docTipo = _gerarSlugSeguro(rawInput);
+        docTipo = 'custom_' + slugBaseCustom;
         docLabel = rawInput;
-
-        // Guarda de colisão contra chaves do sistema
-        if (Array.from(document.getElementById('extrator-doc-select').options).some(opt => opt.value === docTipo)) {
-            exibirToast('Esta peça já existe nas opções padrão.', 'aviso');
-            return;
-        }
     }
 
     const isGeral = Boolean(window.GeneralPinsManager && destinoId === GeneralPinsManager.GENERAL_ID);
@@ -1089,6 +1107,43 @@ window.salvarMarcadorExtracao = function() {
     const marcosAtuais = isGeral
         ? GeneralPinsManager.getMarcos()
         : (topicoDestino.marcosExtracao || []);
+
+    // Guarda real de colisão contra peças padrão (evita fragmentação entre custom_* e chaves canônicas).
+    // Preserva retrocompatibilidade: se já existir marcação legada com o mesmo docTipo custom_* no destino,
+    // permite salvar normalmente para não bloquear fechamento de trechos abertos em backups antigos.
+    // Para chaves aliased herdadas do RO (ex.: 'inicial' = Recurso Ordinário Trancado), compara apenas
+    // contra rótulo exibido e DOC_NOMES, evitando redirecionar indevidamente termos como "Inicial".
+    if (selectValue === 'custom') {
+        const jaExisteLegado = marcosAtuais.some(m => m.docTipo === docTipo);
+        if (!jaExisteLegado) {
+            const opcaoPadrao = Array.from(selectDocEl.options).find(opt => {
+                if (!opt.value || opt.value === 'custom') return false;
+                const valNorm = _CHAVES_ALIAS_HERDADAS_RO.has(opt.value)
+                    ? ''
+                    : _normalizarChaveComparacao(opt.value);
+                const labelNorm = _normalizarChaveComparacao(opt.textContent);
+                const nomeSSOT = window.JurisPecas?.DOC_NOMES?.[opt.value]
+                    ? _normalizarChaveComparacao(window.JurisPecas.DOC_NOMES[opt.value])
+                    : '';
+                return (valNorm && valNorm === slugBaseCustom) || labelNorm === slugBaseCustom || nomeSSOT === slugBaseCustom;
+            });
+
+            if (opcaoPadrao) {
+                selectDocEl.value = opcaoPadrao.value;
+                const inputCustom = document.getElementById('extrator-doc-custom');
+                if (inputCustom) {
+                    inputCustom.setAttribute('hidden', '');
+                    inputCustom.value = '';
+                }
+                _atualizarFeedbackTrechoExtrator();
+                exibirToast(
+                    `Peça já disponível na lista padrão ("${opcaoPadrao.textContent.trim()}"). Selecionada automaticamente — clique em Fixar Alfinete para confirmar.`,
+                    'aviso'
+                );
+                return;
+            }
+        }
+    }
 
     const resolucao = (window.JurisPecas && typeof JurisPecas.resolverProximoSegmento === 'function')
         ? JurisPecas.resolverProximoSegmento(marcosAtuais, docTipo, fronteira)
@@ -1185,7 +1240,10 @@ window.cancelarMarcadorExtracao = function(ctx = {}) {
         inputCustom.value = '';
     }
     const selectDoc = document.getElementById('extrator-doc-select');
-    if (selectDoc) selectDoc.value = selectDoc.options[0].value;
+    if (selectDoc) {
+        const possuiSentenca = Array.from(selectDoc.options).some(opt => opt.value === 'sentenca');
+        selectDoc.value = possuiSentenca ? 'sentenca' : (selectDoc.options[0]?.value || '');
+    }
 
     const statusBox = document.getElementById('extrator-trecho-status');
     if (statusBox) {
@@ -2454,13 +2512,21 @@ document.addEventListener('mouseover', (e) => {
     // Dicionário fallback adaptado ao Módulo AI (usado apenas se JurisPecas ainda não estiver carregado)
     const docNomesFallback = {
         sentenca: "Decisão Agravada / Sentença",
+        decisao_originaria: "Sentença / Decisão Originária",
         recurso_autora: "Agravo de Instrumento (Autora)",
         recurso_re: "Agravo de Instrumento (Ré 1)",
         recurso_re2: "Agravo de Instrumento (Ré 2)",
         contrarrazões_autora: "Contraminuta (Autora)",
         contrarrazões_re: "Contraminuta (Ré 1)",
         contrarrazões_re2: "Contraminuta (Ré 2)",
-        inicial: "Recurso Ordinário Trancado"
+        inicial: "Recurso Ordinário Trancado",
+        agravo_peticao_trancado: "Agravo de Petição Trancado",
+        embargos_declaracao: "Embargos de Declaração",
+        certidao_intimacao: "Certidão de Intimação / Publicação",
+        guia_preparo: "Guia de Preparo (Custas / Depósito / GFIP)",
+        comprovante_bancario: "Comprovante Bancário / Seguro Garantia",
+        procuracao_mandato: "Procuração / Substabelecimento",
+        manifestacao_parte: "Manifestação de Parte"
     };
 
     const rawName = window.JurisPecas

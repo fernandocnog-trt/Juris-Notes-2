@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * ai_export-manager.js — v7.0 Protocolo Editorial JN-5.0 (Agravo de Instrumento)
+ * ai_export-manager.js — v7.1 (Asset ?v=1.4.0) Protocolo Editorial JN-5.0 (Agravo de Instrumento)
  * Módulo Orquestrador de Payload Estruturado para Modelos de Linguagem (LLM)
  * ============================================================================
  */
@@ -300,13 +300,15 @@ window.ExportManager = (function () {
         let estatuto = 'PECA_OU_DOCUMENTO_COMPLEMENTAR_NAO_VINCULANTE';
         let diretrizLeitura = 'Peça ou documento complementar extraído dos autos. Subordine sua leitura e valoração estritamente às diretrizes dos Nós de Ideia.';
 
+        // Ordem de precedência intencional:
+        // 1) Decisões judiciais -> 2) Alegações unilaterais de parte -> 3) Certidões, comprovantes de pressupostos e provas brutas
         if (temAlgumToken('SENTENCA', 'DECISAO', 'ACORDAO', 'DESPACHO')) {
             estatuto = 'DECISAO_RECORRIDA_ORIGEM';
             diretrizLeitura = 'Inteiro teor da decisão denegatória/origem. Use para relatório e aferição de dialeticidade. Prevalece apenas no que for mantido pelos Nós de Ideia; havendo Nó de Ideia em sentido diverso, o Nó de Ideia revoga e substitui o entendimento da origem.';
-        } else if (temAlgumToken('RECURSO', 'RO', 'AGRAVO', 'AP', 'CONTRARRAZOES', 'CONTRAMINUTA', 'INICIAL', 'CONTESTACAO', 'IMPUGNACAO', 'EMBARGOS', 'MANIFESTACAO', 'RAZOES')) {
+        } else if (temAlgumToken('RECURSO', 'RO', 'AGRAVO', 'AP', 'CONTRARRAZOES', 'CONTRAMINUTA', 'INICIAL', 'CONTESTACAO', 'RECONVENCAO', 'IMPUGNACAO', 'EMBARGOS', 'MANIFESTACAO', 'PETICAO', 'RAZOES')) {
             estatuto = 'ALEGACAO_DE_PARTE_NAO_VINCULANTE';
             diretrizLeitura = 'Inteiro teor de peça processual unilateral de parte. NÃO é verdade fática. Use APENAS para aferir limites do agravo/recurso, dialeticidade ou inovação recursal. A citação de norma ou julgado pela parte não é motivo para adotá-lo.';
-        } else if (temAlgumToken('CERTIDAO', 'GUIA', 'CUSTAS', 'PREPARO', 'PROCURACAO', 'LAUDO', 'PERICIA', 'PERICIAL', 'ATA', 'OITIVA', 'DEPOIMENTO', 'PROVA')) {
+        } else if (temAlgumToken('CERTIDAO', 'GUIA', 'CUSTAS', 'PREPARO', 'COMPROVANTE', 'DEPOSITO', 'GFIP', 'GRU', 'SEGURO', 'APOLICE', 'GARANTIA', 'PROCURACAO', 'SUBSTABELECIMENTO', 'MANDATO', 'LAUDO', 'PERICIA', 'PERICIAL', 'ATA', 'AUDIENCIA', 'OITIVA', 'DEPOIMENTO', 'PROVA')) {
             estatuto = 'ELEMENTO_PROBATORIO_BRUTO';
             diretrizLeitura = 'Inteiro teor de certidão/comprovante/elemento probatório dos autos. Sua valoração jurídica e conclusão subordinam-se estritamente ao enquadramento fixado nos Nós de Ideia.';
         }

@@ -1,5 +1,5 @@
 /* ================================================
-   ai_pecas-service.js — v1.0 (Agravo de Instrumento)
+   ai_pecas-service.js — v1.3.0 (Agravo de Instrumento)
    Serviço Puro de Domínio para Peças e Marcos de Extração (SSOT)
    Sem dependência de DOM ou Storage.
    ================================================ */
@@ -10,6 +10,7 @@ window.JurisPecas = (function () {
     // mantendo chaves adicionais como fallback de compatibilidade entre módulos.
     const DOC_NOMES = Object.freeze({
         sentenca: 'Decisão Agravada / Sentença',
+        decisao_originaria: 'Sentença / Decisão Originária',
         recurso_autora: 'Agravo de Instrumento (Autora)',
         recurso_re: 'Agravo de Instrumento (Ré 1)',
         recurso_re2: 'Agravo de Instrumento (Ré 2)',
@@ -20,6 +21,13 @@ window.JurisPecas = (function () {
         contrarrazoes_re: 'Contraminuta (Ré 1)',
         contrarrazoes_re2: 'Contraminuta (Ré 2)',
         inicial: 'Recurso Ordinário Trancado',
+        agravo_peticao_trancado: 'Agravo de Petição Trancado',
+        embargos_declaracao: 'Embargos de Declaração',
+        certidao_intimacao: 'Certidão de Intimação / Publicação',
+        guia_preparo: 'Guia de Preparo (Custas / Depósito / GFIP)',
+        comprovante_bancario: 'Comprovante Bancário / Seguro Garantia',
+        procuracao_mandato: 'Procuração / Substabelecimento',
+        manifestacao_parte: 'Manifestação de Parte',
         // Fallbacks de compatibilidade (outros módulos / backups legados)
         agravo_peticao_exequente: 'Agravo de Petição (Exequente)',
         agravo_peticao_executada: 'Agravo de Petição (Executada)',

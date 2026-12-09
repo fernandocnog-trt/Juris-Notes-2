@@ -830,7 +830,7 @@
                 <textarea id="ctx-teor-recurso" class="popup-textarea" style="display: block; min-height: 100px; border-color: #ffcc80;" placeholder="Cole o agravo aqui..." oninput="window.salvarRascunhoContextoDebounced()"></textarea>
             </div>
             <div id="box-ctx-outras-pecas" style="grid-column: span 2; display: none;">
-                <p class="popup-label" style="color: #e65100;">Outras Peças / Respostas / Provas (Contraminuta, Recurso Trancado, Certidões, Guias):</p>
+                <p class="popup-label" style="color: #e65100;">Outras Peças / Respostas / Pressupostos (Contraminuta, Recurso Trancado, Certidões, Guias, Procurações):</p>
                 <textarea id="ctx-teor-outras" class="popup-textarea" style="display: block; min-height: 90px; border-color: #ffcc80;" placeholder="Peças complementares extraídas automaticamente..." oninput="window.salvarRascunhoContextoDebounced()"></textarea>
             </div>
         </div>
@@ -979,22 +979,38 @@
     <select id="extrator-topic-select" class="topic-select"></select>
     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px;">
         <div>
-            <p class="popup-label">Peça Processual:</p>
+            <label for="extrator-doc-select" class="popup-label" style="display: block;">Peça Processual:</label>
             <select id="extrator-doc-select" class="topic-select">
-                <option value="sentenca">Decisão Agravada / Sentença</option>
-                <option value="recurso_autora">Agravo de Instrumento (Autora)</option>
-                <option value="recurso_re">Agravo de Instrumento (Ré 1)</option>
-                <option value="recurso_re2">Agravo de Instrumento (Ré 2)</option>
-                <option value="contrarrazões_autora">Contraminuta (Autora)</option>
-                <option value="contrarrazões_re">Contraminuta (Ré 1)</option>
-                <option value="contrarrazões_re2">Contraminuta (Ré 2)</option>
-                <option value="inicial">Recurso Ordinário Trancado</option>
+                <optgroup label="Decisões">
+                    <option value="sentenca">Decisão Agravada / Sentença</option>
+                    <option value="decisao_originaria">Sentença / Decisão Originária</option>
+                </optgroup>
+                <optgroup label="Agravo de Instrumento">
+                    <option value="recurso_autora">Agravo de Instrumento (Autora)</option>
+                    <option value="recurso_re">Agravo de Instrumento (Ré 1)</option>
+                    <option value="recurso_re2">Agravo de Instrumento (Ré 2)</option>
+                    <option value="contrarrazões_autora">Contraminuta (Autora)</option>
+                    <option value="contrarrazões_re">Contraminuta (Ré 1)</option>
+                    <option value="contrarrazões_re2">Contraminuta (Ré 2)</option>
+                </optgroup>
+                <optgroup label="Recurso Trancado (Origem)">
+                    <option value="inicial">Recurso Ordinário Trancado</option>
+                    <option value="agravo_peticao_trancado">Agravo de Petição Trancado</option>
+                    <option value="embargos_declaracao">Embargos de Declaração</option>
+                </optgroup>
+                <optgroup label="Pressupostos e Validação">
+                    <option value="certidao_intimacao">Certidão de Intimação / Publicação</option>
+                    <option value="guia_preparo">Guia de Preparo (Custas / Depósito / GFIP)</option>
+                    <option value="comprovante_bancario">Comprovante Bancário / Seguro Garantia</option>
+                    <option value="procuracao_mandato">Procuração / Substabelecimento</option>
+                    <option value="manifestacao_parte">Manifestação de Parte</option>
+                </optgroup>
                 <option value="custom">Outro (Digitar manualmente)...</option>
             </select>
-            <input type="text" id="extrator-doc-custom" class="topic-select extrator-custom-reveal" hidden placeholder="Ex: Certidão de Intimação..." maxlength="60" aria-label="Nome personalizado da peça">
+            <input type="text" id="extrator-doc-custom" class="topic-select extrator-custom-reveal" hidden placeholder="Ex: Certidão de Indisponibilidade..." maxlength="60" aria-label="Nome personalizado da peça">
         </div>
         <div>
-            <p class="popup-label">Este clique representa o:</p>
+            <label for="extrator-fronteira-select" class="popup-label" style="display: block;">Este clique representa o:</label>
             <select id="extrator-fronteira-select" class="topic-select">
                 <option value="inicio">🟢 Marco de Início</option>
                 <option value="fim">🔴 Marco de Fim (Encerrar)</option>
