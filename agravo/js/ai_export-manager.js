@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * ai_export-manager.js — v7.1 (Asset ?v=1.4.0) Protocolo Editorial JN-5.0 (Agravo de Instrumento)
+ * ai_export-manager.js — v7.2 (Asset ?v=1.5.0) Protocolo Editorial JN-5.0 (Agravo de Instrumento)
  * Módulo Orquestrador de Payload Estruturado para Modelos de Linguagem (LLM)
  * ============================================================================
  */
@@ -1204,8 +1204,24 @@ window.ExportManager = (function () {
                 extraidos.map(i => i.envelopado).join('\n\n')
             ].join('\n');
 
-            _downloadArquivo(`${prefixoStr}AI_pecas_gerais_TEOR_INTEGRAL.txt`, conteudoFinal, 'text/plain;charset=utf-8;');
-            _deps.exibirToast(`✅ Arquivo com ${extraidos.length} Peça(s) Geral(is) gerado com sucesso!`, 'sucesso');
+            const slugPeca = extraidos.length === 1
+                ? (window.JurisUtils && typeof JurisUtils.slugifyArquivo === 'function'
+                    ? JurisUtils.slugifyArquivo(extraidos[0].nome || extraidos[0].docTipo, { fallback: 'documento', maxLength: 64 })
+                    : String(extraidos[0].nome || extraidos[0].docTipo || 'documento')
+                        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+                        .replace(/[^a-z0-9]+/gi, '_').replace(/^_+|_+$/g, '').toLowerCase().slice(0, 64).replace(/_+$/g, '') || 'documento')
+                : null;
+
+            const nomeArquivoFinal = slugPeca
+                ? `${prefixoStr}AI_peca_geral_${slugPeca}_TEOR_INTEGRAL.txt`
+                : `${prefixoStr}AI_pecas_gerais_TEOR_INTEGRAL.txt`;
+
+            _downloadArquivo(nomeArquivoFinal, conteudoFinal, 'text/plain;charset=utf-8;');
+
+            const msgSucesso = extraidos.length === 1
+                ? `✅ Peça Geral "${extraidos[0].nome}" exportada com sucesso!`
+                : `✅ Arquivo com ${extraidos.length} Peças Gerais gerado com sucesso!`;
+            _deps.exibirToast(msgSucesso, 'sucesso');
         } catch (error) {
             console.error('[ExportManager AI] Erro na exportação de Peças Gerais:', error);
             if (error.message && error.message.includes('CONCURRENCY_VIOLATION')) {
@@ -1222,7 +1238,7 @@ window.ExportManager = (function () {
         const activeId = _deps.getActiveTabId();
         if (!activeId) {
             if (window.GeneralPinsManager) {
-                GeneralPinsManager.abrirModal();
+                GeneralPinsManager.abrirModal({ modo: 'processo' });
                 return;
             }
             _deps.exibirToast('Selecione um tópico antes de exportar.', 'aviso');
