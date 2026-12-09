@@ -1,5 +1,5 @@
 /* ================================================
-   ed_pecas-service.js — v1.0
+   ed_pecas-service.js — v1.1.0
    Serviço Puro de Domínio para Peças e Marcos de Extração (ED — SSOT)
    Suporte nativo a chave composta ciente de polo: `${docTipo}|${polo}`
    Sem dependência de DOM ou Storage.
@@ -16,9 +16,13 @@ window.JurisPecas = (function () {
         peticao_inicial: 'Petição Inicial',
         contestacao: 'Contestação',
         impugnacao_contestacao: 'Impugnação à Contestação',
+        reconvencao: 'Reconvenção',
+        defesa_reconvencao: 'Defesa à Reconvenção',
         audiencia_instrucao: 'Audiência de Instrução',
+        ata_audiencia: 'Ata de Audiência',
         sentenca_primeiro_grau: 'Sentença de 1º Grau (Origem)',
         laudo_pericial: 'Laudo Pericial',
+        impugnacao_laudo: 'Impugnação ao Laudo Pericial',
         atos_secretaria: 'Atos da Secretaria / Certidões'
     });
 

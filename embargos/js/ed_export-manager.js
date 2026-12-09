@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * ed_export-manager.js — v6.0 Core Architect (Refatorado)
+ * ed_export-manager.js — v6.1.0 Core Architect (Envelopamento de Reconvenção e Peças de Instrução)
  * Módulo Orquestrador de Payload Estruturado para Modelos de Linguagem (LLM)
  * ============================================================================
  */
@@ -187,10 +187,12 @@ window.ExportManager = (function () {
         let estatuto = 'PECA_OU_DOCUMENTO_COMPLEMENTAR_NAO_VINCULANTE';
         let diretrizLeitura = 'Peça ou documento complementar extraído dos autos. Subordine sua leitura e valoração estritamente às diretrizes dos Nós de Ideia.';
 
+        // Ordem de precedência intencional:
+        // 1) Decisões judiciais -> 2) Alegações unilaterais de parte (ex.: IMPUGNACAO vence LAUDO em impugnacao_laudo) -> 3) Provas brutas -> 4) Atos oficiais
         if (temAlgumToken('DECISAO', 'SENTENCA', 'ACORDAO')) {
             estatuto = 'DECISAO_EMBARGADA_OU_ORIGEM';
             diretrizLeitura = 'Inteiro teor da decisão judicial. Use para auditar o vício alegado e aferir premissas da decisão embargada. Prevalece apenas no que for mantido pelos Nós de Ideia; havendo Nó de Ideia em sentido diverso, o Nó de Ideia revoga e substitui o entendimento.';
-        } else if (temAlgumToken('EMBARGOS', 'CONTRAMINUTA', 'RECURSO', 'RO', 'AGRAVO', 'AP', 'CONTRARRAZOES', 'INICIAL', 'CONTESTACAO', 'IMPUGNACAO', 'MANIFESTACAO', 'RAZOES')) {
+        } else if (temAlgumToken('EMBARGOS', 'CONTRAMINUTA', 'RECURSO', 'RO', 'AGRAVO', 'AP', 'CONTRARRAZOES', 'INICIAL', 'CONTESTACAO', 'RECONVENCAO', 'IMPUGNACAO', 'MANIFESTACAO', 'RAZOES')) {
             estatuto = 'ALEGACAO_DE_PARTE_NAO_VINCULANTE';
             diretrizLeitura = 'Inteiro teor de peça processual unilateral de parte. NÃO é verdade fática nem prova do vício. Use APENAS para aferir os limites dos embargos/lide e eventuais óbices (intempestividade/inovação). A citação de norma ou julgado pela parte não é motivo para adotá-lo.';
         } else if (temAlgumToken('LAUDO', 'PERICIA', 'PERICIAL', 'AUDIENCIA', 'ATA', 'OITIVA', 'DEPOIMENTO', 'PROVA')) {
@@ -608,7 +610,7 @@ window.ExportManager = (function () {
         return { total: ancoras.length, encontrados, ausentes };
     }
 
-    // SINGLE SOURCE OF TRUTH — Rol de Peças do Extrator Inteligente
+    // Espelho defensivo do catálogo SSOT (ed_pecas-service.js) para fallback de rótulos
     const DOC_EXTRATOR_CONFIG = [
         { value: 'decisao', label: 'Decisão Embargada (Sentença/Acórdão)', grupo: 'Alvos Principais' },
         { value: 'embargos', label: 'Inteiro Teor dos Embargos', grupo: 'Alvos Principais' },
@@ -618,13 +620,20 @@ window.ExportManager = (function () {
         { value: 'peticao_inicial', label: 'Petição Inicial', grupo: 'Peças de Confronto' },
         { value: 'contestacao', label: 'Contestação', grupo: 'Peças de Confronto' },
         { value: 'impugnacao_contestacao', label: 'Impugnação à Contestação', grupo: 'Peças de Confronto' },
+        { value: 'reconvencao', label: 'Reconvenção', grupo: 'Peças de Confronto' },
+        { value: 'defesa_reconvencao', label: 'Defesa à Reconvenção', grupo: 'Peças de Confronto' },
         { value: 'audiencia_instrucao', label: 'Audiência de Instrução', grupo: 'Provas e Atos' },
+        { value: 'ata_audiencia', label: 'Ata de Audiência', grupo: 'Provas e Atos' },
         { value: 'sentenca_primeiro_grau', label: 'Sentença de 1º Grau (Origem)', grupo: 'Provas e Atos' },
         { value: 'laudo_pericial', label: 'Laudo Pericial', grupo: 'Provas e Atos' },
+        { value: 'impugnacao_laudo', label: 'Impugnação ao Laudo Pericial', grupo: 'Provas e Atos' },
         { value: 'atos_secretaria', label: 'Atos da Secretaria / Certidões', grupo: 'Provas e Atos' }
     ];
 
     function getDocLabel(value) {
+        if (value && window.JurisPecas?.DOC_NOMES?.[value]) {
+            return window.JurisPecas.DOC_NOMES[value];
+        }
         const doc = DOC_EXTRATOR_CONFIG.find(d => d.value === value);
         return doc ? doc.label : (value ? value.toUpperCase() : 'DESCONHECIDO');
     }

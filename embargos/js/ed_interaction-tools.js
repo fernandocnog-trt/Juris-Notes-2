@@ -1,5 +1,5 @@
 /* ================================================
-   interaction-tools.js  —  v1.0
+   ed_interaction-tools.js  —  v1.1.0
    Ferramentas interativas de captura e classificação.
 
    Responsabilidades:
@@ -1150,11 +1150,26 @@ document.getElementById('seletor-topico').addEventListener('change', (e) => {
    ================================================ */
 
 // 1. HELPERS PUROS DE NORMALIZAÇÃO
-const _gerarSlugSeguro = (texto) => {
-    return 'custom_' + texto.trim().toLowerCase()
+const _normalizarChaveComparacao = (texto) => {
+    return String(texto || '')
+        .trim()
+        .toLowerCase()
         .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
         .replace(/[^a-z0-9]+/g, '_')
         .replace(/^_|_$/g, '');
+};
+
+const _ALIASES_COLISAO_EXTRATOR = Object.freeze({
+    impugnacao_ao_laudo: 'impugnacao_laudo',
+    impugnacao_laudo_pericial: 'impugnacao_laudo',
+    ata_de_audiencia: 'ata_audiencia',
+    impugnacao_a_contestacao: 'impugnacao_contestacao',
+    defesa_a_reconvencao: 'defesa_reconvencao',
+    inicial: 'peticao_inicial'
+});
+
+const _gerarSlugSeguro = (texto) => {
+    return 'custom_' + _normalizarChaveComparacao(texto);
 };
 
 function _obterDocTipoSelecionadoExtrator() {
@@ -1162,7 +1177,8 @@ function _obterDocTipoSelecionadoExtrator() {
     if (!selectDoc) return null;
     if (selectDoc.value === 'custom') {
         const raw = document.getElementById('extrator-doc-custom')?.value.replace(/\s+/g, ' ').trim() || '';
-        return raw.length >= 3 ? _gerarSlugSeguro(raw) : null;
+        const slugBase = _normalizarChaveComparacao(raw);
+        return (raw.length >= 3 && slugBase.length >= 2) ? ('custom_' + slugBase) : null;
     }
     return selectDoc.value;
 }
@@ -1290,28 +1306,25 @@ window.salvarMarcadorExtracao = function() {
         return;
     }
 
-    const selectValue = document.getElementById('extrator-doc-select').value;
+    const selectDocEl = document.getElementById('extrator-doc-select');
+    const selectValue = selectDocEl.value;
     const fronteiraSelectVal = document.getElementById('extrator-fronteira-select').value;
     const isFimParcial = fronteiraSelectVal === 'fim_parcial';
     const fronteira = isFimParcial ? 'fim' : fronteiraSelectVal;
 
     let docTipo = selectValue;
     let docLabel = null;
+    let slugBaseCustom = '';
 
     if (selectValue === 'custom') {
         const rawInput = document.getElementById('extrator-doc-custom')?.value.replace(/\s+/g, ' ').trim() || '';
-        if (rawInput.length < 3) {
-            exibirToast('Digite um nome válido (mínimo 3 caracteres).', 'aviso');
+        slugBaseCustom = _normalizarChaveComparacao(rawInput);
+        if (rawInput.length < 3 || slugBaseCustom.length < 2) {
+            exibirToast('Digite um nome válido (mínimo 3 caracteres com letras ou números).', 'aviso');
             return;
         }
-        docTipo = _gerarSlugSeguro(rawInput);
+        docTipo = 'custom_' + slugBaseCustom;
         docLabel = rawInput;
-
-        // Guarda de colisão contra chaves do sistema
-        if (Array.from(document.getElementById('extrator-doc-select').options).some(opt => opt.value === docTipo)) {
-            exibirToast('Esta peça já existe nas opções padrão.', 'aviso');
-            return;
-        }
     }
 
     const poloSelecionado = _obterPoloSelecionadoExtrator();
@@ -1325,6 +1338,50 @@ window.salvarMarcadorExtracao = function() {
     const marcosAtuais = isGeral
         ? GeneralPinsManager.getMarcos()
         : (topicoDestino.marcosExtracao || []);
+
+    // Guarda real de colisão contra peças padrão (ciente de chave composta docTipo|polo).
+    // Preserva retrocompatibilidade: se já existir marcação legada com o mesmo docTipo|polo custom_*
+    // no destino, permite salvar normalmente para não bloquear fechamento de trechos abertos em backups antigos.
+    if (selectValue === 'custom') {
+        const chaveCustom = window.JurisPecas?.gerarChaveComposta
+            ? JurisPecas.gerarChaveComposta(docTipo, poloSelecionado)
+            : `${docTipo}|${poloSelecionado || 'Comum'}`;
+        const jaExisteLegado = marcosAtuais.some(m => {
+            const chaveMarco = window.JurisPecas?.gerarChaveComposta
+                ? JurisPecas.gerarChaveComposta(m.docTipo, m.polo)
+                : `${m.docTipo}|${m.polo || 'Comum'}`;
+            return chaveMarco === chaveCustom;
+        });
+
+        if (!jaExisteLegado) {
+            const aliasAlvo = _ALIASES_COLISAO_EXTRATOR[slugBaseCustom] || '';
+            const opcaoPadrao = Array.from(selectDocEl.options).find(opt => {
+                if (!opt.value || opt.value === 'custom') return false;
+                if (aliasAlvo && opt.value === aliasAlvo) return true;
+                const valNorm = _normalizarChaveComparacao(opt.value);
+                const labelNorm = _normalizarChaveComparacao(opt.textContent);
+                const nomeSSOT = window.JurisPecas?.DOC_NOMES?.[opt.value]
+                    ? _normalizarChaveComparacao(window.JurisPecas.DOC_NOMES[opt.value])
+                    : '';
+                return valNorm === slugBaseCustom || labelNorm === slugBaseCustom || nomeSSOT === slugBaseCustom;
+            });
+
+            if (opcaoPadrao) {
+                selectDocEl.value = opcaoPadrao.value;
+                const inputCustom = document.getElementById('extrator-doc-custom');
+                if (inputCustom) {
+                    inputCustom.setAttribute('hidden', '');
+                    inputCustom.value = '';
+                }
+                _atualizarFeedbackTrechoExtrator();
+                exibirToast(
+                    `Peça já disponível na lista padrão ("${opcaoPadrao.textContent.trim()}"). Selecionada automaticamente — clique em Fixar Alfinete para confirmar.`,
+                    'aviso'
+                );
+                return;
+            }
+        }
+    }
 
     const resolucao = (window.JurisPecas && typeof JurisPecas.resolverProximoSegmento === 'function')
         ? JurisPecas.resolverProximoSegmento(marcosAtuais, docTipo, fronteira, poloSelecionado)
@@ -1424,7 +1481,10 @@ window.cancelarMarcadorExtracao = function() {
         inputCustom.value = '';
     }
     const selectDoc = document.getElementById('extrator-doc-select');
-    if (selectDoc) selectDoc.value = selectDoc.options[0].value;
+    if (selectDoc) {
+        const possuiDecisao = Array.from(selectDoc.options).some(opt => opt.value === 'decisao');
+        selectDoc.value = possuiDecisao ? 'decisao' : (selectDoc.options[0]?.value || '');
+    }
 
     const statusBox = document.getElementById('extrator-trecho-status');
     if (statusBox) {
