@@ -2478,6 +2478,20 @@ MINI PLAYER DE ÁUDIO — MODAL FOCADO
     .extrator-custom-reveal:not([hidden]) { animation: none; }
 }
 
+/* Enhancement progressivo de hierarquia no seletor de peças do Extrator.
+   Nota cross-browser: popups nativos de macOS/Safari e iOS ignoram padding/background em <option>,
+   portanto restringimos a estilização a propriedades tipográficas e de cor. */
+#extrator-doc-select optgroup {
+    font-weight: 700;
+    font-style: normal;
+    color: var(--trt-blue, #1a3a5c);
+}
+
+#extrator-doc-select option {
+    font-weight: 400;
+    color: var(--text-dark, #1e293b);
+}
+
 /* ================================================
    SELO DE CONTINUIDADE (GERADOR DE CONTEXTO)
    ================================================ */

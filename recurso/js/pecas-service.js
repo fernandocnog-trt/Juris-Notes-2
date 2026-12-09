@@ -1,5 +1,5 @@
 /* ================================================
-   pecas-service.js — v1.0
+   pecas-service.js — v1.3.0
    Serviço Puro de Domínio para Peças e Marcos de Extração (SSOT)
    Sem dependência de DOM ou Storage.
    ================================================ */
@@ -20,7 +20,15 @@ window.JurisPecas = (function () {
         contrarrazões_re2: 'Contrarrazões (Ré 2)',
         inicial: 'Petição Inicial',
         contestacao: 'Contestação (Ré 1)',
-        contestacao_re2: 'Contestação (Ré 2)'
+        contestacao_re2: 'Contestação (Ré 2)',
+        impugnacao_contestacao: 'Impugnação à Contestação',
+        reconvencao: 'Reconvenção',
+        defesa_reconvencao: 'Defesa à Reconvenção',
+        ata_audiencia: 'Ata de Audiência',
+        laudo_pericial: 'Laudo Pericial',
+        impugnacao_laudo_autora: 'Impugnação ao Laudo (Autora)',
+        impugnacao_laudo_re: 'Impugnação ao Laudo (Ré 1)',
+        impugnacao_laudo_re2: 'Impugnação ao Laudo (Ré 2)'
     });
 
     // Sets fechados (lookup O(1)) — elimina falsos positivos por substring em peças custom_*

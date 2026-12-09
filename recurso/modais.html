@@ -1219,7 +1219,7 @@
             <div><p class="popup-label" style="color: #e65100;">Inteiro Teor da Sentença:</p><textarea id="ctx-teor-sentenca" class="popup-textarea" style="display: block; min-height: 100px; border-color: #ffcc80;" placeholder="Cole a sentença aqui..." oninput="window.salvarRascunhoContextoDebounced()"></textarea></div>
             <div><p class="popup-label" style="color: #e65100;">Inteiro Teor do Recurso:</p><textarea id="ctx-teor-recurso" class="popup-textarea" style="display: block; min-height: 100px; border-color: #ffcc80;" placeholder="Cole o recurso aqui..." oninput="window.salvarRascunhoContextoDebounced()"></textarea></div>
             <div id="box-ctx-outras-pecas" style="grid-column: span 2; display: none;">
-                <p class="popup-label" style="color: #e65100;">Outras Peças / Respostas / Provas (Contrarrazões, Inicial, Contestação, Laudos):</p>
+                <p class="popup-label" style="color: #e65100;">Outras Peças / Respostas / Provas (Contrarrazões, Inicial, Contestação, Reconvenção, Atas, Laudos):</p>
                 <textarea id="ctx-teor-outras" class="popup-textarea" style="display: block; min-height: 90px; border-color: #ffcc80;" placeholder="Peças complementares extraídas automaticamente..." oninput="window.salvarRascunhoContextoDebounced()"></textarea>
             </div>
         </div>
@@ -1375,10 +1375,17 @@
     <select id="extrator-topic-select" class="topic-select"></select>
     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px;">
         <div>
-            <p class="popup-label">Peça Processual:</p>
+            <label for="extrator-doc-select" class="popup-label" style="display: block;">Peça Processual:</label>
             <select id="extrator-doc-select" class="topic-select">
-                <optgroup label="Decisões"><option value="sentenca">Sentença / Acórdão / Decisão</option></optgroup>
-                <optgroup label="Fase de Execução"><option value="agravo_peticao_exequente">Agravo de Petição (Exequente)</option><option value="agravo_peticao_executada">Agravo de Petição (Executada)</option><option value="agravo_peticao_terceiro">Agravo de Petição (Terceiro Interessado)</option><option value="contraminuta_agravo">Contraminuta (ao Agravo de Petição)</option></optgroup>
+                <optgroup label="Decisões">
+                    <option value="sentenca">Sentença / Acórdão / Decisão</option>
+                </optgroup>
+                <optgroup label="Fase de Execução">
+                    <option value="agravo_peticao_exequente">Agravo de Petição (Exequente)</option>
+                    <option value="agravo_peticao_executada">Agravo de Petição (Executada)</option>
+                    <option value="agravo_peticao_terceiro">Agravo de Petição (Terceiro Interessado)</option>
+                    <option value="contraminuta_agravo">Contraminuta (ao Agravo de Petição)</option>
+                </optgroup>
                 <optgroup label="Fase de Conhecimento">
                     <option value="recurso_autora">Recurso Ordinário (Autora)</option>
                     <option value="recurso_re">Recurso Ordinário (Ré 1)</option>
@@ -1389,13 +1396,23 @@
                     <option value="inicial">Petição Inicial</option>
                     <option value="contestacao">Contestação (Ré 1)</option>
                     <option value="contestacao_re2">Contestação (Ré 2)</option>
+                    <option value="impugnacao_contestacao">Impugnação à Contestação</option>
+                    <option value="reconvencao">Reconvenção</option>
+                    <option value="defesa_reconvencao">Defesa à Reconvenção</option>
+                </optgroup>
+                <optgroup label="Provas e Instrução">
+                    <option value="ata_audiencia">Ata de Audiência</option>
+                    <option value="laudo_pericial">Laudo Pericial</option>
+                    <option value="impugnacao_laudo_autora">Impugnação ao Laudo (Autora)</option>
+                    <option value="impugnacao_laudo_re">Impugnação ao Laudo (Ré 1)</option>
+                    <option value="impugnacao_laudo_re2">Impugnação ao Laudo (Ré 2)</option>
                 </optgroup>
                 <option value="custom">Outro (Digitar manualmente)...</option>
             </select>
-            <input type="text" id="extrator-doc-custom" class="topic-select extrator-custom-reveal" hidden placeholder="Ex: Laudo Pericial..." maxlength="60" aria-label="Nome personalizado da peça">
+            <input type="text" id="extrator-doc-custom" class="topic-select extrator-custom-reveal" hidden placeholder="Ex: Laudo Complementar..." maxlength="60" aria-label="Nome personalizado da peça">
         </div>
         <div>
-            <p class="popup-label">Este clique representa o:</p>
+            <label for="extrator-fronteira-select" class="popup-label" style="display: block;">Este clique representa o:</label>
             <select id="extrator-fronteira-select" class="topic-select">
                 <option value="inicio">🟢 Marco de Início</option>
                 <option value="fim">🔴 Marco de Fim (Encerrar)</option>

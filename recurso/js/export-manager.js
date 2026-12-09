@@ -2,7 +2,7 @@
    export-manager.js
    Módulo de Formatação e Exportação: Markdown + Imagens
    Arquitetura: "Roteiro do Diretor" para o Mestre de Gabinete
-   Versão: 3.1.1 - Produção (Com Buffers de Renderização)
+   Versão: 3.6.0 - Produção (Envelopamento de Reconvenção e Peças de Instrução)
    ================================================
 
    CORREÇÕES APLICADAS v3.0:
@@ -710,13 +710,15 @@ window.ExportManager = (function () {
         let estatuto = 'PECA_OU_DOCUMENTO_COMPLEMENTAR_NAO_VINCULANTE';
         let diretrizLeitura = 'Peça ou documento complementar extraído dos autos. Subordine sua leitura e valoração estritamente às diretrizes dos Nós de Ideia.';
 
+        // Ordem de precedência intencional:
+        // 1) Decisões judiciais -> 2) Alegações unilaterais de parte (ex.: IMPUGNACAO vence LAUDO em impugnacao_laudo_*) -> 3) Provas brutas
         if (temAlgumToken('SENTENCA', 'DECISAO', 'ACORDAO')) {
             estatuto = 'DECISAO_RECORRIDA_ORIGEM';
             diretrizLeitura = 'Inteiro teor da decisão de origem. Use para relatório e aferição de dialeticidade. Prevalece apenas no que for mantido pelos Nós de Ideia; havendo Nó de Ideia em sentido diverso, o Nó de Ideia revoga e substitui o entendimento da origem.';
-        } else if (temAlgumToken('RECURSO', 'RO', 'AGRAVO', 'AP', 'CONTRARRAZOES', 'CONTRAMINUTA', 'INICIAL', 'CONTESTACAO', 'IMPUGNACAO', 'EMBARGOS', 'MANIFESTACAO', 'RAZOES')) {
+        } else if (temAlgumToken('RECURSO', 'RO', 'AGRAVO', 'AP', 'CONTRARRAZOES', 'CONTRAMINUTA', 'INICIAL', 'CONTESTACAO', 'RECONVENCAO', 'IMPUGNACAO', 'EMBARGOS', 'MANIFESTACAO', 'RAZOES')) {
             estatuto = 'ALEGACAO_DE_PARTE_NAO_VINCULANTE';
             diretrizLeitura = 'Inteiro teor de peça processual unilateral de parte. NÃO é verdade fática. Use APENAS para aferir limites do pedido/recurso, dialeticidade ou inovação recursal. A citação de norma ou julgado pela parte não é motivo para adotá-lo.';
-        } else if (temAlgumToken('LAUDO', 'PERICIA', 'PERICIAL', 'ATA', 'OITIVA', 'DEPOIMENTO', 'PROVA')) {
+        } else if (temAlgumToken('LAUDO', 'PERICIA', 'PERICIAL', 'ATA', 'AUDIENCIA', 'OITIVA', 'DEPOIMENTO', 'PROVA')) {
             estatuto = 'ELEMENTO_PROBATORIO_BRUTO';
             diretrizLeitura = 'Inteiro teor de elemento probatório/pericial dos autos. Sua valoração jurídica e conclusão subordinam-se estritamente ao enquadramento fixado nos Nós de Ideia.';
         }
