@@ -2,7 +2,7 @@
    export-manager.js
    Módulo de Formatação e Exportação: Markdown + Imagens
    Arquitetura: "Roteiro do Diretor" para o Mestre de Gabinete
-   Versão: 3.6.0 - Produção (Envelopamento de Reconvenção e Peças de Instrução)
+   Versão: 3.7.0 - Produção (Exportação Nominal de Peças Gerais e Modo Processo)
    ================================================
 
    CORREÇÕES APLICADAS v3.0:
@@ -1429,8 +1429,24 @@ window.ExportManager = (function () {
                 extraidos.map(i => i.envelopado).join('\n\n')
             ].join('\n');
 
-            _downloadArquivo(`${prefixoStr}pecas_gerais_TEOR_INTEGRAL.txt`, conteudoFinal, 'text/plain;charset=utf-8;');
-            _deps.exibirToast(`✅ Arquivo com ${extraidos.length} Peça(s) Geral(is) gerado com sucesso!`, 'sucesso');
+            const slugPeca = extraidos.length === 1
+                ? (window.JurisUtils && typeof JurisUtils.slugifyArquivo === 'function'
+                    ? JurisUtils.slugifyArquivo(extraidos[0].nome || extraidos[0].docTipo, { fallback: 'documento', maxLength: 64 })
+                    : String(extraidos[0].nome || extraidos[0].docTipo || 'documento')
+                        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+                        .replace(/[^a-z0-9]+/gi, '_').replace(/^_+|_+$/g, '').toLowerCase().slice(0, 64).replace(/_+$/g, '') || 'documento')
+                : null;
+
+            const nomeArquivoFinal = slugPeca
+                ? `${prefixoStr}peca_geral_${slugPeca}_TEOR_INTEGRAL.txt`
+                : `${prefixoStr}pecas_gerais_TEOR_INTEGRAL.txt`;
+
+            _downloadArquivo(nomeArquivoFinal, conteudoFinal, 'text/plain;charset=utf-8;');
+
+            const msgSucesso = extraidos.length === 1
+                ? `✅ Peça Geral "${extraidos[0].nome}" exportada com sucesso!`
+                : `✅ Arquivo com ${extraidos.length} Peças Gerais gerado com sucesso!`;
+            _deps.exibirToast(msgSucesso, 'sucesso');
         } catch (error) {
             console.error('[ExportManager] Erro na exportação de Peças Gerais:', error);
             if (error.message && error.message.includes('CONCURRENCY_VIOLATION')) {
@@ -1447,7 +1463,7 @@ window.ExportManager = (function () {
         const activeId = _deps.getActiveTabId();
         if (!activeId) {
             if (window.GeneralPinsManager) {
-                GeneralPinsManager.abrirModal();
+                GeneralPinsManager.abrirModal({ modo: 'processo' });
                 return;
             }
             _deps.exibirToast('Selecione um tópico antes de exportar.', 'aviso');
