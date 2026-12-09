@@ -993,7 +993,11 @@
     <div class="wizard-header" style="display: flex; justify-content: space-between; align-items: center; gap: 10px;">
         <span style="display: flex; align-items: center; gap: 8px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 20px; height: 20px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>Hub de Exportação de Contexto (IA)</span>
         <div style="display: flex; align-items: center; gap: 8px;">
-            <button type="button" id="btn-abrir-extrator-geral" class="btn-export-geral-trigger" onclick="GeneralPinsManager.abrirModal()" title="Abrir Peças Gerais do Processo (Exportar ou Vincular neste Tópico)">
+            <button type="button"
+                    id="btn-abrir-extrator-geral"
+                    class="btn-export-geral-trigger"
+                    onclick="GeneralPinsManager.abrirModal({ modo: 'hub' })"
+                    title="Abrir Peças Gerais do Processo (Baixar teor integral ou vincular peças ainda não delimitadas neste tópico)">
                 <svg viewBox="0 0 24 24" aria-hidden="true" style="width: 15px; height: 15px;"><use href="#icon-pecas-gerais"></use></svg>
                 <span>Peças Gerais</span>
                 <span id="badge-count-geral" class="export-geral-badge">0</span>

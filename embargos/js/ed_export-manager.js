@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * ed_export-manager.js — v6.1.0 Core Architect (Envelopamento de Reconvenção e Peças de Instrução)
+ * ed_export-manager.js — v6.2.0 Core Architect (Exportação Nominal Ciente de Polo e Modo Processo)
  * Módulo Orquestrador de Payload Estruturado para Modelos de Linguagem (LLM)
  * ============================================================================
  */
@@ -1370,8 +1370,33 @@ window.ExportManager = (function () {
                 extraidos.map(i => i.envelopado).join('\n\n')
             ].join('\n');
 
-            _downloadArquivo(`${prefixoStr}pecas_gerais_TEOR_INTEGRAL.txt`, conteudoFinal, 'text/plain;charset=utf-8;');
-            _deps.exibirToast(`✅ Arquivo com ${extraidos.length} Peça(s) Geral(is) gerado com sucesso!`, 'sucesso');
+            let slugPeca = null;
+            if (extraidos.length === 1) {
+                const itemUnico = extraidos[0];
+                const nomeBase = String(itemUnico.nome || itemUnico.docTipo || 'documento');
+                const poloUnico = (itemUnico.polo && itemUnico.polo !== 'Comum') ? String(itemUnico.polo) : '';
+                const normSimples = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+                const rotuloParaSlug = (poloUnico && !normSimples(nomeBase).includes(normSimples(poloUnico)))
+                    ? `${nomeBase}_${poloUnico}`
+                    : nomeBase;
+
+                slugPeca = (window.JurisUtils && typeof JurisUtils.slugifyArquivo === 'function')
+                    ? JurisUtils.slugifyArquivo(rotuloParaSlug, { fallback: 'documento', maxLength: 64 })
+                    : String(rotuloParaSlug)
+                        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+                        .replace(/[^a-z0-9]+/gi, '_').replace(/^_+|_+$/g, '').toLowerCase().slice(0, 64).replace(/_+$/g, '') || 'documento';
+            }
+
+            const nomeArquivoFinal = slugPeca
+                ? `${prefixoStr}peca_geral_${slugPeca}_TEOR_INTEGRAL.txt`
+                : `${prefixoStr}pecas_gerais_TEOR_INTEGRAL.txt`;
+
+            _downloadArquivo(nomeArquivoFinal, conteudoFinal, 'text/plain;charset=utf-8;');
+
+            const msgSucesso = extraidos.length === 1
+                ? `✅ Peça Geral "${extraidos[0].nome}" exportada com sucesso!`
+                : `✅ Arquivo com ${extraidos.length} Peças Gerais gerado com sucesso!`;
+            _deps.exibirToast(msgSucesso, 'sucesso');
 
             if (window.TaskManager && typeof window.TaskManager.sinalizarTarefasPendentes === 'function') {
                 window.TaskManager.sinalizarTarefasPendentes();
@@ -1672,7 +1697,7 @@ window.ExportManager = (function () {
         const activeId = _deps.getActiveTabId();
         if (!activeId) {
             if (window.GeneralPinsManager) {
-                GeneralPinsManager.abrirModal();
+                GeneralPinsManager.abrirModal({ modo: 'processo' });
                 return;
             }
             _deps.exibirToast('Selecione um tópico antes de exportar.', 'aviso');

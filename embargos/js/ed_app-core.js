@@ -451,6 +451,34 @@ window.JurisUtils.limparEscapeMarkdown = function(texto) {
     const REGEX_TEL_LGPD = /(?:\+?55\s?)?(?:\(\d{2}\)\s?|\b\d{2}\s+)(?:9\d{4}|\d{4})-?\d{4}\b|\b9\d{4}-\d{4}\b/g;
 
     /**
+     * Normaliza strings livres para nomes de arquivo portáveis (ASCII/snake_case),
+     * com proteção contra nomes compostos apenas por símbolos e limite de comprimento.
+     * @param {string} texto
+     * @param {{ fallback?: string, maxLength?: number }} [opcoes]
+     * @returns {string}
+     */
+    JurisUtils.slugifyArquivo = function(texto, opcoes = {}) {
+        const opts = (opcoes && typeof opcoes === 'object') ? opcoes : {};
+        const fallback = (typeof opts.fallback === 'string' && opts.fallback.trim())
+            ? opts.fallback.trim()
+            : 'documento';
+        const maxLength = (Number.isInteger(opts.maxLength) && opts.maxLength > 0)
+            ? opts.maxLength
+            : 64;
+
+        const slug = String(texto || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^a-z0-9]+/gi, '_')
+            .replace(/^_+|_+$/g, '')
+            .toLowerCase()
+            .slice(0, maxLength)
+            .replace(/_+$/g, '');
+
+        return slug || fallback;
+    };
+
+    /**
      * SSOT de sanitização LGPD/PII e higienização estrutural para envio a APIs de IA.
      * @param {string} textoBruto
      * @param {number} [limiteCaracteres=1500]
@@ -3518,7 +3546,7 @@ window.abrirHubExportacaoContextual = function() {
     const temTopicos = Array.isArray(topicos) && topicos.length > 0;
 
     if (abaAtual === 'leitura' || !temTopicos) {
-        if (window.GeneralPinsManager) GeneralPinsManager.abrirModal();
+        if (window.GeneralPinsManager) GeneralPinsManager.abrirModal({ modo: 'processo' });
         return;
     }
 

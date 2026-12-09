@@ -4136,13 +4136,15 @@ body.fab-layout-vertical .scroll-fab-container {
 
 .extrator-geral-card {
     display: flex;
-    align-items: center;
-    gap: 12px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
     padding: 11px 13px;
     background: #ffffff;
     border: 1px solid var(--border-color);
     border-left: 4px solid #4f46e5;
     border-radius: 8px;
+    cursor: default;
     transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 .extrator-geral-card:hover {
@@ -4209,6 +4211,18 @@ body.fab-layout-vertical .scroll-fab-container {
     background: #fee2e2;
     color: #991b1b;
     border: 1px solid #fca5a5;
+}
+.extrator-geral-status-pill--topic-override {
+    background: #eff6ff;
+    color: #1e40af;
+    border: 1px solid #bfdbfe;
+}
+.extrator-geral-meta-integral {
+    color: #312e81;
+    font-weight: 600;
+}
+.extrator-geral-meta-recorte {
+    color: #475569;
 }
 
 .btn-geral-auto-link {
@@ -4296,6 +4310,89 @@ body.fab-layout-vertical .scroll-fab-container {
     opacity: 0.45;
     cursor: not-allowed;
     transform: none;
+}
+
+/* Botão de download individual em 1 clique por card */
+.btn-geral-download-single {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    border: 1px solid #c7d2fe;
+    background: #eef2ff;
+    color: #3730a3;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+
+.btn-geral-download-single svg {
+    width: 15px;
+    height: 15px;
+    pointer-events: none;
+}
+
+.btn-geral-download-single:hover:not(:disabled) {
+    background: #4f46e5;
+    border-color: #4f46e5;
+    color: #ffffff;
+    transform: translateY(-1px);
+}
+
+.btn-geral-download-single:active:not(:disabled) {
+    transform: scale(0.94);
+}
+
+.btn-geral-download-single:focus-visible {
+    outline: 2px solid #4f46e5;
+    outline-offset: 2px;
+}
+
+.btn-geral-download-single:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+    background: #f1f5f9;
+    border-color: #cbd5e1;
+    color: #64748b;
+    transform: none;
+}
+
+.btn-geral-download-single.is-exporting {
+    cursor: progress;
+    opacity: 0.72;
+}
+
+/* Hierarquia adaptativa no rodapé sem uso de !important */
+.modal-extrator-geral.is-export-primary .btn-geral-exportar {
+    background: #4f46e5;
+    border-color: #4f46e5;
+    color: #ffffff;
+}
+
+.modal-extrator-geral.is-export-primary .btn-geral-exportar:hover:not(:disabled) {
+    background: #4338ca;
+    border-color: #4338ca;
+    opacity: 1;
+}
+
+.modal-extrator-geral.is-export-primary .btn-geral-exportar:disabled {
+    background: #cbd5e1;
+    border-color: #cbd5e1;
+    color: #475569;
+    opacity: 0.85;
+}
+
+.modal-extrator-geral.is-export-primary .btn-geral-incorporar {
+    background: #ffffff;
+    border-color: #6366f1;
+    color: #3730a3;
+}
+
+.modal-extrator-geral.is-export-primary .btn-geral-incorporar:hover:not(:disabled) {
+    background: #eef2ff;
+    opacity: 1;
 }
 
 .pdf-extrator-pin--geral {

@@ -39,7 +39,7 @@
 <link rel="stylesheet" href="ed_juris-core.css?v=2.9.0">
 
 <!-- 2. Ferramentas Globais, PDF, Áudio e Modais (Ferramentas de Entrada) -->
-<link rel="stylesheet" href="ed_juris-reader-tools.css?v=3.8.1">
+<link rel="stylesheet" href="ed_juris-reader-tools.css?v=3.9.0">
 
 <!-- 3. Fichário, Timeline, Fases Metodológicas e Acervo (Síntese e Saída) -->
 <link rel="stylesheet" href="ed_juris-timeline-cards.css?v=3.2.2">
@@ -1121,7 +1121,7 @@
                 : null;
 
             try {
-                const APP_VERSION = '3.15.0'; // Catálogo expandido do Extrator + Guarda de colisão ciente de polo (ED)
+                const APP_VERSION = '3.16.0'; // Peças Gerais: exportação integral independente, download individual ciente de polo e HTML5 unificado (ED)
                 const SHARED_TOOLS_VERSIONS = {
                     relatorio: '1.0.0', // Versionamento independente de ../ferramentas/juris-relatorio.*
                     prompts:   '2.2.0', // Mantém a mesma URL entre módulos para reaproveitar cache HTTP
@@ -1222,6 +1222,7 @@
                     'GeneralPinsManager.contarVinculos',
                     'GeneralPinsManager.encerrarContinuacao',
                     'GeneralPinsManager.limparSugestaoSeCorresponder',
+                    'GeneralPinsManager.exportarPecaIndividual',
                     'PdfEngine.carregarPDF',
                     'PdfEngine.sincronizarHighlightsGerais',
                     'PdfEngine.normalizarPontoParaBase',
@@ -1235,6 +1236,7 @@
                     'PdfDrawingManager.temDesenhos',
                     'PdfDrawingManager.getMaiorPaginaComDesenho',
                     'JurisUtils.sanitizarParaIA',
+                    'JurisUtils.slugifyArquivo',
                     'TopicsManager.obterResumoTopicoAtivo',
                     'TopicsManager.obterContextoParaBuscaIA',
                     'AIRecommendationManager.rankearCatalogoPorContexto',
