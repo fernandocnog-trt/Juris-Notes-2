@@ -1,5 +1,5 @@
 /* ================================================
-   topics-manager.js  —  v2.0
+   topics-manager.js  —  v2.1
    Gerenciador do Fichário de Tópicos e Anotações
    ================================================ */
 window.TopicsManager = (function () {
@@ -523,18 +523,22 @@ window.TopicsManager = (function () {
     }
 
     // Conjunto de classes CSS de polo com estilização semântica em ed_juris-core.css.
-    // IMPORTANTE: Manter sincronizado caso novas classes .tag-* sejam criadas no CSS.
+    // Fallback síncrono alinhado ao DocCatalog.POLO_CONFIG (ED).
     const POLO_CLASSES_CONHECIDAS = new Set([
         'tag-parte-autora',
         'tag-parte-re',
+        'tag-parte-re-2',
         'tag-sentenca',
         'tag-sentenca-de-ed',
         'tag-laudo-pericial',
         'tag-juizo',
+        'tag-juizo-tribunal',
+        'tag-tribunal',
         'tag-perito',
         'tag-parte-exequente',
         'tag-parte-executada',
-        'tag-auxiliar-justica'
+        'tag-auxiliar-justica',
+        'tag-auxiliar-da-justica'
     ]);
 
     /**
@@ -552,9 +556,18 @@ window.TopicsManager = (function () {
     }
 
     /**
-     * Resolve a classe CSS da etiqueta de polo/teor e indica se é uma entrada manual customizada.
+     * Resolve a classe CSS da etiqueta de polo/teor via consulta lazy O(1) ao DocCatalog
+     * com fallback determinístico em POLO_CLASSES_CONHECIDAS.
      */
     function obterInfoClassePolo(polo) {
+        const poloCatalog = window.DocCatalog?.resolverPolo?.(polo);
+        if (poloCatalog && poloCatalog.classeTag) {
+            return {
+                classeCss: poloCatalog.classeTag,
+                isCustom: false
+            };
+        }
+
         const candidata = poloParaClasse(polo);
         const isConhecida = POLO_CLASSES_CONHECIDAS.has(candidata);
         return {
@@ -1075,9 +1088,12 @@ window.TopicsManager = (function () {
             : 4;
         const bgZoneClass = `fase-${faseDoCard}`;
 
-        let bgPoloClass = '';
-        if (anotacao.polo === 'Parte Autora') bgPoloClass = 'polo-autora';
-        else if (anotacao.polo === 'Parte Ré') bgPoloClass = 'polo-re';
+        const poloCatalogCard = window.DocCatalog?.resolverPolo?.(anotacao.polo);
+        let bgPoloClass = poloCatalogCard ? (poloCatalogCard.bgCardClass || '') : '';
+        if (!bgPoloClass) {
+            if (anotacao.polo === 'Parte Autora' || anotacao.polo === 'Parte Exequente') bgPoloClass = 'polo-autora';
+            else if (anotacao.polo === 'Parte Ré' || anotacao.polo === 'Parte Ré 2' || anotacao.polo === 'Parte Executada') bgPoloClass = 'polo-re';
+        }
         
         const corTextoBadge = obterCorContraste(_activeTopicoCor);
 
@@ -1855,7 +1871,7 @@ window.TopicsManager = (function () {
                             contadorRoxo += an.itensCorrelacionados.filter(ic => typeof identificarFaseMetodologica === 'function' && identificarFaseMetodologica(ic.documento, ic.docBase) === 3).length;
                         }
                         isMature = fasesPresentes.has(1) && fasesPresentes.has(3) && (contadorRoxo >= 2);
-                    } else if (tipoVicio === 'erro') {
+                    } else if (tipoVicio === 'erro' || tipoVicio === 'erro_material') {
                         isMature = fasesPresentes.has(1) && fasesPresentes.has(3) && fasesPresentes.has(4);
                     }
 
