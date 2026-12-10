@@ -899,7 +899,8 @@ body.theme-anotacoes-jasmine {
 .tag-sentenca       { background: #e3f2fd; color: #0d47a1; }
 .tag-sentenca-de-ed { background: #f3e5f5; color: #6a1b9a; }
 .tag-laudo-pericial { background: #fff8e1; color: #e65100; }
-.tag-juizo          { background: #e3f2fd; color: #0d47a1; }
+.tag-juizo,
+.tag-juizo-tribunal { background: #e3f2fd; color: #0d47a1; }
 .tag-perito         { background: #fff8e1; color: #e65100; }
 
 /* Tooltip Flutuante Singleton para Tags Truncadas */
@@ -963,7 +964,8 @@ body.theme-anotacoes-jasmine {
 /* Tags do Fichário (reaproveitando a cor das clássicas para consistência) */
 .tag-parte-exequente   { background: #388e3c; color: #ffffff; }
 .tag-parte-executada   { background: #d32f2f; color: #ffffff; }
-.tag-auxiliar-justica  { background: #fff8e1; color: #e65100; }
+.tag-auxiliar-justica,
+.tag-auxiliar-da-justica { background: #fff8e1; color: #e65100; }
 
 /* ================================================
    5. TOAST DE FEEDBACK NÃO-INTRUSIVO

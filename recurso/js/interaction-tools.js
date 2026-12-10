@@ -1,5 +1,5 @@
 /* ================================================
-   interaction-tools.js  —  v1.8.0
+   interaction-tools.js  —  v1.9.0
    Ferramentas interativas de captura e classificação.
 
    Responsabilidades:
@@ -193,7 +193,11 @@ const DropdownManager = (function() {
 
         selectNativo.innerHTML = '';
         selectNativo.appendChild(new Option(placeholder, ''));
-        topicosOrdenados.forEach(t => selectNativo.appendChild(new Option(t.nome, t.id)));
+        topicosOrdenados.forEach(t => {
+            const opt = new Option(t.nome, t.id);
+            if (t.cor) opt.dataset.cor = t.cor;
+            selectNativo.appendChild(opt);
+        });
         if (preSelecionadoId) selectNativo.value = preSelecionadoId;
 
         selectNativo.classList.add('sr-only');
@@ -267,8 +271,8 @@ window.DOC_CONFIG = [
     // --- FASE 1: Postulação e Recursos ---
     { label: 'Recurso Ordinário', polo: 'DUAL', tipo: 'dual', fase: 1, natureza: 'alegacao_recurso' },
     { label: 'Contrarrazões', polo: 'DUAL', tipo: 'dual', fase: 1, natureza: 'alegacao_contrarrazoes' },
-    { label: 'Agravo de Petição', polo: 'DUAL', tipo: 'dual', fase: 1, isExecucao: true, grupo: 'Fase de Execução', natureza: 'alegacao_recurso' },
-    { label: 'Contraminuta (ao Agravo)', polo: 'DUAL', tipo: 'dual', fase: 1, isExecucao: true, grupo: 'Fase de Execução', natureza: 'alegacao_contrarrazoes' },
+    { label: 'Agravo de Petição', polo: 'DUAL', tipo: 'dual', fase: 1, isExecucao: true, grupo: 'Fase de Execução', natureza: 'alegacao_recurso', polosDisponiveis: ['exequente', 'executada'] },
+    { label: 'Contraminuta (ao Agravo)', polo: 'DUAL', tipo: 'dual', fase: 1, isExecucao: true, grupo: 'Fase de Execução', natureza: 'alegacao_contrarrazoes', polosDisponiveis: ['exequente', 'executada'] },
 
     // --- FASE 2: Gênese do Conflito ---
     { label: 'Petição Inicial', polo: 'Parte Autora', tipo: 'auto', fase: 2, natureza: 'alegacao_postulatoria' },
@@ -278,7 +282,7 @@ window.DOC_CONFIG = [
     { label: 'Defesa à Reconvenção', polo: 'Parte Autora', tipo: 'auto', fase: 2, natureza: 'alegacao_postulatoria' },
     { label: 'Razões Finais', polo: 'DUAL', tipo: 'dual', fase: 2, natureza: 'alegacao_postulatoria' },
     { label: 'Título Executivo', polo: 'Juízo / Tribunal', tipo: 'auto', fase: 2, isExecucao: true, grupo: 'Fase de Execução', natureza: 'ato_judicial_oficial' },
-    { label: 'Cálculos de Liquidação', polo: 'DUAL', tipo: 'dual', fase: 2, isExecucao: true, grupo: 'Fase de Execução', natureza: 'calculo_liquidacao' },
+    { label: 'Cálculos de Liquidação', polo: 'DUAL', tipo: 'dual', fase: 2, isExecucao: true, grupo: 'Fase de Execução', natureza: 'calculo_liquidacao', polosDisponiveis: ['exequente', 'executada', 'juizo', 'auxiliar', 'perito'] },
     { label: 'Embargos à Execução', polo: 'Parte Executada', tipo: 'auto', fase: 2, isExecucao: true, grupo: 'Fase de Execução', natureza: 'alegacao_postulatoria' },
     { label: 'Impugnação aos Cálculos', polo: 'Parte Exequente', tipo: 'auto', fase: 2, isExecucao: true, grupo: 'Fase de Execução', natureza: 'alegacao_postulatoria' },
 
@@ -294,14 +298,14 @@ window.DOC_CONFIG = [
     { label: 'Laudo Complementar', polo: 'Perito', tipo: 'auto', fase: 4, grupo: 'Prova Pericial', natureza: 'prova_autos' },
     { label: 'Impugnação ao Laudo Pericial', polo: 'DUAL', tipo: 'dual', fase: 4, grupo: 'Prova Pericial', natureza: 'alegacao_postulatoria' },
 
-    { label: 'CCT/ACT', polo: '', tipo: 'neutro', fase: 4, grupo: 'Documentos Frequentes', grupoHint: 'clique direto · Shift+clique: parte', compacto: true, natureza: 'prova_autos' },
-    { label: 'TRCT', polo: '', tipo: 'neutro', fase: 4, grupo: 'Documentos Frequentes', grupoHint: 'clique direto · Shift+clique: parte', compacto: true, natureza: 'prova_autos' },
-    { label: 'CTPS', polo: '', tipo: 'neutro', fase: 4, grupo: 'Documentos Frequentes', grupoHint: 'clique direto · Shift+clique: parte', compacto: true, natureza: 'prova_autos' },
-    { label: 'Holerite', polo: '', tipo: 'neutro', fase: 4, grupo: 'Documentos Frequentes', grupoHint: 'clique direto · Shift+clique: parte', compacto: true, natureza: 'prova_autos' },
+    { label: 'CCT/ACT', polo: '', tipo: 'neutro', fase: 4, grupo: 'Documentos Frequentes', grupoHint: 'clique direto · Shift+clique: parte', compacto: true, natureza: 'prova_autos', polosDisponiveis: ['autora', 're', 'neutro'] },
+    { label: 'TRCT', polo: '', tipo: 'neutro', fase: 4, grupo: 'Documentos Frequentes', grupoHint: 'clique direto · Shift+clique: parte', compacto: true, natureza: 'prova_autos', polosDisponiveis: ['autora', 're', 'neutro'] },
+    { label: 'CTPS', polo: '', tipo: 'neutro', fase: 4, grupo: 'Documentos Frequentes', grupoHint: 'clique direto · Shift+clique: parte', compacto: true, natureza: 'prova_autos', polosDisponiveis: ['autora', 're', 'neutro'] },
+    { label: 'Holerite', polo: '', tipo: 'neutro', fase: 4, grupo: 'Documentos Frequentes', grupoHint: 'clique direto · Shift+clique: parte', compacto: true, natureza: 'prova_autos', polosDisponiveis: ['autora', 're', 'neutro'] },
 
-    { label: 'Ata de Audiência', polo: 'DUAL', tipo: 'dual', fase: 4, grupo: 'Demais Provas e Atos', natureza: 'prova_autos' },
-    { label: 'Documento (Prova Pré-constituída)', polo: 'DUAL', tipo: 'dual', fase: 4, grupo: 'Demais Provas e Atos', permiteNomeManual: true, natureza: 'prova_autos' },
-    { label: 'Documento / Manifestação', polo: 'DUAL', tipo: 'dual', fase: 4, grupo: 'Demais Provas e Atos', isHibrido: true, permiteNomeManual: true, natureza: 'hibrido_polo' },
+    { label: 'Ata de Audiência', polo: 'DUAL', tipo: 'dual', fase: 4, grupo: 'Demais Provas e Atos', natureza: 'ata_audiencia', polosDisponiveis: ['autora', 're', 'juizo', 'neutro'] },
+    { label: 'Documento (Prova Pré-constituída)', polo: 'DUAL', tipo: 'dual', fase: 4, grupo: 'Demais Provas e Atos', permiteNomeManual: true, natureza: 'prova_autos', polosDisponiveis: ['autora', 're', 'exequente', 'executada', 'neutro'] },
+    { label: 'Documento / Manifestação', polo: 'DUAL', tipo: 'dual', fase: 4, grupo: 'Demais Provas e Atos', isHibrido: true, permiteNomeManual: true, natureza: 'hibrido_polo', polosDisponiveis: ['autora', 're', 'exequente', 'executada', 'juizo', 'auxiliar', 'perito', 'neutro'] },
     { label: 'Despacho / Decisão', polo: 'Juízo', tipo: 'auto', fase: 4, grupo: 'Demais Provas e Atos', natureza: 'ato_judicial_oficial' },
 
     { label: 'Mandado de Penhora', polo: 'Auxiliar da Justiça', tipo: 'auto', fase: 4, isExecucao: true, grupo: 'Fase de Execução', natureza: 'ato_judicial_oficial' },
@@ -314,7 +318,35 @@ window.DOC_CONFIG = [
  * Fonte única consultada por interaction-tools.js, app-core.js, topics-manager.js e export-manager.js.
  */
 window.DocCatalog = (function () {
+    const FASES_METODOLOGICAS = Object.freeze({
+        1: 'Fase 1 — Recurso',
+        2: 'Fase 2 — Gênese do Conflito',
+        3: 'Fase 3 — Sentença e Acórdãos',
+        4: 'Fase 4 — Provas e Atos Processuais'
+    });
+
+    const POLO_CONFIG = Object.freeze({
+        autora:       Object.freeze({ chave: 'autora',       label: 'Parte Autora',        classeTag: 'tag-parte-autora',        classeChip: 'chip-autora',    icone: '✔',  isParte: true,  isExecucao: false, isOficial: false, bgCardClass: 'polo-autora' }),
+        re:           Object.freeze({ chave: 're',           label: 'Parte Ré',            classeTag: 'tag-parte-re',            classeChip: 'chip-re',        icone: '✔',  isParte: true,  isExecucao: false, isOficial: false, bgCardClass: 'polo-re' }),
+        exequente:    Object.freeze({ chave: 'exequente',    label: 'Parte Exequente',     classeTag: 'tag-parte-exequente',     classeChip: 'chip-exequente', icone: '✔',  isParte: true,  isExecucao: true,  isOficial: false, bgCardClass: 'polo-autora' }),
+        executada:    Object.freeze({ chave: 'executada',    label: 'Parte Executada',     classeTag: 'tag-parte-executada',     classeChip: 'chip-executada', icone: '✔',  isParte: true,  isExecucao: true,  isOficial: false, bgCardClass: 'polo-re' }),
+        juizo:        Object.freeze({ chave: 'juizo',        label: 'Juízo / Tribunal',    classeTag: 'tag-juizo-tribunal',      classeChip: 'chip-juizo',     icone: '🏛️', isParte: false, isExecucao: false, isOficial: true,  bgCardClass: '' }),
+        juizoSimples: Object.freeze({ chave: 'juizoSimples', label: 'Juízo',               classeTag: 'tag-juizo',               classeChip: 'chip-juizo',     icone: '🏛️', isParte: false, isExecucao: false, isOficial: true,  bgCardClass: '' }),
+        auxiliar:     Object.freeze({ chave: 'auxiliar',     label: 'Auxiliar da Justiça', classeTag: 'tag-auxiliar-da-justica', classeChip: 'chip-auxiliar',  icone: '⚖️', isParte: false, isExecucao: false, isOficial: true,  bgCardClass: '' }),
+        perito:       Object.freeze({ chave: 'perito',       label: 'Perito',              classeTag: 'tag-perito',              classeChip: 'chip-perito',    icone: '🔍', isParte: false, isExecucao: false, isOficial: false, bgCardClass: '' }),
+        neutro:       Object.freeze({ chave: 'neutro',       label: '',                    textoBotao: 'Sem indicar parte',      classeTag: '',               classeChip: 'chip-neutro', icone: '📄', isParte: false, isExecucao: false, isOficial: false, bgCardClass: '' })
+    });
+
     let _indexCache = null;
+    let _poloIndexCache = null;
+
+    function _normalizarChave(str) {
+        return String(str || '')
+            .trim()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toUpperCase();
+    }
 
     function _garantirIndice() {
         if (_indexCache) return _indexCache;
@@ -326,6 +358,16 @@ window.DocCatalog = (function () {
             });
         }
         return _indexCache;
+    }
+
+    function _garantirIndicePolos() {
+        if (_poloIndexCache) return _poloIndexCache;
+        _poloIndexCache = new Map();
+        Object.values(POLO_CONFIG).forEach(entry => {
+            if (entry.label) _poloIndexCache.set(_normalizarChave(entry.label), entry);
+            _poloIndexCache.set(_normalizarChave(entry.chave), entry);
+        });
+        return _poloIndexCache;
     }
 
     function resolver(itemOuLabel) {
@@ -343,6 +385,52 @@ window.DocCatalog = (function () {
             }
         }
         return null;
+    }
+
+    function resolverPolo(poloOuChave) {
+        if (!poloOuChave) return null;
+        return _garantirIndicePolos().get(_normalizarChave(poloOuChave)) || null;
+    }
+
+    function obterRotuloFase(faseNum) {
+        return FASES_METODOLOGICAS[Number(faseNum)] || FASES_METODOLOGICAS[4];
+    }
+
+    /**
+     * Gera texto curto para o atributo nativo `title` dos botões de qualificação,
+     * antecipando como a IA interpretará a combinação Peça × Origem (sem acoplamento ao ExportManager).
+     */
+    function descreverLeituraIA(conf, chavePolo) {
+        const natureza = conf?.natureza || 'alegacao_postulatoria';
+        const poloConf = POLO_CONFIG[chavePolo];
+
+        if (natureza === 'alegacao_recurso') return 'Na exportação para IA: Alegação Recursal';
+        if (natureza === 'alegacao_contrarrazoes') return 'Na exportação para IA: Contrarrazões / Defesa Recursal';
+        if (natureza === 'decisao_recorrida') return 'Na exportação para IA: Decisão Recorrida (Origem)';
+        if (natureza === 'ato_judicial_oficial') return 'Na exportação para IA: Ato Judicial Oficial';
+        if (natureza === 'prova_autos') {
+            return chavePolo === 'neutro'
+                ? 'Na exportação para IA: Prova dos Autos (neutra, sem parte vinculada)'
+                : 'Na exportação para IA: Elemento Probatório dos Autos';
+        }
+        if (natureza === 'ata_audiencia') {
+            return chavePolo === 'juizo'
+                ? 'Na exportação para IA: Ato Judicial Oficial (determinação em ata)'
+                : 'Na exportação para IA: Elemento Probatório da Audiência';
+        }
+        if (natureza === 'calculo_liquidacao') {
+            return (chavePolo === 'juizo' || chavePolo === 'auxiliar' || chavePolo === 'perito' || chavePolo === 'neutro')
+                ? 'Na exportação para IA: Cálculo Oficial / Elemento Probatório'
+                : 'Na exportação para IA: Cálculo Unilateral de Parte';
+        }
+        if (natureza === 'hibrido_polo') {
+            if (poloConf?.isOficial) return 'Na exportação para IA: Ato Judicial Oficial';
+            if (chavePolo === 'neutro' || chavePolo === 'perito') {
+                return 'Na exportação para IA: Elemento Probatório dos Autos';
+            }
+            return 'Na exportação para IA: Alegação / Manifestação de Parte';
+        }
+        return 'Na exportação para IA: Limites da Lide / Alegação';
     }
 
     /**
@@ -372,9 +460,19 @@ window.DocCatalog = (function () {
 
     function invalidarCache() {
         _indexCache = null;
+        _poloIndexCache = null;
     }
 
-    return Object.freeze({ resolver, listarNomesManuais, invalidarCache });
+    return Object.freeze({
+        FASES_METODOLOGICAS,
+        POLO_CONFIG,
+        resolver,
+        resolverPolo,
+        obterRotuloFase,
+        descreverLeituraIA,
+        listarNomesManuais,
+        invalidarCache
+    });
 })();
 
 let _docSelecionado = null;
@@ -589,28 +687,39 @@ function selecionarDocumento(docOrLabel, context, event = null) {
 
         document.getElementById(targetDocText).innerText = docLabel;
 
-        const botoesDef = {
-            autora:    `<button type="button" class="chip-btn chip-autora" onclick="confirmarPolo('Parte Autora', event)">✔ Parte Autora</button>`,
-            re:        `<button type="button" class="chip-btn chip-re" onclick="confirmarPolo('Parte Ré', event)">✔ Parte Ré</button>`,
-            exequente: `<button type="button" class="chip-btn chip-exequente" onclick="confirmarPolo('Parte Exequente', event)">✔ Parte Exequente</button>`,
-            executada: `<button type="button" class="chip-btn chip-executada" onclick="confirmarPolo('Parte Executada', event)">✔ Parte Executada</button>`,
-            juizo:     `<button type="button" class="chip-btn chip-juizo" onclick="confirmarPolo('Juízo / Tribunal', event)">🏛️ Juízo / Tribunal</button>`,
-            auxiliar:  `<button type="button" class="chip-btn chip-auxiliar" onclick="confirmarPolo('Auxiliar da Justiça', event)">⚖️ Auxiliar da Justiça</button>`,
-            neutro:    `<button type="button" class="chip-btn chip-neutro" onclick="confirmarPolo('', event)">📄 Sem indicar parte</button>`,
-            terceiro:  `<div style="display:flex; flex-direction:column; gap:6px; margin-top:6px; padding-top:8px; border-top:1px dashed #cbd5e1;">
-                          <p class="popup-label" style="margin:0;">Atos de Terceiros (Opcional):</p>
-                          <div style="display:flex; gap:6px;">
-                            <input type="text" id="input-terceiro-desc-${context}" class="topic-select" placeholder="Ex: Perito, Leiloeiro..." style="flex:1;">
-                            <button type="button" class="chip-btn" onclick="confirmarTerceiro('${context}', event)" style="width:auto; padding:0 12px; background:#f1f5f9; color:#475569; border:1px solid #cbd5e1;">✔ Salvar</button>
-                          </div>
-                        </div>`
+        const escapar = (s) => (window.TopicsManager?.escaparHTML ? TopicsManager.escaparHTML(s) : String(s || ''));
+
+        const montarBotaoPolo = (chave) => {
+            const poloConf = window.DocCatalog.POLO_CONFIG[chave];
+            if (!poloConf) return '';
+            const rotuloVisivel = poloConf.textoBotao || poloConf.label;
+            const valorPolo = poloConf.label.replace(/'/g, "\\'");
+            const dicaIA = escapar(window.DocCatalog.descreverLeituraIA(conf, chave));
+            return `<button type="button" class="chip-btn ${poloConf.classeChip}" title="${dicaIA}" onclick="confirmarPolo('${valorPolo}', event)">${poloConf.icone} ${escapar(rotuloVisivel)}</button>`;
         };
+
+        let chavesPolo;
+        if (Array.isArray(conf?.polosDisponiveis) && conf.polosDisponiveis.length > 0) {
+            chavesPolo = conf.polosDisponiveis;
+        } else if (conf && conf.isExecucao && conf.fase === 1) {
+            chavesPolo = ['exequente', 'executada'];
+        } else if (conf && conf.isHibrido) {
+            chavesPolo = ['autora', 're', 'exequente', 'executada', 'juizo', 'auxiliar', 'perito', 'neutro'];
+        } else if (conf && conf.isExecucao) {
+            chavesPolo = ['exequente', 'executada', 'juizo', 'auxiliar', 'perito'];
+        } else {
+            chavesPolo = ['autora', 're'];
+            if (conf && (conf.permiteNomeManual || conf.tipo === 'neutro')) {
+                chavesPolo.push('neutro');
+            }
+        }
 
         let htmlBotoes = '';
 
+        // 1. Campo opcional de nome manual (quando aplicável)
         if (conf && conf.permiteNomeManual) {
             _atualizarDatalistDocsManuais();
-            const labelSeguro = window.TopicsManager ? TopicsManager.escaparHTML(docLabel) : docLabel;
+            const labelSeguro = escapar(docLabel);
             htmlBotoes += `
                 <div class="custom-doc-name-box">
                     <label class="popup-label" for="input-doc-manual-${context}">Documento específico (opcional):</label>
@@ -624,26 +733,25 @@ function selecionarDocumento(docOrLabel, context, event = null) {
                 </div>`;
         }
 
-        if (conf && conf.isExecucao && conf.fase === 1) {
-            htmlBotoes += `${botoesDef.exequente}${botoesDef.executada}`;
-        } else if (conf && conf.isHibrido) {
-            htmlBotoes += `${botoesDef.autora}${botoesDef.re}${botoesDef.exequente}${botoesDef.executada}${botoesDef.juizo}`;
-        } else if (conf && conf.isExecucao) {
-            htmlBotoes += `${botoesDef.exequente}${botoesDef.executada}${botoesDef.juizo}${botoesDef.auxiliar}`;
-        } else {
-            htmlBotoes += `${botoesDef.autora}${botoesDef.re}`;
-        }
+        // 2. Grade de botões rápidos de origem/parte
+        const botoesGridHtml = chavesPolo.map(montarBotaoPolo).filter(Boolean).join('');
+        htmlBotoes += `<div class="polo-buttons-grid">${botoesGridHtml}</div>`;
 
-        if (conf && (conf.permiteNomeManual || conf.tipo === 'neutro')) {
-            htmlBotoes += botoesDef.neutro;
-        }
+        // 3. Bloco de Atos de Terceiros
+        htmlBotoes += `
+            <div style="display:flex; flex-direction:column; gap:6px; margin-top:4px; padding-top:8px; border-top:1px dashed #cbd5e1;">
+                <p class="popup-label" style="margin:0;">Atos de Terceiros (Opcional):</p>
+                <div style="display:flex; gap:6px;">
+                    <input type="text" id="input-terceiro-desc-${context}" class="topic-select" placeholder="Ex: Leiloeiro, Testemunha, MPT, INSS..." style="flex:1;">
+                    <button type="button" class="chip-btn" onclick="confirmarTerceiro('${context}', event)" style="width:auto; padding:0 12px; background:#f1f5f9; color:#475569; border:1px solid #cbd5e1;">✔ Salvar</button>
+                </div>
+            </div>`;
 
-        htmlBotoes += botoesDef.terceiro;
-
+        // 4. Botão Voltar (preservado para ambos os contextos)
         if (context === 'popup') {
-            htmlBotoes += `<button type="button" class="chip-btn chip-cancelar" onclick="voltarParaDocumentos('popup', event)" style="margin-top: 8px;">← Voltar</button>`;
+            htmlBotoes += `<button type="button" class="chip-btn chip-cancelar" onclick="voltarParaDocumentos('popup', event)" style="margin-top: 4px;">← Voltar</button>`;
         } else {
-            htmlBotoes += `<div class="wizard-actions" style="margin-top: 8px;"><button type="button" class="chip-btn chip-cancelar" onclick="voltarParaDocumentos('wizard', event)">← Voltar</button></div>`;
+            htmlBotoes += `<div class="wizard-actions" style="margin-top: 4px;"><button type="button" class="chip-btn chip-cancelar" onclick="voltarParaDocumentos('wizard', event)">← Voltar</button></div>`;
         }
 
         const containerEl = document.getElementById(targetContainer);
@@ -728,12 +836,13 @@ function executarSalvamento(docLabel, polo, topicoId, context) {
         docBase: docBase
     };
 
+    _ultimoTopicoUsadoId = topicoId;
+
     if (context === 'popup') {
         const comentario = document.getElementById('comentario-input').value.trim();
         salvarAnotacao(pendingTipo, pendingConteudo, documentoFinal, polo, topicoId, comentario, opcoesSalvamento);
         fecharPopupClassificacao();
     } else {
-        _ultimoTopicoUsadoId = topicoId;
         const comentario = document.getElementById('crop-comment-input').value.trim();
         salvarAnotacao('imagem', _wizardImagemCapturada, documentoFinal, polo, topicoId, comentario, opcoesSalvamento);
         fecharTudoWizard();
@@ -786,7 +895,8 @@ function iniciarRecorteWizard() {
         return;
     }
 
-    DropdownManager.renderizar('crop-topic-select', topicos, _ultimoTopicoUsadoId);
+    const ultimoTopicoValido = topicos.some(t => t.id === _ultimoTopicoUsadoId) ? _ultimoTopicoUsadoId : null;
+    DropdownManager.renderizar('crop-topic-select', topicos, ultimoTopicoValido);
 
     const step1 = document.getElementById('crop-wizard-step1');
     if (step1) step1.style.display = 'flex';
@@ -1047,11 +1157,19 @@ function exibirPopupClassificacao(tipo, conteudo) {
     pendingTipo = tipo;
     pendingConteudo = conteudo;
 
-    DropdownManager.renderizar('seletor-topico', topicos);
+    const ultimoTopicoValido = topicos.some(t => t.id === _ultimoTopicoUsadoId) ? _ultimoTopicoUsadoId : null;
 
     document.getElementById('agrupamento-popup-box').style.display = 'none';
     document.querySelector('input[name="modo_agrupar_popup"][value="nova"]').checked = true;
     toggleAgruparPopup();
+
+    DropdownManager.renderizar('seletor-topico', topicos, ultimoTopicoValido);
+
+    // Dispara 'change' explicitamente para sincronizar #agrupamento-popup-box e #popup-topic-color-feedback
+    const selectTopico = document.getElementById('seletor-topico');
+    if (selectTopico) {
+        selectTopico.dispatchEvent(new Event('change'));
+    }
 
     renderizarFasesModais('popup');
     const tabsPopup = document.getElementById('popup-phase-tabs');

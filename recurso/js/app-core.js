@@ -1,5 +1,5 @@
 /* ================================================
-   app-core.js — v2.4.0
+   app-core.js — v2.4.1
    ORQUESTRADOR CENTRAL E INFRAESTRUTURA DA APLICAÇÃO
    ================================================ */
 
@@ -4018,15 +4018,19 @@ function identificarFaseMetodologica(docNome, docBase = null) {
     // 2. Fallback de Segurança e Retrocompatibilidade (Backups antigos)
     const upper = String(alvo).toUpperCase();
 
-    // Avalia LAUDO antes de IMPUGNAÇÃO para que "Impugnação ao Laudo Pericial" nunca caia na Fase 2
-    if (upper.includes('LAUDO')) return 4;
-    if (upper.includes('RECURSO') || upper.includes('CONTRARRAZÕES') || upper.includes('AGRAVO') || upper.includes('CONTRAMINUTA')) return 1;
+    // Avalia LAUDO e DESPACHO antes de IMPUGNAÇÃO/DECISÃO, e DECISÃO DE EMBARGOS antes de EMBARGOS À EXECUÇÃO
+    if (upper.includes('LAUDO') || upper.includes('DESPACHO')) return 4;
+    if (upper.includes('RECURSO') || upper.includes('CONTRARRAZÕES') || upper.includes('CONTRARRAZOES') || upper.includes('AGRAVO') || upper.includes('CONTRAMINUTA')) return 1;
+    if (upper.includes('DECISÃO DE EMBARGOS') || upper.includes('DECISAO DE EMBARGOS')) return 3;
     if (
         upper.includes('INICIAL') || upper.includes('CONTEST') ||
         upper.includes('RECONVEN') || upper.includes('RAZÕES FINAIS') || upper.includes('RAZOES FINAIS') ||
-        upper.includes('IMPUGNAÇÃO') || upper.includes('TÍTULO') || upper.includes('CÁLCULOS')
+        upper.includes('IMPUGNAÇÃO') || upper.includes('IMPUGNACAO') ||
+        upper.includes('TÍTULO') || upper.includes('TITULO') ||
+        upper.includes('CÁLCULOS') || upper.includes('CALCULOS') ||
+        upper.includes('EMBARGOS À EXECUÇÃO') || upper.includes('EMBARGOS A EXECUCAO')
     ) return 2;
-    if (upper.includes('SENTENÇA') || upper.includes('ACÓRDÃO') || upper.includes('DECISÃO') || upper.includes('EMBARGOS')) return 3;
+    if (upper.includes('SENTENÇA') || upper.includes('SENTENCA') || upper.includes('ACÓRDÃO') || upper.includes('ACORDAO') || upper.includes('DECISÃO') || upper.includes('DECISAO') || upper.includes('EMBARGOS')) return 3;
 
     return 4; // Fase 4: Provas e Outros (Padrão)
 }
@@ -4179,13 +4183,17 @@ async function salvarAnotacao(
         }
     }
     
+    const docBaseEfetivo = (docBase && docBase !== documento) ? docBase : null;
+    const faseNova = identificarFaseMetodologica(documento, docBaseEfetivo);
+
     const novaExtracao = {
         uuid: 'id-' + Math.random().toString(36).substr(2, 9) + '-' + Date.now().toString(36),
         tipo,
         documento,
         polo,
-        pagina: rotuloPaginaFinal, 
-        paginaFisica: pageTarget, 
+        fase: faseNova,
+        pagina: rotuloPaginaFinal,
+        paginaFisica: pageTarget,
         timestamp: Date.now(),
         conteudo: conteudo,
         pjeId: metaDaPagina.pjeId,
@@ -4193,13 +4201,11 @@ async function salvarAnotacao(
     };
 
     // Gravado antes da bifurcação Agrupar / Nova Ideia: preserva docBase também em itensCorrelacionados
-    if (docBase && docBase !== documento) {
-        novaExtracao.docBase = docBase;
+    if (docBaseEfetivo) {
+        novaExtracao.docBase = docBaseEfetivo;
     }
 
     if (capturedHighlights) novaExtracao.highlightRects = capturedHighlights;
-
-    const faseNova = identificarFaseMetodologica(documento, novaExtracao.docBase);
 
     if (targetParentIndex !== null && targetParentIndex !== '') {
         let idxAlvo = parseInt(targetParentIndex, 10);

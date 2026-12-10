@@ -549,7 +549,7 @@ body.modo-extrator-ativo #crop-overlay { display: block; cursor: crosshair; back
     background: #f5f7f8;
 }
 
-#classification-popup { position: fixed; background: white; border: 1px solid var(--border-color); border-radius: 10px; padding: 14px; box-shadow: var(--shadow-md); z-index: var(--z-classification-popup); display: none; flex-direction: column; gap: 8px; min-width: 420px; }
+#classification-popup { position: fixed; background: white; border: 1px solid var(--border-color); border-radius: 10px; padding: 14px; box-shadow: var(--shadow-md); z-index: var(--z-classification-popup); display: none; flex-direction: column; gap: 8px; min-width: min(420px, 92vw); max-width: 92vw; max-height: 90vh; overflow-y: auto; }
 .popup-label { font-size: 0.74rem; color: #999; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
 .topic-select { width: 100%; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 6px; font-family: inherit; font-size: 0.84rem; color: var(--text-dark); background: #fafafa; cursor: pointer; outline: none; transition: border-color 0.2s; }
 .topic-select:focus { border-color: var(--trt-blue-mid); background: white; }
@@ -589,6 +589,48 @@ body.modo-extrator-ativo #crop-overlay { display: block; cursor: crosshair; back
     transition: background-color 0.25s ease;
 }
 .crop-wizard-popup { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: white; border: 1px solid var(--border-color); border-radius: 12px; padding: 20px; box-shadow: 0 12px 48px rgba(0, 0, 0, 0.28); z-index: var(--z-wizard-modal); min-width: 420px; max-width: 90vw; max-height: 90vh; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+
+/* Garante a mesma segurança horizontal no Passo 2 do Wizard de Recorte */
+#crop-wizard-step2 {
+    min-width: min(420px, 92vw);
+    max-width: 92vw;
+}
+
+/* Contêiner da etapa de qualificação (Texto e Recorte) */
+.polo-step-container {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+/* Grade de 2 colunas para origens rápidas */
+.polo-buttons-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.polo-buttons-grid .chip-btn {
+    padding: 8px 10px;
+    font-size: 0.80rem;
+    white-space: nowrap;
+}
+
+/* Quando há quantidade ímpar de origens (3 ou 5), o último botão ocupa a linha inteira */
+.polo-buttons-grid .chip-btn:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+}
+
+/* Adaptação para telas muito estreitas / janela dividida ao lado do PJe */
+@media (max-width: 440px) {
+    .polo-buttons-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .polo-buttons-grid .chip-btn {
+        white-space: normal;
+    }
+}
 .wizard-header { font-size: 1.05rem; font-weight: 800; color: var(--trt-blue); border-bottom: 2px solid var(--trt-light-bg); padding-bottom: 8px; margin-bottom: 4px; }
 .wizard-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 8px; padding-top: 12px; border-top: 1px solid #eee; }
 .crop-preview-container { text-align: center; background: var(--trt-light-bg); border: 2px dashed var(--border-color); border-radius: 8px; padding: 12px; max-height: 40vh; overflow-y: auto; }
