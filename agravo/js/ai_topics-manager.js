@@ -1,5 +1,5 @@
 /* ================================================
-   topics-manager.js  —  v2.0
+   ai_topics-manager.js  —  v2.1
    Gerenciador do Fichário de Tópicos e Anotações
    ================================================ */
 window.TopicsManager = (function () {
@@ -482,18 +482,27 @@ window.TopicsManager = (function () {
     }
 
     // Conjunto de classes CSS de polo com estilização semântica em ai_juris-core.css.
-    // IMPORTANTE: Manter sincronizado caso novas classes .tag-* sejam criadas no CSS.
+    // Fallback síncrono alinhado ao DocCatalog.POLO_CONFIG do módulo AI.
     const POLO_CLASSES_CONHECIDAS = new Set([
         'tag-parte-autora',
+        'tag-parte-autora-agravante',
         'tag-parte-re',
+        'tag-parte-re-agravada',
+        'tag-agravante',
+        'tag-agravado',
         'tag-sentenca',
         'tag-sentenca-de-ed',
         'tag-laudo-pericial',
         'tag-juizo',
+        'tag-juizo-tribunal',
+        'tag-tribunal',
+        'tag-secretaria',
+        'tag-terceiro-secretaria',
         'tag-perito',
         'tag-parte-exequente',
         'tag-parte-executada',
-        'tag-auxiliar-justica'
+        'tag-auxiliar-justica',
+        'tag-auxiliar-da-justica'
     ]);
 
     /**
@@ -511,9 +520,18 @@ window.TopicsManager = (function () {
     }
 
     /**
-     * Resolve a classe CSS da etiqueta de polo/teor e indica se é uma entrada manual customizada.
+     * Resolve a classe CSS da etiqueta de polo/teor via consulta lazy O(1) ao DocCatalog
+     * com fallback determinístico em POLO_CLASSES_CONHECIDAS.
      */
     function obterInfoClassePolo(polo) {
+        const poloCatalog = window.DocCatalog?.resolverPolo?.(polo);
+        if (poloCatalog && poloCatalog.classeTag) {
+            return {
+                classeCss: poloCatalog.classeTag,
+                isCustom: false
+            };
+        }
+
         const candidata = poloParaClasse(polo);
         const isConhecida = POLO_CLASSES_CONHECIDAS.has(candidata);
         return {
@@ -985,7 +1003,6 @@ window.TopicsManager = (function () {
     function criarCard(anotacao, index, arr, renderContext) {
         const total    = arr.length;
         const numero   = index + 1;
-        const tagClass = poloParaClasse(anotacao.polo);
         const metaTexto = _obterMetaTexto(anotacao);
 
         let htmlConteudo = '';
@@ -1013,12 +1030,15 @@ window.TopicsManager = (function () {
         const alignClass = isLeft ? 'align-left' : 'align-right';
         const isLast     = index === total - 1;
         
-        const faseDoCard = typeof identificarFaseMetodologica === 'function' ? identificarFaseMetodologica(anotacao.documento) : 4;
+        const faseDoCard = typeof identificarFaseMetodologica === 'function' ? identificarFaseMetodologica(anotacao.documento, anotacao.docBase) : 4;
         const bgZoneClass = `fase-${faseDoCard}`;
 
-        let bgPoloClass = '';
-        if (anotacao.polo === 'Parte Autora') bgPoloClass = 'polo-autora';
-        else if (anotacao.polo === 'Parte Ré') bgPoloClass = 'polo-re';
+        const poloCatalogCard = window.DocCatalog?.resolverPolo?.(anotacao.polo);
+        let bgPoloClass = poloCatalogCard ? (poloCatalogCard.bgCardClass || '') : '';
+        if (!bgPoloClass) {
+            if (anotacao.polo === 'Parte Autora' || anotacao.polo === 'Parte Autora / Agravante' || anotacao.polo === 'Parte Exequente') bgPoloClass = 'polo-autora';
+            else if (anotacao.polo === 'Parte Ré' || anotacao.polo === 'Parte Ré / Agravada' || anotacao.polo === 'Parte Executada') bgPoloClass = 'polo-re';
+        }
         
         const corTextoBadge = obterCorContraste(_activeTopicoCor);
 
@@ -1141,10 +1161,7 @@ window.TopicsManager = (function () {
             });
 
             htmlCorrelacionados = anotacao.itensCorrelacionados.map((item, cIdx) => {
-                const itemTag = poloParaClasse(item.polo);
                 const itemMeta = _obterMetaTexto(item);
-                const docSeguro = item.documento ? escaparHTML(item.documento) : escaparHTML(item.polo);
-                const poloSeguro = item.polo ? escaparHTML(item.polo) : '';
                 
                 // --- FLUXO A: PILHA PROCESSUAL ---
                 if (item.pilhaProcId) {
@@ -1157,7 +1174,7 @@ window.TopicsManager = (function () {
                         .map((ic, originalCIdx) => ({ ic, originalCIdx }))
                         .filter(obj => obj.ic.pilhaProcId === item.pilhaProcId);
                     
-                    const faseClass = `fase-${typeof identificarFaseMetodologica === 'function' ? identificarFaseMetodologica(item.documento) : 4}`;
+                    const faseClass = `fase-${typeof identificarFaseMetodologica === 'function' ? identificarFaseMetodologica(item.documento, item.docBase) : 4}`;
                     
                     let htmlTextosInternos = itensDestaPilhaObj.map(obj => {
                         const metaText = _obterMetaTexto(obj.ic);
@@ -1227,7 +1244,7 @@ window.TopicsManager = (function () {
                      ondragleave="DnDManager.dragLeave(event)"
                      ondragend="DnDManager.dragEnd(event)">
                     ${_htmlConectorCorrelacao('Arraste para reordenar')}
-                    <div class="annotation-card correlated-card fase-${typeof identificarFaseMetodologica === 'function' ? identificarFaseMetodologica(item.documento) : 4}">
+                    <div class="annotation-card correlated-card fase-${typeof identificarFaseMetodologica === 'function' ? identificarFaseMetodologica(item.documento, item.docBase) : 4}">
                         <div class="card-header card-header--tags">
                             ${_gerarGrupoTagsHeader(item.documento, item.polo)}
                             <span class="card-meta" style="cursor:pointer;" title="Clique: Copiar | Shift+Clique: Editar folha | Ctrl+Clique: Ir ao PDF" onclick="handleMetaClick(event, '${activeTabId}', ${index}, true, ${cIdx})">${itemMeta}</span>
@@ -1617,16 +1634,16 @@ window.TopicsManager = (function () {
                 if (an.tese && an.tese.trim() !== '') {
                     const fasesPresentes = new Set();
                     
-                    fasesPresentes.add(typeof identificarFaseMetodologica === 'function' ? identificarFaseMetodologica(an.documento) : 4);
+                    fasesPresentes.add(typeof identificarFaseMetodologica === 'function' ? identificarFaseMetodologica(an.documento, an.docBase) : 4);
                     
                     if (an.itensCorrelacionados?.length) {
-                        an.itensCorrelacionados.forEach(ic => fasesPresentes.add(typeof identificarFaseMetodologica === 'function' ? identificarFaseMetodologica(ic.documento) : 4));
+                        an.itensCorrelacionados.forEach(ic => fasesPresentes.add(typeof identificarFaseMetodologica === 'function' ? identificarFaseMetodologica(ic.documento, ic.docBase) : 4));
                     }
 
                     if (an.itensCorrelacionados?.length) {
                         an.itensCorrelacionados.forEach(ic => {
                             if (ic.subAnotacoes && ic.subAnotacoes.length > 0) {
-                                fasesPresentes.add(typeof identificarFaseMetodologica === 'function' ? identificarFaseMetodologica(ic.documento) : 4);
+                                fasesPresentes.add(typeof identificarFaseMetodologica === 'function' ? identificarFaseMetodologica(ic.documento, ic.docBase) : 4);
                             }
                         });
                     }
@@ -1652,9 +1669,9 @@ window.TopicsManager = (function () {
                     } else if (matrizCalculo === 'omissao') {
                         isMature = fasesPresentes.has(1) && fasesPresentes.has(2) && fasesPresentes.has(3);
                     } else if (matrizCalculo === 'contradicao') {
-                        let contadorRoxo = (typeof identificarFaseMetodologica === 'function' && identificarFaseMetodologica(an.documento) === 3) ? 1 : 0;
+                        let contadorRoxo = (typeof identificarFaseMetodologica === 'function' && identificarFaseMetodologica(an.documento, an.docBase) === 3) ? 1 : 0;
                         if (an.itensCorrelacionados) {
-                            contadorRoxo += an.itensCorrelacionados.filter(ic => typeof identificarFaseMetodologica === 'function' && identificarFaseMetodologica(ic.documento) === 3).length;
+                            contadorRoxo += an.itensCorrelacionados.filter(ic => typeof identificarFaseMetodologica === 'function' && identificarFaseMetodologica(ic.documento, ic.docBase) === 3).length;
                         }
                         isMature = fasesPresentes.has(1) && fasesPresentes.has(3) && (contadorRoxo >= 2);
                     } else if (matrizCalculo === 'erro') {

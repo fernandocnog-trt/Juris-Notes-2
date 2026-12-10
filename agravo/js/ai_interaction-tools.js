@@ -1,5 +1,5 @@
 /* ================================================
-   ai_interaction-tools.js  —  v1.8.0
+   ai_interaction-tools.js  —  v1.9.0
    Ferramentas interativas de captura e classificação.
 
    Responsabilidades:
@@ -262,7 +262,7 @@ const DOC_CONFIG = window.DOC_CONFIG = [
     
     // FASE 2 — PROVOCAÇÃO (Recurso Originário Trancado)
     { label: 'Recurso Ordinário (Trancado)',         polo: 'Agravante',   tipo: 'auto', fase: 2, natureza: 'alegacao_recurso' },
-    { label: 'Agravo de Petição (Trancado)',         polo: 'Agravante',   tipo: 'auto', fase: 2, natureza: 'alegacao_recurso' },
+    { label: 'Agravo de Petição (Trancado)',         polo: 'Agravante',   tipo: 'auto', fase: 2, isExecucao: true, natureza: 'alegacao_recurso' },
     
     // FASE 3 — DECISÃO
     { label: 'Despacho Denegatório (1ª Instância)',  polo: 'Juízo',       tipo: 'auto', fase: 3, natureza: 'decisao_recorrida' },
@@ -277,17 +277,188 @@ const DOC_CONFIG = window.DOC_CONFIG = [
     { label: 'Certidão de Intimação/Prazo',          polo: 'Secretaria',  tipo: 'auto', fase: 4, natureza: 'ato_judicial_oficial' },
     { label: 'Certidão de Publicação',               polo: 'Secretaria',  tipo: 'auto', fase: 4, natureza: 'ato_judicial_oficial' },
     { label: 'Documentos do Juízo',                  polo: 'Juízo',       tipo: 'auto', fase: 4, natureza: 'ato_judicial_oficial' },
-    { label: 'Atos da Secretaria / Termos',          polo: 'FLEX',        tipo: 'dual', fase: 4, natureza: 'ato_judicial_oficial' },
-    { label: 'Procuração / Substabelecimento',       polo: 'FLEX',        tipo: 'dual', fase: 4, natureza: 'prova_autos' },
-    { label: 'Manifestações das Partes',             polo: 'FLEX',        tipo: 'dual', fase: 4, natureza: 'alegacao_postulatoria' },
-    { label: 'Prova Documental Genérica',            polo: 'FLEX',        tipo: 'dual', fase: 4, isGenerico: true, natureza: 'prova_autos' }
+    { label: 'Atos da Secretaria / Termos',          polo: 'FLEX',        tipo: 'dual', fase: 4, natureza: 'ato_judicial_oficial', polosDisponiveis: ['secretaria', 'juizoTribunal', 'auxiliar', 'neutro'] },
+    { label: 'Procuração / Substabelecimento',       polo: 'FLEX',        tipo: 'dual', fase: 4, natureza: 'prova_autos', polosDisponiveis: ['autoraAgravante', 'reAgravada', 'exequente', 'executada', 'neutro'] },
+    { label: 'Manifestações das Partes',             polo: 'FLEX',        tipo: 'dual', fase: 4, isHibrido: true, natureza: 'hibrido_polo', polosDisponiveis: ['autoraAgravante', 'reAgravada', 'exequente', 'executada', 'juizoTribunal', 'secretaria'] },
+    { label: 'Prova Documental Genérica',            polo: 'FLEX',        tipo: 'dual', fase: 4, isGenerico: true, permiteNomeManual: true, natureza: 'prova_autos', polosDisponiveis: ['autoraAgravante', 'reAgravada', 'exequente', 'executada', 'juizoTribunal', 'secretaria', 'perito', 'neutro'] }
 ];
+
+window.DocCatalog = (function () {
+    const FASES_METODOLOGICAS = Object.freeze({
+        1: 'Fase 1 — Escopo (Agravo e Contraminuta)',
+        2: 'Fase 2 — Provocação (Recurso Originário Trancado)',
+        3: 'Fase 3 — Decisão (Denegatória / Admissibilidade)',
+        4: 'Fase 4 — Validação (Provas de Pressupostos)'
+    });
+
+    const POLO_CONFIG = Object.freeze({
+        agravante:          Object.freeze({ chave: 'agravante',          label: 'Agravante',                classeTag: 'tag-agravante',             classeChip: 'chip-autora',    icone: '✔',  isParte: true,  isExecucao: false, isOficial: false, bgCardClass: '' }),
+        agravado:           Object.freeze({ chave: 'agravado',           label: 'Agravado',                 classeTag: 'tag-agravado',              classeChip: 'chip-re',        icone: '✔',  isParte: true,  isExecucao: false, isOficial: false, bgCardClass: '' }),
+        autoraAgravante:    Object.freeze({ chave: 'autoraAgravante',    label: 'Parte Autora / Agravante', textoBotao: 'P. Autora / Agravante',    classeTag: 'tag-parte-autora-agravante', classeChip: 'chip-autora', icone: '✔', isParte: true, isExecucao: false, isOficial: false, bgCardClass: 'polo-autora' }),
+        reAgravada:         Object.freeze({ chave: 'reAgravada',         label: 'Parte Ré / Agravada',      textoBotao: 'P. Ré / Agravada',         classeTag: 'tag-parte-re-agravada',      classeChip: 'chip-re',     icone: '✔', isParte: true, isExecucao: false, isOficial: false, bgCardClass: 'polo-re' }),
+        autora:             Object.freeze({ chave: 'autora',             label: 'Parte Autora',             classeTag: 'tag-parte-autora',          classeChip: 'chip-autora',    icone: '✔',  isParte: true,  isExecucao: false, isOficial: false, bgCardClass: 'polo-autora' }),
+        re:                 Object.freeze({ chave: 're',                 label: 'Parte Ré',                 classeTag: 'tag-parte-re',              classeChip: 'chip-re',        icone: '✔',  isParte: true,  isExecucao: false, isOficial: false, bgCardClass: 'polo-re' }),
+        exequente:          Object.freeze({ chave: 'exequente',          label: 'Parte Exequente',          classeTag: 'tag-parte-exequente',       classeChip: 'chip-exequente', icone: '✔',  isParte: true,  isExecucao: true,  isOficial: false, bgCardClass: 'polo-autora' }),
+        executada:          Object.freeze({ chave: 'executada',          label: 'Parte Executada',          classeTag: 'tag-parte-executada',       classeChip: 'chip-executada', icone: '✔',  isParte: true,  isExecucao: true,  isOficial: false, bgCardClass: 'polo-re' }),
+        juizoTribunal:      Object.freeze({ chave: 'juizoTribunal',      label: 'Juízo / Tribunal',         classeTag: 'tag-juizo-tribunal',        classeChip: 'chip-juizo',     icone: '🏛️', isParte: false, isExecucao: false, isOficial: true,  bgCardClass: '' }),
+        juizo:              Object.freeze({ chave: 'juizo',              label: 'Juízo',                    classeTag: 'tag-juizo',                 classeChip: 'chip-juizo',     icone: '🏛️', isParte: false, isExecucao: false, isOficial: true,  bgCardClass: '' }),
+        tribunal:           Object.freeze({ chave: 'tribunal',           label: 'Tribunal',                 classeTag: 'tag-tribunal',              classeChip: 'chip-juizo',     icone: '🏛️', isParte: false, isExecucao: false, isOficial: true,  bgCardClass: '' }),
+        secretaria:         Object.freeze({ chave: 'secretaria',         label: 'Secretaria',               classeTag: 'tag-secretaria',            classeChip: 'chip-auxiliar',  icone: '📋', isParte: false, isExecucao: false, isOficial: true,  bgCardClass: '' }),
+        terceiroSecretaria: Object.freeze({ chave: 'terceiroSecretaria', label: 'Terceiro / Secretaria',    classeTag: 'tag-terceiro-secretaria',   classeChip: 'chip-auxiliar',  icone: '🏛️', isParte: false, isExecucao: false, isOficial: true,  bgCardClass: '' }),
+        auxiliar:           Object.freeze({ chave: 'auxiliar',           label: 'Auxiliar da Justiça',      classeTag: 'tag-auxiliar-da-justica',   classeChip: 'chip-auxiliar',  icone: '⚖️', isParte: false, isExecucao: false, isOficial: true,  bgCardClass: '' }),
+        perito:             Object.freeze({ chave: 'perito',             label: 'Perito',                   classeTag: 'tag-perito',                classeChip: 'chip-perito',    icone: '🔍', isParte: false, isExecucao: false, isOficial: false, bgCardClass: '' }),
+        neutro:             Object.freeze({ chave: 'neutro',             label: '',                         textoBotao: 'Sem indicar parte',        classeTag: '',               classeChip: 'chip-neutro', icone: '📄', isParte: false, isExecucao: false, isOficial: false, bgCardClass: '' })
+    });
+
+    let _indexCache = null;
+    let _poloIndexCache = null;
+
+    function _normalizarChave(str) {
+        return String(str || '')
+            .trim()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toUpperCase();
+    }
+
+    function _garantirIndice() {
+        if (_indexCache) return _indexCache;
+        _indexCache = new Map();
+        if (Array.isArray(window.DOC_CONFIG)) {
+            window.DOC_CONFIG.forEach(doc => {
+                const key = String(doc.label || '').trim().toUpperCase();
+                if (key) _indexCache.set(key, doc);
+            });
+        }
+        return _indexCache;
+    }
+
+    function _garantirIndicePolos() {
+        if (_poloIndexCache) return _poloIndexCache;
+        _poloIndexCache = new Map();
+        Object.values(POLO_CONFIG).forEach(entry => {
+            if (entry.label) _poloIndexCache.set(_normalizarChave(entry.label), entry);
+            _poloIndexCache.set(_normalizarChave(entry.chave), entry);
+        });
+        return _poloIndexCache;
+    }
+
+    function resolver(itemOuLabel) {
+        const mapa = _garantirIndice();
+        if (typeof itemOuLabel === 'string') {
+            return mapa.get(itemOuLabel.trim().toUpperCase()) || null;
+        }
+        if (itemOuLabel && typeof itemOuLabel === 'object') {
+            if (itemOuLabel.docBase) {
+                const porBase = mapa.get(String(itemOuLabel.docBase).trim().toUpperCase());
+                if (porBase) return porBase;
+            }
+            if (itemOuLabel.documento) {
+                return mapa.get(String(itemOuLabel.documento).trim().toUpperCase()) || null;
+            }
+        }
+        return null;
+    }
+
+    function resolverPolo(poloOuChave) {
+        if (!poloOuChave) return null;
+        return _garantirIndicePolos().get(_normalizarChave(poloOuChave)) || null;
+    }
+
+    function obterRotuloFase(faseNum) {
+        return FASES_METODOLOGICAS[Number(faseNum)] || FASES_METODOLOGICAS[4];
+    }
+
+    /**
+     * Gera texto curto para o atributo nativo `title` dos botões de qualificação,
+     * antecipando como a IA interpretará a combinação Peça × Origem (sem acoplamento ao ExportManager).
+     */
+    function descreverLeituraIA(conf, chavePolo) {
+        const natureza = conf?.natureza || 'prova_autos';
+        const poloConf = POLO_CONFIG[chavePolo];
+
+        if (natureza === 'alegacao_recurso') return 'Na exportação para IA: Alegação Recursal';
+        if (natureza === 'alegacao_contrarrazoes') return 'Na exportação para IA: Contraminuta / Defesa Recursal';
+        if (natureza === 'decisao_recorrida') return 'Na exportação para IA: Decisão Denegatória / Origem';
+        if (natureza === 'ato_judicial_oficial') return 'Na exportação para IA: Ato Judicial / Certidão Oficial';
+        if (natureza === 'prova_autos') {
+            return chavePolo === 'neutro'
+                ? 'Na exportação para IA: Prova de Pressuposto (neutra, sem parte vinculada)'
+                : 'Na exportação para IA: Elemento Probatório de Pressuposto';
+        }
+        if (natureza === 'hibrido_polo') {
+            if (poloConf?.isOficial) return 'Na exportação para IA: Ato Judicial / Certidão Oficial';
+            if (chavePolo === 'neutro' || chavePolo === 'perito') {
+                return 'Na exportação para IA: Elemento Probatório dos Autos';
+            }
+            return 'Na exportação para IA: Alegação / Manifestação de Parte';
+        }
+        return 'Na exportação para IA: Limites da Lide / Alegação';
+    }
+
+    /**
+     * Coleta apenas nomes genuinamente manuais (cartões com docBase) do processo atual,
+     * alimentando o <datalist> de sugestões de Prova Documental Genérica.
+     */
+    function listarNomesManuais(topicosArray) {
+        const vistos = new Map();
+        const registrar = (an) => {
+            if (!an || !an.docBase || !an.documento) return;
+            if (typeof an.tipo === 'string' && an.tipo.startsWith('checkpoint')) return;
+            const nome = String(an.documento).trim();
+            if (!nome) return;
+            const chave = nome.toLowerCase();
+            if (!vistos.has(chave)) vistos.set(chave, nome);
+        };
+
+        (topicosArray || []).forEach(t => {
+            (t.anotacoes || []).forEach(an => {
+                registrar(an);
+                (an.itensCorrelacionados || []).forEach(registrar);
+            });
+        });
+
+        return Array.from(vistos.values()).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    }
+
+    function invalidarCache() {
+        _indexCache = null;
+        _poloIndexCache = null;
+    }
+
+    return Object.freeze({
+        FASES_METODOLOGICAS,
+        POLO_CONFIG,
+        resolver,
+        resolverPolo,
+        obterRotuloFase,
+        descreverLeituraIA,
+        listarNomesManuais,
+        invalidarCache
+    });
+})();
 
 let _docSelecionado = null;
 let _isWizardContext = false;
-// REMOVIDO: let _pendingTargetIndex = null; (Causava congelamento prematuro do modo de inserção)
 let _wizardVicioSelecionado = null; // Variável global de transporte para o vício
 let _wizardRascunhoRefazer = null;  // Preserva comentário, agrupamento e vício ao clicar em "Refazer Área"
+let _wizardNomeManualPendente = '';
+
+function _atualizarDatalistDocsManuais() {
+    let datalist = document.getElementById('datalist-docs-manuais');
+    if (!datalist) {
+        datalist = document.createElement('datalist');
+        datalist.id = 'datalist-docs-manuais';
+        document.body.appendChild(datalist);
+    }
+    datalist.innerHTML = '';
+    const nomes = window.DocCatalog ? window.DocCatalog.listarNomesManuais(typeof topicos !== 'undefined' ? topicos : []) : [];
+    nomes.forEach(nome => {
+        const opt = document.createElement('option');
+        opt.value = nome;
+        datalist.appendChild(opt);
+    });
+}
 
 function renderizarFasesModais(context) {
     const tabsContainer = document.getElementById(`${context}-phase-tabs`);
@@ -410,59 +581,113 @@ function selecionarDocumento(docLabel, polo, context) {
         _wizardVicioSelecionado = vicio;
     }
 
-    const conf = DOC_CONFIG.find(d => d.label === docLabel);
+    const conf = window.DocCatalog ? window.DocCatalog.resolver(docLabel) : DOC_CONFIG.find(d => d.label === docLabel);
+    const abrirEtapaPolo = (polo === 'DUAL' || polo === 'FLEX' || (conf && conf.tipo === 'dual'));
 
-    // TRATAMENTO PARA PROVAS GENÉRICAS (Desambiguação Semântica)
-    let nomeDocumentoFinal = docLabel;
-    if (conf && conf.isGenerico) {
-        const descricao = window.prompt("Especifique o nome deste documento genérico (Ex: Edital de Praça, Carta Precatória):", "");
-        if (descricao === null) return; // Usuário cancelou
-        nomeDocumentoFinal = descricao.trim() ? `Documento: ${descricao.trim()}` : 'Prova Documental (Não Especificada)';
-    }
-
-    if (polo === 'DUAL' || polo === 'FLEX') {
-        _docSelecionado = nomeDocumentoFinal; 
+    if (abrirEtapaPolo) {
+        _docSelecionado = docLabel;
         _isWizardContext = (context === 'wizard');
-        
-        const isExecucao = conf && conf.isExecucao;
+
         const targetDocText = context === 'popup' ? 'popup-doc-selecionado' : 'wizard-doc-selecionado';
         const targetContainer = context === 'popup' ? 'popup-polo-buttons-container' : 'wizard-polo-buttons-container';
-        
-        document.getElementById(targetDocText).innerText = nomeDocumentoFinal;
-        
+
+        document.getElementById(targetDocText).innerText = docLabel;
+
+        const escapar = (s) => (window.TopicsManager?.escaparHTML ? TopicsManager.escaparHTML(s) : String(s || ''));
+
+        const montarBotaoPolo = (chave) => {
+            const poloConf = window.DocCatalog.POLO_CONFIG[chave];
+            if (!poloConf) return '';
+            const rotuloVisivel = poloConf.textoBotao || poloConf.label;
+            const valorPolo = poloConf.label.replace(/'/g, "\\'");
+            const dicaIA = escapar(window.DocCatalog.descreverLeituraIA(conf, chave));
+            return `<button type="button" class="chip-btn ${poloConf.classeChip}" title="${dicaIA}" onclick="confirmarPolo('${valorPolo}', event)">${poloConf.icone} ${escapar(rotuloVisivel)}</button>`;
+        };
+
+        let chavesPolo;
+        if (Array.isArray(conf?.polosDisponiveis) && conf.polosDisponiveis.length > 0) {
+            chavesPolo = conf.polosDisponiveis;
+        } else if (polo === 'FLEX') {
+            chavesPolo = ['autoraAgravante', 'reAgravada', 'exequente', 'executada', 'secretaria', 'neutro'];
+        } else if (conf && conf.isExecucao) {
+            chavesPolo = ['exequente', 'executada', 'juizoTribunal', 'auxiliar'];
+        } else {
+            chavesPolo = ['autoraAgravante', 'reAgravada'];
+        }
+
         let htmlBotoes = '';
 
-        if (polo === 'FLEX') {
-            // Nova ramificação FLEX: Atende Conhecimento e Execução simultaneamente
-            htmlBotoes += `<button class="chip-btn chip-autora" onclick="confirmarPolo('Parte Autora / Agravante', event)">✔ P. Autora / Agravante</button>`;
-            htmlBotoes += `<button class="chip-btn chip-re" onclick="confirmarPolo('Parte Ré / Agravada', event)">✔ P. Ré / Agravada</button>`;
-            htmlBotoes += `<button class="chip-btn chip-exequente" onclick="confirmarPolo('Parte Exequente', event)">✔ Parte Exequente</button>`;
-            htmlBotoes += `<button class="chip-btn chip-executada" onclick="confirmarPolo('Parte Executada', event)">✔ Parte Executada</button>`;
-            htmlBotoes += `<button class="chip-btn chip-juizo" onclick="confirmarPolo('Terceiro / Secretaria', event)">🏛️ Terceiro / Secretaria</button>`;
-        } else {
-            // Preservação Estrita do Comportamento DUAL Legado (Proteção contra Regressões)
-            if (isExecucao) {
-                htmlBotoes += `<button class="chip-btn chip-exequente" onclick="confirmarPolo('Parte Exequente', event)">✔ Parte Exequente</button>`;
-                htmlBotoes += `<button class="chip-btn chip-executada" onclick="confirmarPolo('Parte Executada', event)">✔ Parte Executada</button>`;
-                htmlBotoes += `<button class="chip-btn chip-juizo" onclick="confirmarPolo('Juízo / Tribunal', event)">🏛️ Juízo / Tribunal</button>`;
-                htmlBotoes += `<button class="chip-btn chip-auxiliar" onclick="confirmarPolo('Auxiliar da Justiça', event)">⚖️ Auxiliar da Justiça</button>`;
-            } else {
-                htmlBotoes += `<button class="chip-btn chip-autora" onclick="confirmarPolo('Parte Autora', event)">✔ Parte Autora</button>`;
-                htmlBotoes += `<button class="chip-btn chip-re" onclick="confirmarPolo('Parte Ré', event)">✔ Parte Ré</button>`;
-            }
-        }
-        
-        if (context === 'popup') {
-            htmlBotoes += `<button class="chip-btn chip-cancelar" onclick="voltarParaDocumentos('popup', event)">← Voltar</button>`;
-        } else {
-            htmlBotoes += `<div class="wizard-actions" style="margin-top: 0;"><button class="chip-btn chip-cancelar" onclick="voltarParaDocumentos('wizard', event)">← Voltar</button></div>`;
+        // 1. Campo opcional de nome manual inline (substitui window.prompt bloqueante)
+        if (conf && conf.permiteNomeManual) {
+            _atualizarDatalistDocsManuais();
+            const labelSeguro = escapar(docLabel);
+            htmlBotoes += `
+                <div class="custom-doc-name-box">
+                    <label class="popup-label" for="input-doc-manual-${context}">Documento específico (opcional):</label>
+                    <input type="text"
+                           id="input-doc-manual-${context}"
+                           class="topic-select"
+                           list="datalist-docs-manuais"
+                           maxlength="60"
+                           placeholder="Ex: Apólice de Seguro Garantia, Certidão de Indisponibilidade, Comprovante PIX...">
+                    <span class="custom-doc-name-hint">Deixe vazio para manter "${labelSeguro}". Depois, escolha a origem abaixo.</span>
+                </div>`;
         }
 
-        document.getElementById(targetContainer).innerHTML = htmlBotoes;
+        // 2. Grade responsiva de botões rápidos de origem/parte
+        const botoesGridHtml = chavesPolo.map(montarBotaoPolo).filter(Boolean).join('');
+        htmlBotoes += `<div class="polo-buttons-grid">${botoesGridHtml}</div>`;
+
+        // 3. Bloco de Atos de Terceiros (Opcional)
+        htmlBotoes += `
+            <div style="display:flex; flex-direction:column; gap:6px; margin-top:4px; padding-top:8px; border-top:1px dashed #cbd5e1;">
+                <p class="popup-label" style="margin:0;">Atos de Terceiros (Opcional):</p>
+                <div style="display:flex; gap:6px;">
+                    <input type="text" id="input-terceiro-desc-${context}" class="topic-select" placeholder="Ex: Cartório, Banco, Seguradora, Leiloeiro..." style="flex:1;">
+                    <button type="button" class="chip-btn" onclick="confirmarTerceiro('${context}', event)" style="width:auto; padding:0 12px; background:#f1f5f9; color:#475569; border:1px solid #cbd5e1;">✔ Salvar</button>
+                </div>
+            </div>`;
+
+        // 4. Botão Voltar (preservado para ambos os contextos)
+        if (context === 'popup') {
+            htmlBotoes += `<button type="button" class="chip-btn chip-cancelar" onclick="voltarParaDocumentos('popup', event)" style="margin-top: 4px;">← Voltar</button>`;
+        } else {
+            htmlBotoes += `<div class="wizard-actions" style="margin-top: 4px;"><button type="button" class="chip-btn chip-cancelar" onclick="voltarParaDocumentos('wizard', event)">← Voltar</button></div>`;
+        }
+
+        const containerEl = document.getElementById(targetContainer);
+        containerEl.innerHTML = htmlBotoes;
+
+        const manualInput = document.getElementById(`input-doc-manual-${context}`);
+        if (manualInput) {
+            if (context === 'wizard' && _wizardNomeManualPendente) {
+                manualInput.value = _wizardNomeManualPendente;
+                _wizardNomeManualPendente = '';
+            }
+            manualInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const primeiroBotaoPolo = containerEl.querySelector('.chip-btn:not(.chip-cancelar)');
+                    if (primeiroBotaoPolo) primeiroBotaoPolo.focus();
+                }
+            });
+            requestAnimationFrame(() => manualInput.focus());
+        }
+
+        const terceiroInput = document.getElementById(`input-terceiro-desc-${context}`);
+        if (terceiroInput) {
+            terceiroInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    confirmarTerceiro(context, e);
+                }
+            });
+        }
+
         document.getElementById(`${context}-step-doc`).style.display = 'none';
         document.getElementById(`${context}-step-polo`).style.display = 'block';
     } else {
-        executarSalvamento(nomeDocumentoFinal, polo, topicoId, context);
+        executarSalvamento(docLabel, polo, topicoId, context);
     }
 }
 
@@ -473,11 +698,25 @@ function confirmarPolo(polo, event) {
     executarSalvamento(_docSelecionado, polo, topicoId, context);
 }
 
+function confirmarTerceiro(context, event) {
+    if (event) event.stopPropagation();
+    const input = document.getElementById(`input-terceiro-desc-${context}`);
+    const desc = input ? input.value.replace(/\s+/g, ' ').trim() : '';
+    if (!desc) {
+        exibirToast('Descreva o terceiro (ex.: Banco, Seguradora, Cartório) antes de salvar.', 'aviso');
+        if (input) input.focus();
+        return;
+    }
+    const topicoId = context === 'popup' ? document.getElementById('seletor-topico').value : _wizardTopicoSelecionado;
+    executarSalvamento(_docSelecionado, `Terceiro (${desc})`, topicoId, context);
+}
+
 function voltarParaDocumentos(context, event) {
     if (event) event.stopPropagation();
     document.getElementById(`${context}-step-polo`).style.display = 'none';
     document.getElementById(`${context}-step-doc`).style.display = 'block';
     _docSelecionado = null;
+    if (context === 'wizard') _wizardNomeManualPendente = '';
 }
 
 function executarSalvamento(docLabel, polo, topicoId, context) {
@@ -508,11 +747,19 @@ function executarSalvamento(docLabel, polo, topicoId, context) {
         _wizardVicioSelecionado = null;
     }
 
-    // 3. Identificar a fase via DOC_CONFIG centralizado
-    const conf = DOC_CONFIG.find(d => d.label === docLabel);
+    // 3. Resolução de nome manual inline (preservando docBase canônico)
+    const manualInput = document.getElementById(`input-doc-manual-${context}`);
+    const nomeManual = manualInput ? manualInput.value.replace(/\s+/g, ' ').trim() : '';
+    const documentoFinal = nomeManual || docLabel;
+    const docBase = (nomeManual && nomeManual !== docLabel) ? docLabel : null;
+
+    // 4. Identificar a fase via DocCatalog / DOC_CONFIG centralizado
+    const conf = window.DocCatalog
+        ? window.DocCatalog.resolver({ documento: documentoFinal, docBase })
+        : DOC_CONFIG.find(d => d.label === docLabel);
     const faseNova = conf ? conf.fase : 4;
 
-    // 4. Middleware (Guardrail Client-Side para AI)
+    // 5. Middleware (Guardrail Client-Side para AI)
     if (faseNova === 4 && normalizedTargetIndex === null) {
         // Isenta documentos classificados como 'dual' (Manifestações etc.)
         const isExtensoPermitido = conf && conf.tipo === 'dual';
@@ -522,15 +769,17 @@ function executarSalvamento(docLabel, polo, topicoId, context) {
         }
     }
 
-    // 5. Execução normal e delegação ao core
+    // 6. Memoriza último tópico usado tanto no fluxo de texto quanto no de recorte
+    _ultimoTopicoUsadoId = topicoId;
+
+    // 7. Execução normal e delegação ao core (mantendo assinatura posicional compatível com AudioManager)
     if (context === 'popup') {
         const comentario = document.getElementById('comentario-input').value.trim();
-        salvarAnotacao(pendingTipo, pendingConteudo, docLabel, polo, topicoId, comentario, normalizedTargetIndex, null, _wizardVicioSelecionado);
+        salvarAnotacao(pendingTipo, pendingConteudo, documentoFinal, polo, topicoId, comentario, normalizedTargetIndex, null, _wizardVicioSelecionado, docBase);
         fecharPopupClassificacao();
     } else {
-        _ultimoTopicoUsadoId = topicoId;
         const comentario = document.getElementById('crop-comment-input').value.trim();
-        salvarAnotacao('imagem', _wizardImagemCapturada, docLabel, polo, topicoId, comentario, normalizedTargetIndex, null, _wizardVicioSelecionado);
+        salvarAnotacao('imagem', _wizardImagemCapturada, documentoFinal, polo, topicoId, comentario, normalizedTargetIndex, null, _wizardVicioSelecionado, docBase);
         fecharTudoWizard();
     }
     _wizardVicioSelecionado = null; // Libera memória
@@ -582,7 +831,8 @@ function iniciarRecorteWizard() {
         PdfDrawingManager.desativar();
     }
 
-    DropdownManager.renderizar('crop-topic-select', topicos, _ultimoTopicoUsadoId);
+    const ultimoTopicoValido = topicos.some(t => t.id === _ultimoTopicoUsadoId) ? _ultimoTopicoUsadoId : null;
+    DropdownManager.renderizar('crop-topic-select', topicos, ultimoTopicoValido);
 
     const step1 = document.getElementById('crop-wizard-step1');
     if (step1) step1.style.display = 'flex';
@@ -800,6 +1050,7 @@ function fecharTudoWizard(ctx = {}) {
     _wizardImagemCapturada   = null;
     _wizardRascunhoRefazer   = null;
     _wizardVicioSelecionado  = null;
+    _wizardNomeManualPendente = '';
     
     // Prevenção de State Leakage
     if (typeof _tempHighlightState !== 'undefined') {
@@ -866,11 +1117,19 @@ function exibirPopupClassificacao(tipo, conteudo) {
     pendingTipo = tipo;
     pendingConteudo = conteudo;
 
-    DropdownManager.renderizar('seletor-topico', topicos);
+    const ultimoTopicoValido = topicos.some(t => t.id === _ultimoTopicoUsadoId) ? _ultimoTopicoUsadoId : null;
 
     document.getElementById('agrupamento-popup-box').style.display = 'none';
     document.querySelector('input[name="modo_agrupar_popup"][value="nova"]').checked = true;
     toggleAgruparPopup();
+
+    DropdownManager.renderizar('seletor-topico', topicos, ultimoTopicoValido);
+
+    // Dispara 'change' explicitamente para sincronizar #agrupamento-popup-box e #popup-topic-color-feedback
+    const selectTopico = document.getElementById('seletor-topico');
+    if (selectTopico) {
+        selectTopico.dispatchEvent(new Event('change'));
+    }
 
     renderizarFasesModais('popup');
     const tabsPopup = document.getElementById('popup-phase-tabs');

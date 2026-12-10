@@ -1,5 +1,5 @@
 /* ================================================
-   ai_app-core.js — v2.2.0
+   ai_app-core.js — v2.3.0
    ORQUESTRADOR CENTRAL E INFRAESTRUTURA DA APLICAÇÃO (AI)
    ================================================ */
 window.JURIS_MODULE = 'AI';
@@ -4137,20 +4137,72 @@ window.concluirCapturaComposta = () => window.TextCaptureManager?.concluir(false
 window.desfazerUltimoTrechoComposto = () => window.TextCaptureManager?.desfazerUltimo();
 window.cancelarCapturaComposta = () => window.TextCaptureManager?.limpar(false);
 
-function identificarFaseMetodologica(docNome) {
-    if (!docNome) return 4; 
-    if (typeof DOC_CONFIG !== 'undefined') {
-        const conf = DOC_CONFIG.find(d => d.label === docNome);
-        if (conf) return conf.fase;
+function identificarFaseMetodologica(docNome, docBase = null) {
+    const alvo = docBase || docNome;
+    if (!alvo) return 4;
+
+    // 1. Consulta O(1) ao Catálogo Central (prioriza docBase para provas genéricas nomeadas)
+    if (window.DocCatalog && typeof window.DocCatalog.resolver === 'function') {
+        const conf = window.DocCatalog.resolver({ documento: docNome, docBase });
+        if (conf && Number.isInteger(conf.fase)) return conf.fase;
+    } else if (typeof DOC_CONFIG !== 'undefined') {
+        const conf = DOC_CONFIG.find(d => d.label === alvo || d.label === docNome);
+        if (conf && Number.isInteger(conf.fase)) return conf.fase;
     }
-    const upper = docNome.toUpperCase();
-    
-    // Regex e Lógica blindada contra colisão de ED vs Sentença
-    if (upper.includes('SENTENÇA') || upper.includes('ACÓRDÃO') || upper.includes('DECISÃO')) return 3;
-    if (upper.includes('EMBARGOS') || upper.includes('CONTRAMINUTA')) return 1; // Embargos só cai aqui se NÃO contiver Sentença/Acórdão
-    if (upper.includes('RECURSO') || upper.includes('CONTRARRAZÕES')) return 2; // Passa a ser Fase 2
-    if (upper.includes('INICIAL') || upper.includes('CONTEST') || upper.includes('IMPUGNAÇÃO')) return 2;
-    return 4; 
+
+    // 2. Fallback heurístico específico do Agravo de Instrumento (normalizado sem acentos)
+    const norm = String(alvo)
+        .trim()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toUpperCase();
+
+    // Fase 4 (Provas de Pressupostos / Atos de Secretaria) — avaliada antes para evitar colisões em nomes manuais
+    if (
+        norm.startsWith('DOCUMENTO:') ||
+        norm.includes('PROVA DOCUMENTAL') ||
+        norm.includes('GUIA') ||
+        norm.includes('COMPROVANTE') ||
+        norm.includes('CERTIDAO') ||
+        norm.includes('PROCURACAO') ||
+        norm.includes('SUBSTABELECIMENTO') ||
+        norm.includes('SECRETARIA') ||
+        norm.includes('MANIFESTA') ||
+        norm.includes('LAUDO')
+    ) return 4;
+
+    // Fase 3 (Decisões — avaliada antes de Agravo/Recurso para "Despacho Denegatório de Recurso")
+    if (
+        norm.includes('DENEGAT') ||
+        norm.includes('ADMISSIBILIDADE') ||
+        norm.includes('MONOCRATICA') ||
+        norm.includes('ACORDAO') ||
+        norm.includes('INTERLOCUTORIA') ||
+        norm.includes('SENTENCA') ||
+        norm.includes('DECISAO')
+    ) return 3;
+
+    // Fase 1 (Escopo — Agravo de Instrumento e Contraminuta)
+    if (
+        norm.includes('CONTRAMINUTA') ||
+        norm.includes('AGRAVO DE INSTRUMENTO')
+    ) return 1;
+
+    // Fase 2 (Provocação — Recurso Originário Trancado)
+    if (
+        norm.includes('TRANCADO') ||
+        norm.includes('RECURSO ORDINARIO') ||
+        norm.includes('AGRAVO DE PETICAO') ||
+        norm.includes('RECURSO') ||
+        norm.includes('CONTRARRAZOES') ||
+        norm.includes('INICIAL') ||
+        norm.includes('CONTEST')
+    ) return 2;
+
+    // Agravo genérico sem qualificador cai na Fase 1 (Escopo)
+    if (norm.includes('AGRAVO')) return 1;
+
+    return 4; // Fase 4: Validação / Provas de Pressupostos (Padrão)
 }
 
 /**
@@ -4250,7 +4302,7 @@ window.encerrarContinuacaoExtracao = function(topicoId, docTipo, segmento = null
     });
 };
 
-async function salvarAnotacao(tipo, conteudo, documento, polo, topicoId, comentario = '', targetParentIndex = null, anchorPageOverride = null, vicioAlegado = null) {
+async function salvarAnotacao(tipo, conteudo, documento, polo, topicoId, comentario = '', targetParentIndex = null, anchorPageOverride = null, vicioAlegado = null, docBase = null) {
     const capturedHighlights = (tipo === 'texto' || tipo === 'imagem') && _tempHighlightState.rects 
         ? structuredClone(_tempHighlightState.rects) : null;
     const capturedPagina = _tempHighlightState.paginaFisica;
@@ -4282,28 +4334,36 @@ async function salvarAnotacao(tipo, conteudo, documento, polo, topicoId, comenta
             }
         }
     }
-    
+
+    const docBaseEfetivo = (docBase && docBase !== documento) ? docBase : null;
+    const faseNova = identificarFaseMetodologica(documento, docBaseEfetivo);
+
     const novaExtracao = {
         uuid: 'id-' + Math.random().toString(36).substr(2, 9) + '-' + Date.now().toString(36),
         tipo,
         documento,
         polo,
-        pagina: rotuloPaginaFinal, 
-        paginaFisica: pageTarget, 
+        fase: faseNova,
+        pagina: rotuloPaginaFinal,
+        paginaFisica: pageTarget,
         timestamp: Date.now(),
         conteudo: conteudo,
         pjeId: metaDaPagina.pjeId,
         comentario: comentario
     };
 
+    // Gravado antes da bifurcação Agrupar / Nova Ideia: preserva docBase também em itensCorrelacionados
+    if (docBaseEfetivo) {
+        novaExtracao.docBase = docBaseEfetivo;
+    }
+
     if (capturedHighlights) novaExtracao.highlightRects = capturedHighlights;
-    const faseNova = identificarFaseMetodologica(documento);
 
     if (targetParentIndex !== null && targetParentIndex !== '') {
         const parentNode = topicoAlvo.anotacoes[targetParentIndex];
         if (!parentNode.itensCorrelacionados) parentNode.itensCorrelacionados = [];
         parentNode.itensCorrelacionados.push(novaExtracao);
-        exibirToast(`Item agrupado à Ideia ${parseInt(targetParentIndex) + 1}.`);
+        exibirToast(`Item agrupado à Ideia ${parseInt(targetParentIndex, 10) + 1}.`);
     } else {
         // --- NOVA LÓGICA DE INJEÇÃO E PROPAGAÇÃO DO VÍCIO ---
         if (vicioAlegado) {
@@ -4314,9 +4374,11 @@ async function salvarAnotacao(tipo, conteudo, documento, polo, topicoId, comenta
 
         novaExtracao.subAnotacoes = [];
         novaExtracao.itensCorrelacionados = [];
-        
+
+        const ehChk = (item) => Boolean(item && typeof item.tipo === 'string' && item.tipo.startsWith('checkpoint'));
+
         // Ajuste de Terminologia no Aviso de Pulo Metodológico (Contexto AI)
-        const temFase2 = topicoAlvo.anotacoes.some(a => identificarFaseMetodologica(a.documento) === 2);
+        const temFase2 = topicoAlvo.anotacoes.some(a => !ehChk(a) && identificarFaseMetodologica(a.documento, a.docBase) === 2);
         if (faseNova === 3 && !temFase2) {
             exibirToast("Atenção: Você não extraiu o Recurso Trancado. A IA precisará dele para contexto.", "aviso");
         } else {
@@ -4325,7 +4387,9 @@ async function salvarAnotacao(tipo, conteudo, documento, polo, topicoId, comenta
 
         let insertIndex = topicoAlvo.anotacoes.length;
         for (let i = 0; i < topicoAlvo.anotacoes.length; i++) {
-            if (identificarFaseMetodologica(topicoAlvo.anotacoes[i].documento) > faseNova) {
+            const itemAtual = topicoAlvo.anotacoes[i];
+            if (ehChk(itemAtual)) continue;
+            if (identificarFaseMetodologica(itemAtual.documento, itemAtual.docBase) > faseNova) {
                 insertIndex = i;
                 break;
             }

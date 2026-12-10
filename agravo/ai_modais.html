@@ -38,9 +38,13 @@
     <div id="popup-step-polo" style="display:none;">
         <p class="popup-label">Qualifique o documento:</p>
         <p id="popup-doc-selecionado" class="doc-highlight"></p>
-        <div id="popup-polo-buttons-container" style="display:flex; flex-direction:column; gap:6px;"></div>
+        <div id="popup-polo-buttons-container"
+             class="polo-step-container"
+             role="group"
+             aria-label="Origem ou parte vinculada ao documento"></div>
     </div>
 </div>
+<datalist id="datalist-docs-manuais"></datalist>
 
 <!-- MENU CONTEXTUAL DA ANOTAÇÃO -->
 <div id="annotation-context-menu" class="annotation-context-menu">
@@ -179,7 +183,10 @@
     <div id="wizard-step-polo" style="display:none;">
         <p class="popup-label">Qualifique o documento:</p>
         <p id="wizard-doc-selecionado" class="doc-highlight"></p>
-        <div id="wizard-polo-buttons-container" style="display:flex; flex-direction:column; gap:6px;"></div>
+        <div id="wizard-polo-buttons-container"
+             class="polo-step-container"
+             role="group"
+             aria-label="Origem ou parte vinculada ao documento"></div>
     </div>
 </div>
 

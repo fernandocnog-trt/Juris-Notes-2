@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * ai_export-manager.js — v7.2 (Asset ?v=1.5.0) Protocolo Editorial JN-5.0 (Agravo de Instrumento)
+ * ai_export-manager.js — v7.3 (Asset ?v=1.6.0) Protocolo Editorial JN-5.0 (Agravo de Instrumento)
  * Módulo Orquestrador de Payload Estruturado para Modelos de Linguagem (LLM)
  * ============================================================================
  */
@@ -214,34 +214,180 @@ window.ExportManager = (function () {
             .replace(/(^|[.!?\n])\s*(nova\s+)?instru[çc][aã]o\s*:/gim, '$1 [FILTRADO]:');
     }
 
+    const FALLBACK_FASES_METODOLOGICAS = Object.freeze({
+        1: 'Fase 1 — Escopo (Agravo e Contraminuta)',
+        2: 'Fase 2 — Provocação (Recurso Originário Trancado)',
+        3: 'Fase 3 — Decisão (Denegatória / Admissibilidade)',
+        4: 'Fase 4 — Validação (Provas de Pressupostos)'
+    });
+
+    function _normalizarChaveTexto(str) {
+        return String(str || '')
+            .trim()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toUpperCase();
+    }
+
+    function _resolverEntradaCatalogo(item) {
+        if (window.DocCatalog && typeof window.DocCatalog.resolver === 'function') {
+            return window.DocCatalog.resolver(item);
+        }
+        const mapa = _obterMapaDocConfig();
+        if (item?.docBase) {
+            const porBase = mapa.get(String(item.docBase).trim().toUpperCase());
+            if (porBase) return porBase;
+        }
+        if (item?.documento) {
+            return mapa.get(String(item.documento).trim().toUpperCase()) || null;
+        }
+        return null;
+    }
+
+    /**
+     * Precedência dinâmica-primeiro: garante que evoluções no catálogo e backups legados
+     * sejam sempre classificados pela regra vigente do AI (item.fase entra apenas como último recurso).
+     */
+    function _resolverFaseContexto(item) {
+        let faseNum = null;
+
+        if (typeof window.identificarFaseMetodologica === 'function') {
+            faseNum = window.identificarFaseMetodologica(item?.documento, item?.docBase);
+        }
+        if (!faseNum) {
+            faseNum = _resolverEntradaCatalogo(item)?.fase || null;
+        }
+        if (!faseNum && Number.isInteger(item?.fase) && item.fase >= 1 && item.fase <= 4) {
+            faseNum = item.fase;
+        }
+
+        const faseFinal = (Number.isInteger(faseNum) && faseNum >= 1 && faseNum <= 4) ? faseNum : 4;
+        return window.DocCatalog?.obterRotuloFase?.(faseFinal)
+            || FALLBACK_FASES_METODOLOGICAS[faseFinal]
+            || FALLBACK_FASES_METODOLOGICAS[4];
+    }
+
+    function _formatarPoloExportacao(polo) {
+        const limpo = String(polo || '').trim();
+        if (!limpo) {
+            return {
+                contexto: 'Neutro (sem parte vinculada)',
+                sufixoLabel: ''
+            };
+        }
+        const seguro = _sanitizarContraInjecao(limpo);
+        return {
+            contexto: seguro,
+            sufixoLabel: ` (${seguro})`
+        };
+    }
+
+    /**
+     * Detecta se o Agravo de Instrumento tramita na Fase de Execução (ex.: Agravo de Petição trancado,
+     * polos Exequente/Executada ou peças típicas da execução), ignorando checkpoints.
+     */
+    function _inferirContextoExecucaoAI(anotacoes) {
+        const todosItens = (anotacoes || []).flatMap(an => {
+            if (!an || _ehCheckpoint(an)) return [];
+            const itens = [an];
+            if (Array.isArray(an.itensCorrelacionados)) {
+                itens.push(...an.itensCorrelacionados.filter(ic => ic && !_ehCheckpoint(ic)));
+            }
+            return itens;
+        });
+
+        const termosExecucaoNorm = [
+            'AGRAVO DE PETICAO',
+            'EXECUCAO',
+            'PENHORA',
+            'LIQUIDACAO',
+            'GARANTIA DO JUIZO',
+            'EMBARGOS A EXECUCAO',
+            'CALCULOS'
+        ];
+
+        return todosItens.some(item => {
+            const entradaDoc = _resolverEntradaCatalogo(item);
+            if (entradaDoc?.isExecucao) return true;
+
+            const entradaPolo = window.DocCatalog?.resolverPolo?.(item.polo);
+            if (entradaPolo?.isExecucao) return true;
+
+            const poloNorm = _normalizarChaveTexto(item.polo);
+            if (
+                poloNorm.includes('EXEQUENTE') ||
+                poloNorm.includes('EXECUTADA') ||
+                poloNorm.includes('EXECUTADO')
+            ) {
+                return true;
+            }
+
+            const docNorm = _normalizarChaveTexto(item.documento);
+            const baseNorm = _normalizarChaveTexto(item.docBase);
+            return termosExecucaoNorm.some(t => docNorm.includes(t) || baseNorm.includes(t));
+        });
+    }
+
     /**
      * Classifica de forma determinística O(1) o estatuto epistemológico do cartão no AI.
      */
     function _obterEstatutoEpistemologico(item) {
-        const docUpper = String(item.documento || '').trim().toUpperCase();
-        const poloUpper = String(item.polo || '').trim().toUpperCase();
+        const docNorm = _normalizarChaveTexto(item?.documento);
+        const poloNorm = _normalizarChaveTexto(item?.polo);
+        const poloCatalog = window.DocCatalog?.resolverPolo?.(item?.polo);
 
-        const mapa = _obterMapaDocConfig();
-        const configEntry = mapa.get(docUpper) || null;
+        const isOficial = Boolean(poloCatalog?.isOficial)
+            || poloNorm.includes('JUIZO')
+            || poloNorm.includes('TRIBUNAL')
+            || poloNorm.includes('SECRETARIA')
+            || poloNorm.includes('AUXILIAR');
+        const isPerito = poloCatalog?.chave === 'perito' || poloNorm.includes('PERITO');
+        const isTerceiro = !isOficial && poloNorm.includes('TERCEIRO');
+        const isSemPolo = poloNorm === '';
+
+        const configEntry = _resolverEntradaCatalogo(item);
         let natureza = configEntry ? configEntry.natureza : null;
 
         if (natureza === 'hibrido_polo') {
-            if (poloUpper.includes('JUÍZO') || poloUpper.includes('TRIBUNAL') || poloUpper.includes('SECRETARIA')) {
-                natureza = 'ato_judicial_oficial';
-            } else {
-                natureza = 'alegacao_postulatoria';
-            }
+            if (isOficial) natureza = 'ato_judicial_oficial';
+            else if (isSemPolo || isPerito || isTerceiro) natureza = 'prova_autos';
+            else natureza = 'alegacao_postulatoria';
         }
 
+        // Fallback seguro (backups legados ou peças manuais sem docBase):
+        // 1. Provas/comprovantes/certidões vencem referências a decisão/recurso no nome
+        // 2. Contraminuta/Contrarrazões vencem Agravo/Recurso
+        // 3. Decisão/Despacho Denegatório vencem Agravo/Recurso
         if (!natureza) {
-            if (docUpper.includes('AGRAVO') || docUpper.includes('RECURSO')) natureza = 'alegacao_recurso';
-            else if (docUpper.includes('CONTRAMINUTA') || docUpper.includes('CONTRARRAZ')) natureza = 'alegacao_contrarrazoes';
-            else if (docUpper.includes('DENEGAT') || docUpper.includes('ADMISSIBILIDADE') || docUpper.includes('MONOCR') || docUpper.includes('ACÓRDÃO') || docUpper.includes('INTERLOCUT') || docUpper.includes('SENTENÇA')) natureza = 'decisao_recorrida';
-            else if (docUpper.includes('CERTID') || docUpper.includes('SECRETARIA') || docUpper.includes('JUÍZO')) natureza = 'ato_judicial_oficial';
-            else if (docUpper.includes('GUIA') || docUpper.includes('COMPROVANTE') || docUpper.includes('PROCURA') || docUpper.startsWith('DOCUMENTO:') || docUpper.includes('PROVA DOCUMENTAL') || item.tipo === 'audio') natureza = 'prova_autos';
-            else if (docUpper.includes('MANIFESTA')) natureza = 'alegacao_postulatoria';
-            else if (poloUpper.includes('JUÍZO') || poloUpper.includes('SECRETARIA') || poloUpper.includes('TRIBUNAL')) natureza = 'ato_judicial_oficial';
-            else natureza = 'prova_autos';
+            if (
+                docNorm.startsWith('DOCUMENTO:') || docNorm.includes('PROVA DOCUMENTAL') ||
+                docNorm.includes('GUIA') || docNorm.includes('COMPROVANTE') ||
+                docNorm.includes('PROCURA') || docNorm.includes('SUBSTABELECIMENTO') ||
+                item?.tipo === 'audio'
+            ) {
+                natureza = 'prova_autos';
+            } else if (docNorm.includes('CERTID') || docNorm.includes('SECRETARIA')) {
+                natureza = 'ato_judicial_oficial';
+            } else if (docNorm.includes('CONTRAMINUTA') || docNorm.includes('CONTRARRAZ')) {
+                natureza = 'alegacao_contrarrazoes';
+            } else if (docNorm.includes('MANIFESTA')) {
+                if (isOficial) natureza = 'ato_judicial_oficial';
+                else if (isSemPolo || isPerito || isTerceiro) natureza = 'prova_autos';
+                else natureza = 'alegacao_postulatoria';
+            } else if (
+                docNorm.includes('DENEGAT') || docNorm.includes('ADMISSIBILIDADE') ||
+                docNorm.includes('MONOCR') || docNorm.includes('ACORDAO') ||
+                docNorm.includes('INTERLOCUT') || docNorm.includes('SENTENCA') ||
+                docNorm.includes('DECISAO')
+            ) {
+                natureza = 'decisao_recorrida';
+            } else if (docNorm.includes('AGRAVO') || docNorm.includes('RECURSO')) {
+                natureza = 'alegacao_recurso';
+            } else if (isOficial || docNorm.includes('JUIZO') || docNorm.includes('DESPACHO')) {
+                natureza = 'ato_judicial_oficial';
+            } else {
+                natureza = 'prova_autos';
+            }
         }
 
         const mapaCodigos = {
@@ -769,12 +915,13 @@ window.ExportManager = (function () {
                     blocoCard.push(`[MODALIDADE DE ÓBICE]: ${_escapeXmlAttr(an.vicio || topico.vicio)}`);
                 }
 
-                const faseContexto = an.fase || an.documento || 'Não especificado';
-                const poloContexto = an.polo || 'N/A';
-                blocoCard.push(`<contexto_processual>\nFase: ${faseContexto} | Origem Documento: ${poloContexto} | Ref: ${refCitacao} | Estatuto: ${estatutoMestre}\n</contexto_processual>\n`);
+                const docMestreSeguro = _sanitizarContraInjecao(an.documento || 'Comprovante');
+                const poloMestreInfo = _formatarPoloExportacao(an.polo);
+                const faseContexto = _sanitizarContraInjecao(_resolverFaseContexto(an));
+                blocoCard.push(`<contexto_processual>\nFase: ${faseContexto} | Polo/Origem: ${poloMestreInfo.contexto} | Ref: ${refCitacao} | Estatuto: ${estatutoMestre}\n</contexto_processual>\n`);
 
                 const linhasContexto = ['<contexto_processual_nao_vinculante>'];
-                const docLabel = `**[ESTATUTO: ${estatutoMestre}] [${an.documento || 'Comprovante'}] (${an.polo || 'Sem polo'}) ${refCitacao}:**`;
+                const docLabel = `**[ESTATUTO: ${estatutoMestre}] [${docMestreSeguro}]${poloMestreInfo.sufixoLabel} ${refCitacao}:**`;
 
                 if (an.tipo === 'texto') {
                     linhasContexto.push(`- ${docLabel} ${_safeMD(_sanitizarContraInjecao(an.conteudo), ' ')}`);
@@ -803,7 +950,9 @@ window.ExportManager = (function () {
                         const numSub = corrIdx + 1;
                         const cRefCitacao = _formatarCitacaoOficial(corr.pjeId, corr.pagina);
                         const estatutoCorr = _obterEstatutoEpistemologico(corr);
-                        const cDocLabel = `  [CONFRONTO DIRETO ${numSub} — ESTATUTO: ${estatutoCorr}]: [${corr.documento || 'Doc'}] (${corr.polo || 'Polo'}) ${cRefCitacao}:`;
+                        const cDocSeguro = _sanitizarContraInjecao(corr.documento || 'Doc');
+                        const cPoloInfo = _formatarPoloExportacao(corr.polo);
+                        const cDocLabel = `  [CONFRONTO DIRETO ${numSub} — ESTATUTO: ${estatutoCorr}]: [${cDocSeguro}]${cPoloInfo.sufixoLabel} ${cRefCitacao}:`;
 
                         if (corr.tipo === 'texto') {
                             linhasContexto.push(`${cDocLabel} ${_safeMD(_sanitizarContraInjecao(corr.conteudo || ''), ' ')}`);
@@ -870,10 +1019,15 @@ window.ExportManager = (function () {
                 ? 'Embargos de Declaração'
                 : (moduleContext === 'RO' ? 'Recurso Ordinário' : 'Agravo de Instrumento');
 
+            const isExecucaoAI = (moduleContext === 'AI') && _inferirContextoExecucaoAI(anotacoes);
+            const diretrizCognitivaFinal = isExecucaoAI
+                ? `${config.diretrizIA} ATENÇÃO — FASE DE EXECUÇÃO (AGRAVO DE PETIÇÃO TRANCADO): além de tempestividade, representação e adequação, verifique estritamente os pressupostos específicos da fase executória, em especial a garantia integral do juízo e a delimitação justificada de matérias e valores (art. 897, § 1º, da CLT), respeitando os limites da coisa julgada e da preclusão. Atos de "Juízo / Tribunal", "Secretaria" ou "Auxiliar da Justiça" possuem presunção de veracidade.`
+                : config.diretrizIA;
+
             partesDoc.push([
                 '<roteiro_diretor_llm>',
-                `  <incidente_processual>${nomeIncidente}</incidente_processual>`,
-                `  <diretriz_cognitiva_vinculante>${config.diretrizIA}</diretriz_cognitiva_vinculante>`,
+                `  <incidente_processual>${nomeIncidente}${isExecucaoAI ? ' (Fase de Execução)' : ''}</incidente_processual>`,
+                `  <diretriz_cognitiva_vinculante>${diretrizCognitivaFinal}</diretriz_cognitiva_vinculante>`,
                 '</roteiro_diretor_llm>\n'
             ].join('\n'));
 
