@@ -1,21 +1,109 @@
 /*
- * JurisEditor (Módulo AI) — Motor de edição visual (WYSIWYG)
+ * JurisEditor (Módulo AI) — Motor de edição visual (WYSIWYG) multi-instância e conversão bidirecional
+ * Formato interno de armazenamento (o que vai para o banco/JSON):
+ *   **negrito**, *itálico*, [[u]]sublinhado[[/u]], [[size:1]]...[[/size]], [[size:2]]...[[/size]]
  */
 window.JurisEditor = (function () {
+    'use strict';
 
-    const editorEl = () => document.getElementById('edit-text-input');
+    const DEFAULT_EDITOR_ID = 'edit-text-input';
+    const _boundEditors = new WeakSet();
+    const _lastRanges = new WeakMap();
+    let _selectionListenerBound = false;
 
-    function init() {
-        const el = editorEl();
-        if (!el) return;
-        el.addEventListener('input', _atualizarEstadoVazio);
-        el.addEventListener('paste', _interceptarColagem);
-        el.addEventListener('keydown', _atalhosTeclado);
-        _atualizarEstadoVazio(); 
+    function _resolverEl(targetRef) {
+        if (!targetRef) return document.getElementById(DEFAULT_EDITOR_ID);
+        if (targetRef instanceof HTMLElement) return targetRef;
+        if (typeof targetRef === 'string') return document.getElementById(targetRef);
+        return document.getElementById(DEFAULT_EDITOR_ID);
     }
 
-    function _atualizarEstadoVazio() {
-        const el = editorEl();
+    function _limparEscapeMd(str) {
+        return window.JurisUtils?.limparEscapeMarkdown
+            ? window.JurisUtils.limparEscapeMarkdown(str)
+            : String(str || '');
+    }
+
+    function _salvarSelecaoSeContida(el) {
+        if (!el || !el.isConnected) return;
+        const sel = window.getSelection();
+        if (!sel || !sel.rangeCount) return;
+        const range = sel.getRangeAt(0);
+        if (el.contains(range.commonAncestorContainer)) {
+            _lastRanges.set(el, range.cloneRange());
+        }
+    }
+
+    function _garantirSelecaoNoEditor(el, exigirNaoColapsada = false) {
+        const sel = window.getSelection();
+        if (!sel) return null;
+
+        let range = sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+        if (!range || !el.contains(range.commonAncestorContainer)) {
+            const salvo = _lastRanges.get(el);
+            if (salvo && el.contains(salvo.commonAncestorContainer)) {
+                el.focus();
+                sel.removeAllRanges();
+                sel.addRange(salvo.cloneRange());
+                range = sel.getRangeAt(0);
+            } else {
+                if (exigirNaoColapsada) return null;
+                el.focus();
+                range = sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+                if (!range || !el.contains(range.commonAncestorContainer)) return null;
+            }
+        }
+
+        if (exigirNaoColapsada && range.collapsed) return null;
+        return range;
+    }
+
+    function _garantirListenerGlobalSelecao() {
+        if (_selectionListenerBound) return;
+        _selectionListenerBound = true;
+        document.addEventListener('selectionchange', () => {
+            const sel = window.getSelection();
+            if (!sel || !sel.rangeCount) return;
+            const node = sel.getRangeAt(0).commonAncestorContainer;
+            const host = node.nodeType === Node.ELEMENT_NODE
+                ? node.closest('[contenteditable="true"]')
+                : node.parentElement?.closest('[contenteditable="true"]');
+            if (host && _boundEditors.has(host)) {
+                _lastRanges.set(host, sel.getRangeAt(0).cloneRange());
+            }
+        });
+    }
+
+    /* ---------- Ciclo de vida ---------- */
+
+    function init() {
+        bind(DEFAULT_EDITOR_ID);
+    }
+
+    function bind(targetRef) {
+        const el = _resolverEl(targetRef);
+        if (!el) return null;
+
+        _garantirListenerGlobalSelecao();
+
+        if (_boundEditors.has(el)) {
+            _atualizarEstadoVazio(el);
+            return el;
+        }
+
+        el.addEventListener('input', () => _atualizarEstadoVazio(el));
+        el.addEventListener('keyup', () => _salvarSelecaoSeContida(el));
+        el.addEventListener('mouseup', () => _salvarSelecaoSeContida(el));
+        el.addEventListener('paste', (e) => _interceptarColagem(e, el));
+        el.addEventListener('keydown', (e) => _atalhosTeclado(e, el));
+
+        _boundEditors.add(el);
+        _atualizarEstadoVazio(el);
+        return el;
+    }
+
+    function _atualizarEstadoVazio(targetRef) {
+        const el = _resolverEl(targetRef);
         if (!el) return;
         if (el.innerText.trim() === '') {
             el.innerHTML = '';
@@ -25,60 +113,153 @@ window.JurisEditor = (function () {
         }
     }
 
-    function _atalhosTeclado(e) {
+    function _atalhosTeclado(e, el) {
         if (!(e.ctrlKey || e.metaKey)) return;
         const k = e.key.toLowerCase();
-        if (k === 'b') { e.preventDefault(); formatar('bold'); }
-        if (k === 'i') { e.preventDefault(); formatar('italic'); }
-        if (k === 'u') { e.preventDefault(); formatar('underline'); }
+        if (k === 'b') { e.preventDefault(); formatar('bold', el); }
+        if (k === 'i') { e.preventDefault(); formatar('italic', el); }
+        if (k === 'u') { e.preventDefault(); formatar('underline', el); }
     }
 
-    function formatar(comando) {
+    /* ---------- Formatação ---------- */
+
+    function formatar(comando, targetRef) {
+        const el = _resolverEl(targetRef);
+        if (!el) return;
+
+        const range = _garantirSelecaoNoEditor(el, false);
+        if (!range) return;
+
+        try { document.execCommand('styleWithCSS', false, false); } catch (_) {}
         document.execCommand(comando, false, null);
-        editorEl().focus();
-        _atualizarEstadoVazio();
+        _salvarSelecaoSeContida(el);
+        el.focus();
+        _atualizarEstadoVazio(el);
     }
 
-    function aplicarTamanho(classeTamanho) {
-        const sel = window.getSelection();
-        if (!sel.rangeCount) return;
-        const range = sel.getRangeAt(0);
-        if (range.collapsed) return;
+    function aplicarTamanho(classeTamanho, targetRef) {
+        const el = _resolverEl(targetRef);
+        if (!el) return;
+
+        const range = _garantirSelecaoNoEditor(el, true);
+        if (!range) return;
 
         const span = document.createElement('span');
         span.className = classeTamanho;
 
-        try {
-            range.surroundContents(span);
-        } catch (err) {
+        const ancestorEl = range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
+            ? range.commonAncestorContainer
+            : range.commonAncestorContainer.parentElement;
+        const parentSizeSpan = ancestorEl?.closest('span.txt-largo-1, span.txt-largo-2');
+
+        if (parentSizeSpan && el.contains(parentSizeSpan)) {
+            const clsAntiga = parentSizeSpan.classList.contains('txt-largo-2') ? 'txt-largo-2' : 'txt-largo-1';
+            const afterRange = document.createRange();
+            afterRange.setStart(range.endContainer, range.endOffset);
+            afterRange.setEnd(parentSizeSpan, parentSizeSpan.childNodes.length);
+
+            const fragDepois = afterRange.extractContents();
+            const fragMeio = range.extractContents();
+            fragMeio.querySelectorAll('span.txt-largo-1, span.txt-largo-2').forEach(inner => {
+                inner.replaceWith(...inner.childNodes);
+            });
+            span.appendChild(fragMeio);
+
+            const fragFinal = document.createDocumentFragment();
+            if (parentSizeSpan.textContent.length > 0 || parentSizeSpan.querySelector('br')) {
+                const spanAntes = document.createElement('span');
+                spanAntes.className = clsAntiga;
+                while (parentSizeSpan.firstChild) spanAntes.appendChild(parentSizeSpan.firstChild);
+                fragFinal.appendChild(spanAntes);
+            }
+            fragFinal.appendChild(span);
+            if (fragDepois.textContent.length > 0 || fragDepois.querySelector('br')) {
+                const spanDepois = document.createElement('span');
+                spanDepois.className = clsAntiga;
+                spanDepois.appendChild(fragDepois);
+                fragFinal.appendChild(spanDepois);
+            }
+            parentSizeSpan.replaceWith(fragFinal);
+        } else {
             const fragment = range.extractContents();
+            fragment.querySelectorAll('span.txt-largo-1, span.txt-largo-2').forEach(inner => {
+                inner.replaceWith(...inner.childNodes);
+            });
             span.appendChild(fragment);
             range.insertNode(span);
         }
 
-        sel.removeAllRanges();
-        const novoRange = document.createRange();
-        novoRange.selectNodeContents(span);
-        sel.addRange(novoRange);
+        const sel = window.getSelection();
+        if (sel) {
+            sel.removeAllRanges();
+            const novoRange = document.createRange();
+            novoRange.selectNodeContents(span);
+            sel.addRange(novoRange);
+            _lastRanges.set(el, novoRange.cloneRange());
+        }
 
-        editorEl().focus();
-        _atualizarEstadoVazio();
+        el.focus();
+        _atualizarEstadoVazio(el);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
     }
 
-    function _interceptarColagem(e) {
+    /* ---------- Colagem externa (Markdown -> Visual) ---------- */
+
+    function _interceptarColagem(e, el) {
         e.preventDefault();
-        const texto = (e.originalEvent || e).clipboardData.getData('text/plain');
+        let texto = (e.originalEvent || e).clipboardData.getData('text/plain');
+        texto = _limparEscapeMd(texto);
         const htmlSeguro = markdownParaHtml(texto);
         document.execCommand('insertHTML', false, htmlSeguro);
-        _atualizarEstadoVazio();
+        _salvarSelecaoSeContida(el);
+        _atualizarEstadoVazio(el);
     }
 
-    function _normalizarDOM(html) {
-        const temp = document.createElement('div');
-        temp.innerHTML = html;
+    /* ---------- Normalização Segura via DOMParser Inerte ---------- */
 
-        temp.querySelectorAll('span').forEach(span => {
-            if (span.classList.contains('txt-largo-1') || span.classList.contains('txt-largo-2')) return;
+    function _normalizarDOM(html, opcoes = {}) {
+        const parsed = new DOMParser().parseFromString(String(html || ''), 'text/html');
+        const root = parsed.body;
+        if (!root) return '';
+
+        root.querySelectorAll('script, style, iframe, object, embed, img, svg').forEach(el => el.remove());
+
+        if (opcoes.achatarEstruturasComplexas) {
+            root.querySelectorAll('table').forEach(table => {
+                const linhas = Array.from(table.querySelectorAll('tr'))
+                    .map(tr => Array.from(tr.querySelectorAll('th, td'))
+                        .map(cell => (cell.textContent || '').replace(/\s+/g, ' ').trim())
+                        .filter(Boolean)
+                        .join(' | '))
+                    .filter(Boolean);
+                const p = parsed.createElement('p');
+                p.textContent = linhas.join('\n');
+                table.replaceWith(p);
+            });
+
+            root.querySelectorAll('a[href]').forEach(a => {
+                const texto = (a.textContent || '').trim();
+                const href = (a.getAttribute('href') || '').trim();
+                const rep = /^https?:\/\//i.test(href) && href !== texto
+                    ? `${texto} (${href})`
+                    : texto;
+                a.replaceWith(parsed.createTextNode(rep));
+            });
+        }
+
+        root.querySelectorAll('b, strong, i, em, u').forEach(inlineEl => {
+            if (inlineEl.textContent === '' && !inlineEl.querySelector('br')) {
+                inlineEl.remove();
+            }
+        });
+
+        root.querySelectorAll('span').forEach(span => {
+            if (span.classList.contains('txt-largo-1') || span.classList.contains('txt-largo-2')) {
+                if (span.parentElement?.closest('span.txt-largo-1, span.txt-largo-2')) {
+                    span.replaceWith(...span.childNodes);
+                }
+                return;
+            }
 
             const cs = span.style;
             const isBold = cs.fontWeight === 'bold' || cs.fontWeight === 'bolder' || parseInt(cs.fontWeight, 10) >= 600;
@@ -86,48 +267,75 @@ window.JurisEditor = (function () {
             const isUnderline = (cs.textDecorationLine || cs.textDecoration || '').includes('underline');
 
             if (isBold || isItalic || isUnderline) {
-                let node = document.createDocumentFragment();
+                let node = parsed.createDocumentFragment();
                 while (span.firstChild) node.appendChild(span.firstChild);
 
-                if (isUnderline) { const u = document.createElement('u'); u.appendChild(node); node = u; }
-                if (isItalic)    { const i = document.createElement('i'); i.appendChild(node); node = i; }
-                if (isBold)      { const b = document.createElement('b'); b.appendChild(node); node = b; }
+                if (isUnderline) { const u = parsed.createElement('u'); u.appendChild(node); node = u; }
+                if (isItalic)    { const i = parsed.createElement('i'); i.appendChild(node); node = i; }
+                if (isBold)      { const b = parsed.createElement('b'); b.appendChild(node); node = b; }
 
                 span.replaceWith(node);
                 return;
             }
 
-            if (!span.className && !span.getAttribute('style')) {
-                span.replaceWith(...span.childNodes);
-            }
+            span.replaceWith(...span.childNodes);
         });
-        return temp.innerHTML;
+
+        return root.innerHTML;
     }
 
-    function htmlParaMarkdown(html) {
-        let md = _normalizarDOM(html);
-        md = md.replace(/<div>/gi, '\n').replace(/<\/div>/gi, '');
-        md = md.replace(/<p>/gi, '\n').replace(/<\/p>/gi, '');
+    /* ---------- Conversores: HTML visível <-> formato interno ---------- */
+
+    function _htmlNormalizadoParaMarkdown(htmlNorm) {
+        let md = htmlNorm;
+
+        md = md.replace(/<h[1-6][^>]*>/gi, '\n**').replace(/<\/h[1-6]>/gi, '**\n');
+        md = md.replace(/<li[^>]*>/gi, '\n- ').replace(/<\/li>/gi, '');
+        md = md.replace(/<\/?(ul|ol)[^>]*>/gi, '\n');
+        md = md.replace(/<div[^>]*>/gi, '\n').replace(/<\/div>/gi, '');
+        md = md.replace(/<p[^>]*>/gi, '\n').replace(/<\/p>/gi, '\n');
         md = md.replace(/<br\s*[\/]?>/gi, '\n');
+
         md = md.replace(/<span[^>]*class="[^"]*\btxt-largo-1\b[^"]*"[^>]*>/gi, '[[size:1]]');
         md = md.replace(/<span[^>]*class="[^"]*\btxt-largo-2\b[^"]*"[^>]*>/gi, '[[size:2]]');
         md = md.replace(/<\/span>/gi, '[[/size]]');
+
         md = md.replace(/<(b|strong)[^>]*>/gi, '**').replace(/<\/(b|strong)>/gi, '**');
         md = md.replace(/<(i|em)[^>]*>/gi, '*').replace(/<\/(i|em)>/gi, '*');
         md = md.replace(/<u[^>]*>/gi, '[[u]]').replace(/<\/u>/gi, '[[/u]]');
+
         md = md.replace(/<[^>]*>/gm, '');
-        return md.trim();
+
+        const dec = new DOMParser().parseFromString(md, 'text/html').body?.textContent ?? md;
+        return dec
+            .replace(/\u00A0/g, ' ')
+            .replace(/\n{3,}/g, '\n\n')
+            .trim();
+    }
+
+    function htmlParaMarkdown(html) {
+        const norm = _normalizarDOM(html, { achatarEstruturasComplexas: false });
+        return _htmlNormalizadoParaMarkdown(norm);
+    }
+
+    function htmlExternoParaMarkdown(html) {
+        const norm = _normalizarDOM(html, { achatarEstruturasComplexas: true });
+        return _htmlNormalizadoParaMarkdown(norm);
     }
 
     function markdownParaHtml(md) {
         if (!md) return '';
-        let html = md.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+        let mdLimpo = _limparEscapeMd(md);
+        let html = mdLimpo.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
         html = html.replace(/\*\*([\s\S]+?)\*\*/g, '<b>$1</b>');
         html = html.replace(/\*([\s\S]+?)\*/g, '<i>$1</i>');
         html = html.replace(/\[\[u\]\]([\s\S]*?)\[\[\/u\]\]/g, '<u>$1</u>');
         html = html.replace(/\[\[size:1\]\]([\s\S]*?)\[\[\/size\]\]/g, '<span class="txt-largo-1">$1</span>');
         html = html.replace(/\[\[size:2\]\]([\s\S]*?)\[\[\/size\]\]/g, '<span class="txt-largo-2">$1</span>');
         html = html.replace(/\n/g, '<br>');
+
         return html;
     }
 
@@ -138,9 +346,13 @@ window.JurisEditor = (function () {
         return md;
     }
 
-    async function copiarComo(formato) {
-        const el = editorEl();
+    /* ---------- Cópia dupla ---------- */
+
+    async function copiarComo(formato, targetRef) {
+        const el = _resolverEl(targetRef);
+        if (!el) return;
         const conteudoHtml = el.innerHTML;
+
         if (formato === 'html') {
             const bancoMd = htmlParaMarkdown(conteudoHtml);
             try {
@@ -150,17 +362,29 @@ window.JurisEditor = (function () {
                         'text/plain': new Blob([_bancoParaMarkdownExterno(bancoMd)], { type: 'text/plain' })
                     })
                 ]);
-                exibirToast('Texto formatado copiado!', 'sucesso');
+                window.exibirToast?.('Texto formatado copiado!', 'sucesso');
             } catch (e) {
-                exibirToast('Não foi possível copiar o texto formatado.', 'erro');
+                window.exibirToast?.('Não foi possível copiar o texto formatado.', 'erro');
             }
         } else {
             const md = _bancoParaMarkdownExterno(htmlParaMarkdown(conteudoHtml));
-            navigator.clipboard.writeText(md).then(() => exibirToast('Markdown copiado para IA!', 'sucesso'));
+            navigator.clipboard.writeText(md).then(() => {
+                window.exibirToast?.('Markdown copiado para IA!', 'sucesso');
+            });
         }
     }
 
-    return { init, formatar, aplicarTamanho, copiarComo, htmlParaMarkdown, markdownParaHtml };
+    return {
+        init,
+        bind,
+        atualizarEstadoVazio: _atualizarEstadoVazio,
+        formatar,
+        aplicarTamanho,
+        copiarComo,
+        htmlParaMarkdown,
+        htmlExternoParaMarkdown,
+        markdownParaHtml
+    };
 })();
 
 document.addEventListener('DOMContentLoaded', () => {

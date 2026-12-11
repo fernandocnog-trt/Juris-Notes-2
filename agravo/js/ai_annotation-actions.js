@@ -122,15 +122,17 @@ function definirIntencaoSubAnotacao(intencaoStr) {
         }
     });
     
-    const rotulos = { 
-        'comando': 'Comando Direto', 
-        'texto': 'Texto Fixo', 
-        'nota': 'Nota Oculta', 
+    const rotulos = {
+        'comando': 'Comando Direto',
+        'texto': 'Texto Fixo',
+        'nota': 'Nota Oculta',
         'premissa': 'Premissa Padrão',
         'veredito': 'Veredito / Conclusão',
         'fundamentacao': 'Lei Seca',
-        'refutacao': 'Confirmação de Higidez',
-        'preliminar': 'Filtro / Prejudicial'
+        'refutacao': 'Refutação',
+        'preliminar': 'Filtro / Prejudicial',
+        'jurisprudencia': 'Jurisprudência Exata',
+        'degravacao': 'Degravação Curada'
     };
     exibirToast(`Classificado como: ${rotulos[intencaoStr]}`, 'sucesso');
     document.getElementById('sub-annotation-context-menu').style.display = 'none';
@@ -284,27 +286,10 @@ function fecharModalEdicao(ctx = {}) {
 }
 
 function aplicarNegritoTextarea() {
-    const textarea = document.getElementById('edit-text-input');
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const texto = textarea.value;
-
-    if (start === end) return exibirToast('Selecione um trecho para aplicar o negrito.', 'aviso');
-    
-    // Envolve o texto com asteriscos duplos (Padrão Markdown seguro)
-    const novoTexto = texto.substring(0, start) + '**' + texto.substring(start, end) + '**' + texto.substring(end);
-    textarea.value = novoTexto;
-    textarea.focus();
-    textarea.setSelectionRange(start + 2, end + 2);
-}
-
-// Suporte ao Atalho Ctrl+B
-document.getElementById('edit-text-input').addEventListener('keydown', function(e) {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
-        e.preventDefault();
-        aplicarNegritoTextarea();
+    if (window.JurisEditor && typeof window.JurisEditor.formatar === 'function') {
+        window.JurisEditor.formatar('bold', 'edit-text-input');
     }
-});
+}
 
 function salvarEdicaoTexto() {
     const editor = document.getElementById('edit-text-input');
@@ -1691,10 +1676,12 @@ function exibirTooltipRapido(intencao, event) {
         'comando': { titulo: 'Comando Direto', texto: 'A IA obedecerá a esta ordem exata na hora de redigir.' },
         'texto': { titulo: 'Texto Fixo', texto: 'A IA fará um "copia e cola" desta redação na minuta.' },
         'nota': { titulo: 'Nota Oculta', texto: 'A IA NÃO lerá isso. É apenas um lembrete para você.' },
-        'veredito': { titulo: 'Veredito / Conclusão', texto: 'Força a IA a concluir o tópico recursal com esta decisão.' },
-        'fundamentacao': { titulo: 'Lei Seca', texto: 'A IA fará a transcrição exata da norma e a conectará aos fatos nesta exata posição da narrativa.' },
-        'refutacao': { titulo: 'Confirmação de Higidez', texto: 'A IA usará este argumento para rejeitar o embargo e confirmar que a decisão não tem vícios.' },
-        'preliminar': { titulo: 'Filtro / Prejudicial', texto: 'A IA redigirá este tópico antes de entrar no mérito.' }
+        'veredito': { titulo: 'Veredito / Conclusão', texto: 'Força a IA a concluir a admissibilidade do agravo com este desfecho.' },
+        'fundamentacao': { titulo: 'Lei Seca', texto: 'A IA utilizará esta norma como lastro jurídico integrado à fundamentação.' },
+        'refutacao': { titulo: 'Refutação', texto: 'A IA usará este argumento para rebater frontalmente a tese ou óbice analisado.' },
+        'preliminar': { titulo: 'Filtro / Prejudicial', texto: 'A IA redigirá este ponto logicamente antes dos demais pressupostos.' },
+        'jurisprudencia': { titulo: 'Jurisprudência Exata', texto: 'A IA preservará integralmente o teor literal citado com liberdade de transição.' },
+        'degravacao': { titulo: 'Degravação Curada', texto: 'A IA preservará literalmente a transcrição curada com liberdade de transição.' }
     };
 
     const dados = RESUMOS_IA[intencao];

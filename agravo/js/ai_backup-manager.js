@@ -165,6 +165,10 @@ window.BackupManager = (function () {
         });
         
         // MUDANÇA ARQUITETURAL: Migração de Razões Recursais e Fundamentos para o Topo (v5.0/6.0)
+        // Em backups modernos (>= v7.0 / JN-5.0), preserva nós com intencao === 'veredito' (conclusão vinculante / PangeaGAB)
+        const _versaoBackupNum = parseFloat(String(pacote.metadata?.versaoApp || '0'));
+        const _migrarVereditoLegado = !Number.isFinite(_versaoBackupNum) || _versaoBackupNum < 7.0;
+
         pacote.dados.forEach(topico => {
             // Inicializa propriedades se não existirem
             if (topico.alegacoes === undefined) topico.alegacoes = '';
@@ -185,9 +189,9 @@ window.BackupManager = (function () {
                         extraiuFundamentos.push(sub.texto);
                         return false; // Remove do array original
                     }
-                    // NOVA REGRA: Mover veredito e apagar o nó de origem
-                    if (sub.intencao === 'veredito') {
-                        if (!topico.veredito) topico.veredito = sub.texto; 
+                    // Migração legada (pré-v7.0): promove veredito antigo para o topo sem apagar vereditos JN-5.0
+                    if (sub.intencao === 'veredito' && _migrarVereditoLegado) {
+                        if (!topico.veredito) topico.veredito = sub.texto;
                         return false;
                     }
                     return true; // Mantém as outras intenções
