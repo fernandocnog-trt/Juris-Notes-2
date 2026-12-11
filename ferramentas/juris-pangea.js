@@ -56,21 +56,24 @@ const MODULE_PROFILES = Object.freeze({
         topicoTitulo: 'Tópico Recursal',
         alegacoesCurto: 'Razões',
         alegacoesLongo: 'Razões Recursais',
-        fundamentosCurto: 'Sentença'
+        fundamentosCurto: 'Sentença',
+        pecaMinuta: 'minuta de acórdão'
     }),
     ed: Object.freeze({
         topicoLongo: 'tópico de embargos',
         topicoTitulo: 'Tópico de Embargos',
         alegacoesCurto: 'Vício Alegado',
         alegacoesLongo: 'Vício Alegado',
-        fundamentosCurto: 'Decisão Embargada'
+        fundamentosCurto: 'Decisão Embargada',
+        pecaMinuta: 'decisão de embargos de declaração'
     }),
     ai: Object.freeze({
         topicoLongo: 'tópico do agravo',
         topicoTitulo: 'Tópico do Agravo',
         alegacoesCurto: 'Fundamentos do Agravo',
         alegacoesLongo: 'Fundamentos do Agravo',
-        fundamentosCurto: 'Despacho Denegatório'
+        fundamentosCurto: 'Despacho Denegatório',
+        pecaMinuta: 'decisão de agravo de instrumento'
     })
 });
 
@@ -359,6 +362,9 @@ function renderList(items, contentMatchIds = null) {
                     </button>
                     <button type="button" class="pg-icon-btn pg-view" data-action="view" title="Visualizar modelo completo">
                         <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                    </button>
+                    <button type="button" class="pg-icon-btn pg-insert" data-action="insert" title="Incorporar nas Anotações como Nó de Ideia">
+                        <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="12" y1="18" x2="12" y2="12"></line><line x1="9" y1="15" x2="15" y2="15"></line></svg>
                     </button>
                     <button type="button" class="pg-icon-btn pg-copy" data-action="copy" title="Copiar modelo (Shift+Clique inclui a Questão)">
                         <svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
@@ -1247,6 +1253,709 @@ async function executarBuscaInteligente() {
     }
 }
 
+/* ================================================
+   MODAL 4 — INCORPORAÇÃO DE MODELO COMO NÓ DE IDEIA (WIZARD 2 PASSOS)
+   ================================================ */
+const INSERT_MODAL_BACKDROP_ID = 'pangea-insert';
+const REGEX_MARKUP_INTERNO_PG = /\[\[(?:\/?u|\/?size(?::\d)?)\]\]/gi;
+const REGEX_LINK_MD_PG = /\[([^\]]+)\]\(([^)]+)\)/g;
+const REGEX_LACUNAS_CURADAS = /(?:\[(?:\.{2,3}|…|\s*|[A-ZÀ-Ú][A-ZÀ-Ú0-9 _\/\-]{1,30})\]|_{3,}|\bX{3,}\b|<\s*[A-ZÀ-Ú][A-ZÀ-Ú0-9 _\/\-]{1,30}\s*>|\b(?:fls?|Id)\.?\s*(?:_{2,}|\[…\]|\[\.{2,3}\]))/g;
+
+function montarPromptCompactoPangea() {
+    const perfil = obterPerfilModulo();
+    return `Incorpore na fundamentação da ${perfil.pecaMinuta} o modelo abaixo como texto fixo (sem aspas ou paráfrase), preenchendo eventuais lacunas exclusivamente com dados comprovados nos autos:`;
+}
+
+function analisarLacunasModelo(textoMd) {
+    // Passo 1 e 2: remove sintaxe proprietária [[u]]/[[size]] e links Markdown antes da análise
+    const limpo = String(textoMd || '')
+        .replace(REGEX_MARKUP_INTERNO_PG, '')
+        .replace(REGEX_LINK_MD_PG, '$1');
+
+    const matches = limpo.match(REGEX_LACUNAS_CURADAS) || [];
+    const unicos = Array.from(new Set(matches.map(m => m.trim()).filter(Boolean)));
+    return {
+        count: matches.length,
+        amostras: unicos.slice(0, 4)
+    };
+}
+
+function _criarEstadoInicialInsert() {
+    return {
+        model: null,
+        textoModeloBaseMd: '',
+        mode: 'auto',
+        step: 1,
+        isInserting: false,
+        manualIntentTouched: false,
+        destData: null,
+        triggerEl: null,
+        openedFromView: false
+    };
+}
+
+let insertState = _criarEstadoInicialInsert();
+
+function extrairMarkdownInicialModelo(model) {
+    if (!model) return '';
+    if (model.teseHtml) {
+        if (window.JurisEditor && typeof window.JurisEditor.htmlExternoParaMarkdown === 'function') {
+            const convertido = window.JurisEditor.htmlExternoParaMarkdown(model.teseHtml);
+            if (convertido) return convertido;
+        } else if (window.JurisEditor && typeof window.JurisEditor.htmlParaMarkdown === 'function') {
+            const convertido = window.JurisEditor.htmlParaMarkdown(model.teseHtml);
+            if (convertido) return convertido;
+        }
+    }
+    return String(model.tese || '').replace(/\r\n?/g, '\n').trim();
+}
+
+function renderizarMarkdownSeguroLocal(md) {
+    if (window.JurisEditor && typeof window.JurisEditor.markdownParaHtml === 'function') {
+        return window.JurisEditor.markdownParaHtml(md);
+    }
+    return escapeHtml(md).replace(/\n/g, '<br>');
+}
+
+function obterTextoAtualDoEditor() {
+    const editorEl = getEl('pg-insert-rich-editor');
+    if (!editorEl) return insertState.textoModeloBaseMd;
+    if (window.JurisEditor && typeof window.JurisEditor.htmlParaMarkdown === 'function') {
+        return window.JurisEditor.htmlParaMarkdown(editorEl.innerHTML);
+    }
+    return (editorEl.innerText || '').trim();
+}
+
+function verificarRascunhoAlterado() {
+    if (!insertState.model) return false;
+    const promptVal = (getEl('pg-manual-prompt-input')?.value || '').trim();
+    const textoAtual = obterTextoAtualDoEditor();
+    return Boolean(promptVal !== '' || textoAtual !== insertState.textoModeloBaseMd);
+}
+
+function atualizarBotaoRestaurarOriginal() {
+    const btn = getEl('pg-btn-restore-model');
+    if (!btn) return;
+    btn.disabled = obterTextoAtualDoEditor() === insertState.textoModeloBaseMd;
+}
+
+function atualizarTravaCamadasInferiores(bloquear) {
+    ['modal-pangea-gab', 'modal-pangea-view'].forEach(id => {
+        const el = getEl(id);
+        if (!el) return;
+        if (bloquear) {
+            el.inert = true;
+            el.setAttribute('aria-hidden', 'true');
+        } else {
+            el.inert = false;
+            if (id === 'modal-pangea-gab' && getEl('modal-pangea-view')?.style.display !== 'flex') {
+                el.removeAttribute('aria-hidden');
+            }
+            if (id === 'modal-pangea-view' && el.style.display === 'flex') {
+                el.removeAttribute('aria-hidden');
+            }
+        }
+    });
+    ['backdrop-pangea-gab', 'backdrop-pangea-view'].forEach(id => {
+        const bk = getEl(id);
+        if (bk) bk.classList.toggle('juris-backdrop--stacked-under', Boolean(bloquear));
+    });
+}
+
+function _trapFocusInsertModal(e) {
+    if (e.key !== 'Tab') return;
+    const modal = getEl('modal-pangea-insert');
+    if (!modal || modal.style.display !== 'flex') return;
+
+    const focaveis = Array.from(modal.querySelectorAll(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [contenteditable="true"], [tabindex]:not([tabindex="-1"])'
+    )).filter(el => el.getClientRects().length > 0 && !el.closest('[hidden], [inert], [style*="display: none"]'));
+
+    if (focaveis.length === 0) return;
+    const primeiro = focaveis[0];
+    const ultimo = focaveis[focaveis.length - 1];
+
+    if (e.shiftKey && (document.activeElement === primeiro || document.activeElement === modal)) {
+        e.preventDefault();
+        ultimo.focus();
+    } else if (!e.shiftKey && document.activeElement === ultimo) {
+        e.preventDefault();
+        primeiro.focus();
+    }
+}
+
+function _resetFormularioInsert() {
+    const promptInput = getEl('pg-manual-prompt-input');
+    if (promptInput) promptInput.value = '';
+    const intentSelect = getEl('pg-manual-intent-select');
+    if (intentSelect) intentSelect.value = 'comando';
+    const forceChk = getEl('pg-auto-force-command');
+    if (forceChk) forceChk.checked = false;
+    const radioProva = document.querySelector('input[name="pg_dest_nivel"][value="prova"]');
+    if (radioProva) radioProva.checked = true;
+    const btnConfirm = getEl('pg-btn-insert-confirm');
+    if (btnConfirm) {
+        btnConfirm.disabled = false;
+        btnConfirm.textContent = '✔ Inserir Nó de Ideia';
+    }
+}
+
+function _registrarInsertNoBackdrop(backdrop, modal, initialFocusSelector = '#pg-mode-btn-auto') {
+    window.JurisBackdrop.open({
+        id: INSERT_MODAL_BACKDROP_ID,
+        backdropEl: backdrop,
+        modalEl: modal,
+        displayMode: 'class',
+        visibleClass: 'active',
+        baseZ: 5020,
+        closeOnBackdropClick: true,
+        closeOnEsc: true,
+        initialFocus: initialFocusSelector,
+        returnFocusEl: insertState.triggerEl,
+        onClose: ({ force } = {}) => {
+            if (!insertState.model) return;
+            if (!force && verificarRascunhoAlterado()) {
+                if (!confirm('Você alterou o texto ou o prompt do modelo. Deseja realmente fechar e descartar as alterações?')) {
+                    if (window.JurisBackdrop && !window.JurisBackdrop.isOpen(INSERT_MODAL_BACKDROP_ID)) {
+                        _registrarInsertNoBackdrop(backdrop, modal, null);
+                    }
+                    return;
+                }
+                closeInsertModal(true, { restoreFocus: true });
+                return;
+            }
+            closeInsertModal(Boolean(force), { restoreFocus: !force });
+        }
+    });
+}
+
+function atualizarVisaoAutomatica() {
+    const textoAtualMd = obterTextoAtualDoEditor();
+    const { count, amostras } = analisarLacunasModelo(textoAtualMd);
+    const forceWrap = getEl('pg-auto-force-wrap');
+    const forceChk = getEl('pg-auto-force-command');
+    const usarComando = count > 0 || Boolean(forceChk?.checked);
+
+    const cardEl = getEl('pg-auto-prompt-card');
+    const badgeEl = getEl('pg-auto-badge');
+    const gapEl = getEl('pg-gap-indicator');
+    const promptEl = getEl('pg-auto-prompt-preview');
+    const previewEl = getEl('pg-auto-model-preview');
+
+    if (forceWrap) forceWrap.style.display = count === 0 ? 'inline-flex' : 'none';
+    if (cardEl) cardEl.classList.toggle('is-fixed-mode', !usarComando);
+
+    if (badgeEl) {
+        badgeEl.classList.toggle('is-fixed', !usarComando);
+        badgeEl.textContent = usarComando ? '🎯 Comando Direto (Lacunas + Texto Fixo)' : '🔒 Texto Fixo (Direto, sem prompt extra)';
+    }
+
+    if (gapEl) {
+        gapEl.className = `pg-gap-indicator ${count > 0 ? 'has-gaps' : 'no-gaps'}`;
+        if (count > 0) {
+            const listaAmostras = amostras.length > 0 ? `: ${amostras.join(', ')}` : '';
+            gapEl.textContent = `🔎 ${count} lacuna${count === 1 ? '' : 's'} detectada${count === 1 ? '' : 's'}${listaAmostras}`;
+        } else {
+            gapEl.textContent = '🔒 Nenhuma lacuna explícita detectada';
+        }
+    }
+
+    if (promptEl) {
+        promptEl.textContent = usarComando
+            ? montarPromptCompactoPangea()
+            : 'Nenhuma instrução extra será adicionada: o modelo será salvo diretamente como Texto Fixo literal, economizando tokens no Gerador de Contexto.';
+    }
+
+    if (previewEl) {
+        previewEl.innerHTML = renderizarMarkdownSeguroLocal(textoAtualMd);
+    }
+}
+
+function openInsertModal(id, triggerEl = null, openedFromView = false) {
+    const model = modelos.find(m => m.id === id);
+    if (!model) return;
+
+    if (!window.TopicsManager || typeof window.TopicsManager.obterEstruturaDestinosParaInsercao !== 'function') {
+        window.exibirToast?.('Recurso de incorporação indisponível neste módulo. Recarregue a página (Ctrl+F5).', 'aviso');
+        return;
+    }
+
+    const destData = window.TopicsManager.obterEstruturaDestinosParaInsercao();
+    if (!destData || !Array.isArray(destData.topicos) || destData.topicos.length === 0) {
+        window.exibirToast?.('Crie ao menos um tópico na aba Anotações antes de incorporar um modelo do PangeaGAB.', 'aviso');
+        return;
+    }
+
+    const textoModeloMd = extrairMarkdownInicialModelo(model);
+    if (!textoModeloMd) {
+        window.exibirToast?.('Este modelo não possui teor textual disponível para incorporação.', 'aviso');
+        return;
+    }
+
+    _resetFormularioInsert();
+    insertState = {
+        ..._criarEstadoInicialInsert(),
+        model,
+        textoModeloBaseMd: textoModeloMd,
+        destData,
+        triggerEl: triggerEl || document.activeElement,
+        openedFromView: Boolean(openedFromView)
+    };
+
+    const badgeTexto = model.numero !== null && model.numero !== undefined
+        ? `${model.siglaLocal || 'GABRC'} ${model.numero}`
+        : (model.siglaLocal || 'MODELO');
+
+    if (getEl('pg-insert-badge')) getEl('pg-insert-badge').textContent = badgeTexto;
+    if (getEl('pg-insert-model-subtitle')) {
+        getEl('pg-insert-model-subtitle').textContent = model.questao || model.tituloOficial || '';
+    }
+
+    // SSOT: carrega o conteúdo no editor rico único e vincula JurisEditor
+    const editorEl = getEl('pg-insert-rich-editor');
+    if (editorEl) {
+        editorEl.innerHTML = renderizarMarkdownSeguroLocal(textoModeloMd);
+        if (window.JurisEditor && typeof window.JurisEditor.bind === 'function') {
+            window.JurisEditor.bind(editorEl);
+            window.JurisEditor.atualizarEstadoVazio(editorEl);
+        }
+    }
+
+    atualizarBotaoRestaurarOriginal();
+    atualizarVisaoAutomatica();
+    switchInsertMode('auto');
+    mostrarPassoInsert(1);
+
+    const modal = getEl('modal-pangea-insert');
+    const backdrop = getEl('backdrop-pangea-insert');
+    if (!modal || !backdrop) return;
+
+    atualizarTravaCamadasInferiores(true);
+    modal.style.display = 'flex';
+    modal.addEventListener('keydown', _trapFocusInsertModal);
+
+    if (window.JurisBackdrop) {
+        _registrarInsertNoBackdrop(backdrop, modal, '#pg-mode-btn-auto');
+    } else {
+        if (window.RenderCycle) window.RenderCycle.bloquearScrollBody(true);
+        backdrop.classList.add('active');
+        backdrop.onclick = (evt) => {
+            if (evt.target === backdrop) closeInsertModal(false);
+        };
+        requestAnimationFrame(() => getEl('pg-mode-btn-auto')?.focus());
+    }
+}
+
+function openInsertFromActiveView(triggerEl = null) {
+    if (!currentViewingModel) return;
+    openInsertModal(currentViewingModel.id, triggerEl, true);
+}
+
+function switchInsertMode(mode) {
+    const novoModo = mode === 'manual' ? 'manual' : 'auto';
+    insertState.mode = novoModo;
+
+    const btnAuto = getEl('pg-mode-btn-auto');
+    const btnManual = getEl('pg-mode-btn-manual');
+    const paneAuto = getEl('pg-insert-pane-auto');
+    const paneManual = getEl('pg-insert-pane-manual');
+
+    if (btnAuto) {
+        btnAuto.classList.toggle('is-active', novoModo === 'auto');
+        btnAuto.setAttribute('aria-selected', String(novoModo === 'auto'));
+    }
+    if (btnManual) {
+        btnManual.classList.toggle('is-active', novoModo === 'manual');
+        btnManual.setAttribute('aria-selected', String(novoModo === 'manual'));
+    }
+    if (paneAuto) paneAuto.style.display = novoModo === 'auto' ? 'block' : 'none';
+    if (paneManual) paneManual.style.display = novoModo === 'manual' ? 'block' : 'none';
+
+    if (novoModo === 'auto') {
+        atualizarVisaoAutomatica(); // Espelha imediatamente qualquer edição feita no Manual
+    } else {
+        atualizarBotaoRestaurarOriginal();
+        requestAnimationFrame(() => getEl('pg-manual-prompt-input')?.focus());
+    }
+}
+
+function preencherPromptPadraoNoManual() {
+    const promptInput = getEl('pg-manual-prompt-input');
+    if (!promptInput) return;
+    promptInput.value = montarPromptCompactoPangea();
+    const intentSelect = getEl('pg-manual-intent-select');
+    if (intentSelect && !insertState.manualIntentTouched) {
+        intentSelect.value = 'comando';
+    }
+    promptInput.focus();
+}
+
+function restaurarTextoOriginalModelo() {
+    const editorEl = getEl('pg-insert-rich-editor');
+    if (!editorEl) return;
+    editorEl.innerHTML = renderizarMarkdownSeguroLocal(insertState.textoModeloBaseMd);
+    if (window.JurisEditor?.atualizarEstadoVazio) {
+        window.JurisEditor.atualizarEstadoVazio(editorEl);
+    }
+    atualizarBotaoRestaurarOriginal();
+    atualizarVisaoAutomatica();
+    window.exibirToast?.('Texto original do modelo restaurado.', 'info');
+}
+
+function mostrarPassoInsert(passo) {
+    insertState.step = passo;
+    const step1 = getEl('pg-insert-step-1');
+    const step2 = getEl('pg-insert-step-2');
+    const pill = getEl('pg-insert-step-pill');
+    if (step1) step1.style.display = passo === 1 ? 'flex' : 'none';
+    if (step2) step2.style.display = passo === 2 ? 'flex' : 'none';
+    if (pill) pill.textContent = `Passo ${passo} de 2`;
+
+    if (passo === 2) {
+        requestAnimationFrame(() => getEl('pg-dest-topic-select')?.focus());
+    }
+}
+
+function obterPayloadEditorialAtual() {
+    const teorAtual = obterTextoAtualDoEditor();
+    if (!teorAtual) {
+        return { erro: 'O texto do modelo não pode ficar vazio.' };
+    }
+
+    if (insertState.mode === 'auto') {
+        const { count } = analisarLacunasModelo(teorAtual);
+        const forcar = Boolean(getEl('pg-auto-force-command')?.checked);
+        const usarComando = count > 0 || forcar;
+
+        if (usarComando) {
+            return {
+                textoFinal: `${montarPromptCompactoPangea()}\n\n${teorAtual}`,
+                intencao: 'comando',
+                rotuloModo: 'Automático · Comando + Texto Fixo'
+            };
+        }
+        return {
+            textoFinal: teorAtual,
+            intencao: 'texto',
+            rotuloModo: 'Automático · Texto Fixo'
+        };
+    }
+
+    const promptManual = (getEl('pg-manual-prompt-input')?.value || '').trim();
+    const intentSelect = getEl('pg-manual-intent-select');
+    let intencaoEscolhida = intentSelect ? intentSelect.value : 'comando';
+
+    if (!promptManual && !insertState.manualIntentTouched && intencaoEscolhida === 'comando') {
+        intencaoEscolhida = 'texto';
+        if (intentSelect) intentSelect.value = 'texto';
+    }
+
+    const textoFinal = promptManual ? `${promptManual}\n\n${teorAtual}` : teorAtual;
+    const rotuloIntencao = intentSelect?.selectedOptions?.[0]?.textContent?.split('(')[0]?.trim() || intencaoEscolhida;
+
+    return {
+        textoFinal,
+        intencao: intencaoEscolhida,
+        rotuloModo: `Manual · ${rotuloIntencao}`
+    };
+}
+
+function avancarParaDestinoInsert() {
+    const payload = obterPayloadEditorialAtual();
+    if (payload.erro) {
+        window.exibirToast?.(payload.erro, 'aviso');
+        return;
+    }
+
+    const destData = window.TopicsManager?.obterEstruturaDestinosParaInsercao?.();
+    if (!destData || destData.topicos.length === 0) {
+        window.exibirToast?.('Nenhum tópico encontrado na aba Anotações.', 'aviso');
+        return;
+    }
+    insertState.destData = destData;
+
+    const summaryEl = getEl('pg-dest-summary-banner');
+    if (summaryEl) {
+        const m = insertState.model;
+        const numLabel = m?.numero !== null && m?.numero !== undefined ? `${m.siglaLocal || 'GABRC'} ${m.numero}` : 'Modelo';
+        summaryEl.innerHTML = `
+            <span><strong>${escapeHtml(numLabel)}</strong> — ${escapeHtml((m?.questao || '').slice(0, 90))}</span>
+            <span class="pg-step-pill">${escapeHtml(payload.rotuloModo)}</span>
+        `;
+    }
+
+    const topicSelect = getEl('pg-dest-topic-select');
+    if (topicSelect) {
+        topicSelect.innerHTML = '';
+        destData.topicos.forEach(t => {
+            const opt = new Option(t.nome, t.id);
+            if (t.id === destData.activeTabId) opt.selected = true;
+            topicSelect.appendChild(opt);
+        });
+        aoTrocarTopicoDestino(topicSelect.value);
+    }
+
+    mostrarPassoInsert(2);
+}
+
+function voltarParaEdicaoInsert() {
+    mostrarPassoInsert(1);
+}
+
+function obterTopicoDestinoSelecionado() {
+    const id = getEl('pg-dest-topic-select')?.value;
+    return insertState.destData?.topicos?.find(t => t.id === id) || null;
+}
+
+function _popularSelectPilhasEscopadas(wrapEl, selectEl, pilhas, labelAvulso) {
+    if (!wrapEl || !selectEl) return;
+    selectEl.innerHTML = '';
+    if (!Array.isArray(pilhas) || pilhas.length === 0) {
+        wrapEl.style.display = 'none';
+        return;
+    }
+    wrapEl.style.display = 'block';
+    selectEl.appendChild(new Option(labelAvulso, ''));
+    pilhas.forEach(p => {
+        selectEl.appendChild(new Option(`📚 Grupo de Ideias (Pilha): "${p.titulo}" (${p.count} nó${p.count === 1 ? '' : 's'})`, p.grupoId));
+    });
+}
+
+function aoTrocarTopicoDestino(topicoId) {
+    const topico = insertState.destData?.topicos?.find(t => t.id === topicoId);
+    const dotEl = getEl('pg-dest-topic-dot');
+    if (dotEl && topico) dotEl.style.backgroundColor = topico.cor || '#1a3a5c';
+
+    // 1. Pilhas exclusivas das Diretrizes Globais
+    _popularSelectPilhasEscopadas(
+        getEl('pg-dest-global-pilha-wrap'),
+        getEl('pg-dest-global-pilha-select'),
+        topico?.pilhasGlobais || [],
+        '➕ Novo nó avulso nas Diretrizes Globais'
+    );
+
+    // 2. Teses ancoradas (via ThesisGuard)
+    const teseFields = getEl('pg-dest-tese-fields');
+    const teseSelect = getEl('pg-dest-tese-select');
+    const teseEmpty = getEl('pg-dest-tese-empty');
+    if (teseFields && teseSelect && teseEmpty && topico) {
+        teseSelect.innerHTML = '';
+        if (topico.teses.length === 0) {
+            teseFields.style.display = 'none';
+            teseEmpty.style.display = 'block';
+        } else {
+            teseFields.style.display = 'flex';
+            teseEmpty.style.display = 'none';
+            topico.teses.forEach(teseObj => teseSelect.appendChild(new Option(teseObj.nome, teseObj.nome)));
+            aoTrocarTeseDestino();
+        }
+    }
+
+    // 3. Ideias (checkpoint-safe)
+    const ideiaSelect = getEl('pg-dest-ideia-select');
+    const provaFields = getEl('pg-dest-prova-fields');
+    const provaEmpty = getEl('pg-dest-prova-empty');
+    if (ideiaSelect && provaFields && provaEmpty && topico) {
+        ideiaSelect.innerHTML = '';
+        if (topico.ideias.length === 0) {
+            provaFields.style.display = 'none';
+            provaEmpty.style.display = 'block';
+        } else {
+            provaFields.style.display = 'flex';
+            provaEmpty.style.display = 'none';
+            topico.ideias.forEach(ideia => {
+                const fl = ideia.pagina ? ` (fl. ${ideia.pagina})` : '';
+                const teseTag = ideia.tese ? ` · ⚖️ ${ideia.tese}` : '';
+                ideiaSelect.appendChild(new Option(`Ideia ${ideia.numeroVisual} — ${ideia.documento}${fl}${teseTag}`, String(ideia.realIndex)));
+            });
+            aoTrocarIdeiaDestino();
+        }
+    }
+
+    const nivelAtual = document.querySelector('input[name="pg_dest_nivel"]:checked')?.value || 'prova';
+    if (topico && topico.ideias.length === 0 && nivelAtual === 'prova') {
+        const radioGlobal = document.querySelector('input[name="pg_dest_nivel"][value="global"]');
+        if (radioGlobal) radioGlobal.checked = true;
+        aoTrocarNivelDestino('global');
+    } else {
+        aoTrocarNivelDestino(nivelAtual);
+    }
+}
+
+function aoTrocarTeseDestino() {
+    const topico = obterTopicoDestinoSelecionado();
+    const nomeTese = getEl('pg-dest-tese-select')?.value;
+    const teseObj = topico?.teses?.find(t => t.nome === nomeTese);
+    _popularSelectPilhasEscopadas(
+        getEl('pg-dest-tese-pilha-wrap'),
+        getEl('pg-dest-tese-pilha-select'),
+        teseObj?.pilhas || [],
+        '➕ Novo nó avulso nesta Tese'
+    );
+}
+
+function aoTrocarIdeiaDestino() {
+    const topico = obterTopicoDestinoSelecionado();
+    const ideiaIdx = parseInt(getEl('pg-dest-ideia-select')?.value, 10);
+    const subalvoSelect = getEl('pg-dest-subalvo-select');
+    if (!topico || !subalvoSelect) return;
+
+    const ideia = topico.ideias.find(i => i.realIndex === ideiaIdx);
+    subalvoSelect.innerHTML = '';
+    if (!ideia) return;
+
+    subalvoSelect.appendChild(new Option(`🌟 Card Principal: ${ideia.documento} ${ideia.preview}`.trim(), 'main'));
+
+    ideia.correlacionados.forEach(c => {
+        const fl = c.pagina ? ` (fl. ${c.pagina})` : '';
+        subalvoSelect.appendChild(new Option(`↳ Anexo: ${c.documento}${fl} ${c.preview}`.trim(), String(c.cIdx)));
+    });
+
+    // Apenas pilhas ancoradas NESTA Ideia (Card Principal ou seus Anexos)
+    if (Array.isArray(ideia.pilhas) && ideia.pilhas.length > 0) {
+        const sep = document.createElement('option');
+        sep.disabled = true;
+        sep.text = '── Grupos de Ideias (Pilhas) deste cartão ──';
+        subalvoSelect.appendChild(sep);
+        ideia.pilhas.forEach(p => {
+            subalvoSelect.appendChild(
+                new Option(`📚 Grupo de Ideias (Pilha): "${p.titulo}" (${p.count} nó${p.count === 1 ? '' : 's'})`, `pilha|${p.grupoId}`)
+            );
+        });
+    }
+}
+
+function aoTrocarNivelDestino(nivel) {
+    const boxGlobal = getEl('pg-dest-box-global');
+    const boxTese = getEl('pg-dest-box-tese');
+    const boxProva = getEl('pg-dest-box-prova');
+    const btnConfirm = getEl('pg-btn-insert-confirm');
+    const topico = obterTopicoDestinoSelecionado();
+
+    if (boxGlobal) boxGlobal.style.display = nivel === 'global' ? 'block' : 'none';
+    if (boxTese) boxTese.style.display = nivel === 'tese' ? 'block' : 'none';
+    if (boxProva) boxProva.style.display = nivel === 'prova' ? 'block' : 'none';
+
+    let habilitado = Boolean(topico);
+    if (nivel === 'tese') habilitado = Boolean(topico && topico.teses.length > 0);
+    if (nivel === 'prova') habilitado = Boolean(topico && topico.ideias.length > 0);
+    if (btnConfirm) btnConfirm.disabled = !habilitado || insertState.isInserting;
+}
+
+function confirmarInsercaoPangea() {
+    if (insertState.isInserting) return;
+    if (!window.TopicsManager || typeof window.TopicsManager.inserirNoDeIdeiaEstruturado !== 'function') {
+        window.exibirToast?.('Módulo de Anotações indisponível para gravação. Recarregue a página.', 'erro');
+        return;
+    }
+
+    const payload = obterPayloadEditorialAtual();
+    if (payload.erro) {
+        window.exibirToast?.(payload.erro, 'aviso');
+        return;
+    }
+
+    const topicoId = getEl('pg-dest-topic-select')?.value;
+    const nivel = document.querySelector('input[name="pg_dest_nivel"]:checked')?.value || 'prova';
+    const pangeaId = insertState.model?.pangeaId || insertState.model?.id || null;
+
+    const params = {
+        topicoId,
+        nivel,
+        texto: payload.textoFinal,
+        intencao: payload.intencao,
+        origem: 'pangea_gab',
+        metaOrigem: {
+            pangeaId,
+            numero: insertState.model?.numero ?? null,
+            siglaLocal: insertState.model?.siglaLocal || '',
+            questao: insertState.model?.questao || ''
+        }
+    };
+
+    if (nivel === 'global') {
+        const grp = getEl('pg-dest-global-pilha-select')?.value || '';
+        if (grp) params.grupoId = grp;
+    } else if (nivel === 'tese') {
+        params.teseNome = getEl('pg-dest-tese-select')?.value || '';
+        const grp = getEl('pg-dest-tese-pilha-select')?.value || '';
+        if (grp) params.grupoId = grp;
+    } else {
+        params.parentIndex = parseInt(getEl('pg-dest-ideia-select')?.value, 10);
+        const subVal = getEl('pg-dest-subalvo-select')?.value || 'main';
+        if (subVal.startsWith('pilha|')) {
+            params.grupoId = subVal.slice('pilha|'.length);
+        } else {
+            params.viewSource = subVal;
+        }
+    }
+
+    // Guarda de duplicidade
+    if (typeof window.TopicsManager.verificarDuplicidadePangeaNoDestino === 'function') {
+        const jaExiste = window.TopicsManager.verificarDuplicidadePangeaNoDestino({ ...params, pangeaId });
+        if (jaExiste && !confirm('Este mesmo modelo do PangeaGAB já foi incorporado neste destino. Deseja inseri-lo novamente?')) {
+            return;
+        }
+    }
+
+    const btnConfirm = getEl('pg-btn-insert-confirm');
+    try {
+        insertState.isInserting = true;
+        if (btnConfirm) {
+            btnConfirm.disabled = true;
+            btnConfirm.textContent = '⏳ Inserindo...';
+        }
+
+        const res = window.TopicsManager.inserirNoDeIdeiaEstruturado(params);
+        closeInsertModal(true, { restoreFocus: true });
+        window.exibirToast?.(`Modelo incorporado em "${res.topicoNome}" → ${res.destinoLabel}!`, 'sucesso');
+    } catch (err) {
+        window.exibirToast?.(err.message || 'Falha ao incorporar modelo nas Anotações.', 'erro');
+    } finally {
+        insertState.isInserting = false;
+        if (btnConfirm) {
+            btnConfirm.disabled = false;
+            btnConfirm.textContent = '✔ Inserir Nó de Ideia';
+        }
+    }
+}
+
+function closeInsertModal(force = false, { restoreFocus } = {}) {
+    if (!insertState.model) return;
+
+    if (!force && verificarRascunhoAlterado()) {
+        if (!confirm('Você alterou o texto ou o prompt do modelo. Deseja realmente fechar e descartar as alterações?')) {
+            return;
+        }
+    }
+
+    const modal = getEl('modal-pangea-insert');
+    const backdrop = getEl('backdrop-pangea-insert');
+    const focusBack = insertState.triggerEl;
+    const deveRestaurarFoco = restoreFocus !== undefined ? Boolean(restoreFocus) : !force;
+
+    // Desarma o estado ANTES de chamar JurisBackdrop.close() para evitar reentrância no callback onClose
+    insertState = _criarEstadoInicialInsert();
+    _resetFormularioInsert();
+
+    if (modal) {
+        modal.removeEventListener('keydown', _trapFocusInsertModal);
+        modal.style.display = 'none';
+    }
+
+    atualizarTravaCamadasInferiores(false);
+
+    if (window.JurisBackdrop) {
+        window.JurisBackdrop.close(INSERT_MODAL_BACKDROP_ID, { restoreFocus: deveRestaurarFoco });
+    } else {
+        if (backdrop) backdrop.classList.remove('active');
+        if (window.RenderCycle) window.RenderCycle.bloquearScrollBody(false);
+        if (deveRestaurarFoco && focusBack && document.contains(focusBack)) {
+            focusBack.focus();
+        }
+    }
+}
+
 document.addEventListener('input', (e) => {
     if (!e.target) return;
     if (e.target.id === 'pg-search') {
@@ -1256,6 +1965,8 @@ document.addEventListener('input', (e) => {
         searchDebounceTimer = setTimeout(filter, 120);
     } else if (e.target.id === 'pg-sync-json-input') {
         atualizarStatusEntrada(e.target.value);
+    } else if (e.target.id === 'pg-insert-rich-editor') {
+        atualizarBotaoRestaurarOriginal();
     } else if (['pg-cfg-orgao', 'pg-cfg-local', 'pg-cfg-sigla-local', 'pg-cfg-especies'].includes(e.target.id)) {
         atualizarBookmarklet(true);
     }
@@ -1269,6 +1980,8 @@ document.addEventListener('change', (e) => {
     } else if (e.target.id === 'pg-sort-select') {
         sortMode = e.target.value;
         filter();
+    } else if (e.target.id === 'pg-manual-intent-select') {
+        insertState.manualIntentTouched = true;
     } else if (e.target.id === 'pg-sync-full-mode') {
         invalidarPreviaDiff();
     } else if (e.target.id === 'pg-sync-file-input') {
@@ -1302,11 +2015,20 @@ document.addEventListener('click', (e) => {
 
     if (action === 'copy') copiarModeloPorId(id, Boolean(e.shiftKey));
     else if (action === 'view') openViewModal(id, actionEl);
+    else if (action === 'insert') openInsertModal(id, actionEl, false);
     else if (action === 'fav') toggleFavorite(id);
 });
 
 document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    if (getEl('modal-pangea-insert')?.style.display === 'flex') {
+        // Quando JurisBackdrop gerencia o Modal 4, delega o Escape a ele (evita disparo duplo
+        // mesmo que juris-pangea.js tenha sido registrado antes no Passo 1 do Bootstrapper)
+        if (window.JurisBackdrop?.isOpen(INSERT_MODAL_BACKDROP_ID)) return;
+        e.preventDefault();
+        closeInsertModal(false);
+        return;
+    }
     if (getEl('modal-pangea-sync')?.style.display === 'flex') {
         e.preventDefault();
         closeSyncModal(false);
@@ -1330,6 +2052,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('aiAuthError', () => {
+    if (getEl('modal-pangea-insert')?.style.display === 'flex') closeInsertModal(true);
     if (getEl('modal-pangea-view')?.style.display === 'flex') closeViewModal();
     if (getEl('modal-pangea-gab')?.style.display === 'flex') fecharModalPrincipal();
 });
@@ -1339,6 +2062,20 @@ window.PangeaGabController = {
     fecharModalPrincipal,
     openViewModal,
     closeViewModal,
+    openInsertModal,
+    openInsertFromActiveView,
+    closeInsertModal,
+    switchInsertMode,
+    atualizarVisaoAutomatica,
+    preencherPromptPadraoNoManual,
+    restaurarTextoOriginalModelo,
+    avancarParaDestinoInsert,
+    voltarParaEdicaoInsert,
+    aoTrocarTopicoDestino,
+    aoTrocarTeseDestino,
+    aoTrocarIdeiaDestino,
+    aoTrocarNivelDestino,
+    confirmarInsercaoPangea,
     openSyncModal,
     closeSyncModal,
     colarPacoteClipboard,

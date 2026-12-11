@@ -77,30 +77,34 @@ window.TopicsManager = (function () {
     function capturarScroll() {
         if (_scrollGuard.suprimido) return;
         const historyContainer = document.getElementById('history-container');
-        if (historyContainer && activeTabId) {
-            _scrollGuard.yOffset = historyContainer.scrollTop;
-            _scrollGuard.podeRestaurar = (activeTabId === _ultimaAbaRenderizada);
-        }
+        // Evita sobrescrever yOffset com 0 quando o fichário está oculto (aba Processo ativa)
+        if (!historyContainer || historyContainer.offsetParent === null || !activeTabId) return;
+        _scrollGuard.yOffset = historyContainer.scrollTop;
+        _scrollGuard.podeRestaurar = (activeTabId === _ultimaAbaRenderizada);
     }
 
     function restaurarScroll() {
         const historyContainer = document.getElementById('history-container');
-        
+        if (!historyContainer || historyContainer.offsetParent === null) {
+            _ultimaAbaRenderizada = activeTabId;
+            return;
+        }
+
         if (_scrollGuard.suprimido) {
-            if (historyContainer) historyContainer.scrollTo({ top: 0, behavior: 'smooth' });
+            historyContainer.scrollTo({ top: 0, behavior: 'smooth' });
             _scrollGuard.suprimido = false;
             _scrollGuard.podeRestaurar = false;
             _ultimaAbaRenderizada = activeTabId;
             return;
         }
 
-        if (_scrollGuard.podeRestaurar && historyContainer) {
+        if (_scrollGuard.podeRestaurar) {
             historyContainer.scrollTo({
                 top: _scrollGuard.yOffset,
-                behavior: 'instant' 
+                behavior: 'instant'
             });
         }
-        
+
         _ultimaAbaRenderizada = activeTabId;
         _scrollGuard.podeRestaurar = false;
     }
@@ -108,8 +112,8 @@ window.TopicsManager = (function () {
     function _reassertScroll() {
         if (_scrollGuard.suprimido) return;
         const historyContainer = document.getElementById('history-container');
-        if (!historyContainer || !_scrollGuard.podeRestaurar) return;
-        
+        if (!historyContainer || historyContainer.offsetParent === null || !_scrollGuard.podeRestaurar) return;
+
         if (Math.abs(historyContainer.scrollTop - _scrollGuard.yOffset) > 4) {
             historyContainer.scrollTo({ top: _scrollGuard.yOffset, behavior: 'instant' });
         }
@@ -574,8 +578,9 @@ window.TopicsManager = (function () {
      * `adicionarDegravacaoExpressa` (intencao: 'degravacao'), que embutem transcrições literais
      * com nomes de partes/testemunhas e consomem orçamento sem acrescentar diretriz decisória.
      */
-    function _ehNoCitacaoOuDegravacaoExpressa(no) {
+    function _ehNoDescartavelParaBuscaIA(no) {
         if (!no || typeof no !== 'object') return false;
+        if (no.origem === 'pangea_gab') return true;
         if (no.intencao === 'degravacao') return true;
         return typeof no.texto === 'string' && /^\s*Transcreva\s+expressamente\b/i.test(no.texto);
     }
@@ -635,7 +640,7 @@ window.TopicsManager = (function () {
         const adicionarNo = (no, origem, contextoTese = '') => {
             if (!no || typeof no !== 'object') return;
             if (no.intencao === 'nota') return; // Vedação absoluta: Notas Ocultas nunca são enviadas à IA
-            if (_ehNoCitacaoOuDegravacaoExpressa(no)) {
+            if (_ehNoDescartavelParaBuscaIA(no)) {
                 totalNosDescartadosExpressos++;
                 return;
             }
@@ -4357,6 +4362,338 @@ window.TopicsManager = (function () {
         });
     }
 
+    const INTENCOES_NO_VALIDAS = new Set([
+        'comando', 'texto', 'premissa', 'fundamentacao',
+        'refutacao', 'preliminar', 'jurisprudencia', 'veredito',
+        'degravacao', 'nota'
+    ]);
+
+    function _gerarPreviewCurtoDestino(item) {
+        if (!item) return '';
+        if (item.tipo === 'audio') {
+            const dados = _obterDadosAudioSeguros(item);
+            return dados && !dados.isCorrompido ? `[Áudio: ${dados.orador}]` : '[Áudio]';
+        }
+        if (item.tipo === 'imagem') {
+            return item.comentario ? `[Imagem: ${item.comentario.slice(0, 32)}]` : '[Imagem]';
+        }
+        const limpo = String(item.conteudo || '').replace(/\s+/g, ' ').trim();
+        return limpo.length > 42 ? `"${limpo.slice(0, 42)}…"` : (limpo ? `"${limpo}"` : '');
+    }
+
+    function _extrairPilhasDeArray(arr) {
+        const mapa = new Map();
+        if (!Array.isArray(arr)) return [];
+        arr.forEach(no => {
+            if (!no || !no.grupoId) return;
+            if (!mapa.has(no.grupoId)) {
+                const tituloBase = no.grupoTitulo
+                    || (no.texto ? `${no.texto.replace(/\s+/g, ' ').trim().slice(0, 34)}…` : 'Grupo de Ideias');
+                mapa.set(no.grupoId, { grupoId: no.grupoId, titulo: tituloBase, count: 0 });
+            }
+            mapa.get(no.grupoId).count++;
+        });
+        return Array.from(mapa.values());
+    }
+
+    function _resolverChaveTeseCanonica(anotacao) {
+        if (window.ThesisGuard && typeof ThesisGuard.obterChaveTese === 'function') {
+            return ThesisGuard.obterChaveTese(anotacao);
+        }
+        return (anotacao && typeof anotacao.tese === 'string' && anotacao.tese.trim() !== '')
+            ? anotacao.tese.trim()
+            : 'Tese Não Nomeada';
+    }
+
+    function _obterTesesAncoradasTopico(topico) {
+        if (window.ThesisGuard && typeof ThesisGuard.mapearTesesAncoradas === 'function') {
+            return ThesisGuard.mapearTesesAncoradas(topico);
+        }
+        const mapa = new Map();
+        (topico?.anotacoes || []).forEach((an, idx) => {
+            if (!an || _ehCheckpoint(an)) return;
+            const chave = _resolverChaveTeseCanonica(an);
+            if (!mapa.has(chave)) mapa.set(chave, { count: 0, primeiroIndice: idx });
+            mapa.get(chave).count++;
+        });
+        return mapa;
+    }
+
+    function _resolverArrayDestinoNo(topico, { nivel, teseNome, parentIndex, viewSource, grupoId }) {
+        if (!topico) throw new Error('Tópico de destino inválido.');
+
+        if (nivel === 'global') {
+            if (!Array.isArray(topico.diretrizesGlobais)) topico.diretrizesGlobais = [];
+            if (grupoId && !topico.diretrizesGlobais.some(s => s && s.grupoId === grupoId)) {
+                throw new Error('O grupo de ideias selecionado não existe nas Diretrizes Globais.');
+            }
+            return { arr: topico.diretrizesGlobais, destinoLabel: 'Diretrizes Globais' };
+        }
+
+        if (nivel === 'tese') {
+            const chaveSemTese = window.ThesisGuard?.CHAVE_SEM_TESE || 'Tese Não Nomeada';
+            const chaveTese = String(teseNome || '').trim();
+            const ancoras = _obterTesesAncoradasTopico(topico);
+            const estaAncorada = Boolean(ancoras && typeof ancoras.has === 'function' && ancoras.has(chaveTese));
+            if (!chaveTese || chaveTese === chaveSemTese || !estaAncorada) {
+                throw new Error('A tese selecionada não está mais ancorada neste tópico.');
+            }
+            if (!topico.diretrizesPorTese || typeof topico.diretrizesPorTese !== 'object') {
+                topico.diretrizesPorTese = {};
+            }
+            if (!Array.isArray(topico.diretrizesPorTese[chaveTese])) {
+                topico.diretrizesPorTese[chaveTese] = [];
+            }
+            const arrTese = topico.diretrizesPorTese[chaveTese];
+            if (grupoId && !arrTese.some(s => s && s.grupoId === grupoId)) {
+                throw new Error('O grupo de ideias selecionado não existe nesta tese.');
+            }
+            return { arr: arrTese, destinoLabel: `Tese "${chaveTese}"` };
+        }
+
+        // Nível 'prova': restrito ao Card Mestre e aos seus Anexos (nunca mistura pilhas de outros cards)
+        const idx = parseInt(parentIndex, 10);
+        const cardMestre = Number.isInteger(idx) ? topico.anotacoes?.[idx] : null;
+        if (!cardMestre || _ehCheckpoint(cardMestre)) {
+            throw new Error('Selecione um Grupo de Ideia válido.');
+        }
+
+        const mapaVisuais = _mapNumerosVisuais(topico.anotacoes || []);
+        const numVisual = mapaVisuais.get(idx) || (idx + 1);
+
+        if (grupoId) {
+            if (Array.isArray(cardMestre.subAnotacoes) && cardMestre.subAnotacoes.some(s => s && s.grupoId === grupoId)) {
+                return { arr: cardMestre.subAnotacoes, destinoLabel: `Ideia ${numVisual} (Grupo de Ideias)` };
+            }
+            if (Array.isArray(cardMestre.itensCorrelacionados)) {
+                for (let i = 0; i < cardMestre.itensCorrelacionados.length; i++) {
+                    const ic = cardMestre.itensCorrelacionados[i];
+                    if (Array.isArray(ic?.subAnotacoes) && ic.subAnotacoes.some(s => s && s.grupoId === grupoId)) {
+                        return { arr: ic.subAnotacoes, destinoLabel: `Ideia ${numVisual} → Anexo (Grupo de Ideias)` };
+                    }
+                }
+            }
+            throw new Error('O Grupo de Ideias (Pilha) selecionado não pertence a este cartão.');
+        }
+
+        if (viewSource === 'main' || viewSource === null || viewSource === undefined) {
+            if (!Array.isArray(cardMestre.subAnotacoes)) cardMestre.subAnotacoes = [];
+            return { arr: cardMestre.subAnotacoes, destinoLabel: `Ideia ${numVisual} (Card Principal)` };
+        }
+
+        const cIdx = parseInt(viewSource, 10);
+        const anexo = Number.isInteger(cIdx) ? cardMestre.itensCorrelacionados?.[cIdx] : null;
+        if (!anexo) throw new Error('O anexo selecionado não foi localizado.');
+        if (!Array.isArray(anexo.subAnotacoes)) anexo.subAnotacoes = [];
+        return {
+            arr: anexo.subAnotacoes,
+            destinoLabel: `Ideia ${numVisual} → Anexo (${anexo.documento || anexo.polo || 'Documento'})`
+        };
+    }
+
+    function _criarObjetoNoIdeia({ texto, intencao, origem, metaOrigem }) {
+        const intencaoSegura = INTENCOES_NO_VALIDAS.has(intencao) ? intencao : 'comando';
+        const novoUuid = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+            ? 'id-' + crypto.randomUUID()
+            : 'id-' + Math.random().toString(36).slice(2, 11) + '-' + Date.now().toString(36);
+
+        const no = {
+            uuid: novoUuid,
+            texto,
+            intencao: intencaoSegura,
+            revisada: false,
+            timestamp: Date.now()
+        };
+        if (origem) no.origem = String(origem);
+        if (metaOrigem && typeof metaOrigem === 'object') {
+            no.metaOrigem = {
+                pangeaId: metaOrigem.pangeaId ? String(metaOrigem.pangeaId).slice(0, 120) : null,
+                numero: (typeof metaOrigem.numero === 'number' && Number.isFinite(metaOrigem.numero)) ? metaOrigem.numero : null,
+                siglaLocal: String(metaOrigem.siglaLocal || '').slice(0, 24),
+                questao: String(metaOrigem.questao || '').trim().slice(0, 200)
+            };
+        }
+        return no;
+    }
+
+    /**
+     * Fachada somente leitura para popular o seletor de destino (escopado por nível,
+     * respeitando ThesisGuard e ignorando checkpoints de volume).
+     */
+    function obterEstruturaDestinosParaInsercao() {
+        const lista = (typeof topicos !== 'undefined' && Array.isArray(topicos)) ? topicos : [];
+        const chaveSemTese = window.ThesisGuard?.CHAVE_SEM_TESE || 'Tese Não Nomeada';
+
+        return {
+            activeTabId: activeTabId || (lista[0]?.id ?? null),
+            topicos: lista.map(t => {
+                const anotacoes = Array.isArray(t.anotacoes) ? t.anotacoes : [];
+                const mapaVisuais = _mapNumerosVisuais(anotacoes);
+                const ancoras = _obterTesesAncoradasTopico(t);
+                const chavesAncoradas = ancoras instanceof Map
+                    ? Array.from(ancoras.keys())
+                    : (ancoras instanceof Set ? Array.from(ancoras) : []);
+
+                const teses = [];
+                chavesAncoradas.forEach(chaveTese => {
+                    if (chaveTese !== chaveSemTese) {
+                        const arrTese = t.diretrizesPorTese?.[chaveTese] || [];
+                        teses.push({
+                            nome: chaveTese,
+                            pilhas: _extrairPilhasDeArray(arrTese)
+                        });
+                    }
+                });
+
+                const ideias = [];
+                anotacoes.forEach((an, realIndex) => {
+                    if (!an || _ehCheckpoint(an)) return;
+                    const chaveTese = _resolverChaveTeseCanonica(an);
+                    const teseExibicao = chaveTese !== chaveSemTese ? chaveTese : '';
+
+                    const pilhasDaIdeiaMap = new Map();
+                    const acumularPilhas = (arr, origemLabel) => {
+                        _extrairPilhasDeArray(arr).forEach(p => {
+                            if (!pilhasDaIdeiaMap.has(p.grupoId)) {
+                                pilhasDaIdeiaMap.set(p.grupoId, { ...p, origemLabel });
+                            } else {
+                                pilhasDaIdeiaMap.get(p.grupoId).count += p.count;
+                            }
+                        });
+                    };
+
+                    acumularPilhas(an.subAnotacoes, 'Card Principal');
+
+                    const correlacionados = Array.isArray(an.itensCorrelacionados)
+                        ? an.itensCorrelacionados.map((ic, cIdx) => {
+                            const docAnexo = ic.documento || ic.polo || 'Anexo';
+                            acumularPilhas(ic.subAnotacoes, docAnexo);
+                            return {
+                                cIdx,
+                                documento: docAnexo,
+                                pagina: ic.pagina || '',
+                                preview: _gerarPreviewCurtoDestino(ic)
+                            };
+                        })
+                        : [];
+
+                    ideias.push({
+                        realIndex,
+                        numeroVisual: mapaVisuais.get(realIndex),
+                        documento: an.documento || an.polo || 'Elemento Probatório',
+                        pagina: an.pagina || '',
+                        tese: teseExibicao,
+                        preview: _gerarPreviewCurtoDestino(an),
+                        correlacionados,
+                        pilhas: Array.from(pilhasDaIdeiaMap.values())
+                    });
+                });
+
+                return {
+                    id: t.id,
+                    nome: t.nome || 'Tópico Sem Nome',
+                    cor: t.cor || '#1a3a5c',
+                    pilhasGlobais: _extrairPilhasDeArray(t.diretrizesGlobais),
+                    teses,
+                    ideias
+                };
+            })
+        };
+    }
+
+    /**
+     * Guarda de duplicidade: verifica se o mesmo pangeaId já foi incorporado neste destino.
+     */
+    function verificarDuplicidadePangeaNoDestino({ topicoId, nivel, teseNome, parentIndex, viewSource, grupoId, pangeaId }) {
+        if (!pangeaId) return false;
+        const lista = (typeof topicos !== 'undefined' && Array.isArray(topicos)) ? topicos : [];
+        const topico = lista.find(t => t && t.id === topicoId);
+        if (!topico) return false;
+
+        try {
+            const { arr } = _resolverArrayDestinoNo(topico, { nivel, teseNome, parentIndex, viewSource, grupoId });
+            const alvoId = String(pangeaId);
+            return arr.some(no => no && no.origem === 'pangea_gab' && String(no.metaOrigem?.pangeaId || '') === alvoId);
+        } catch {
+            return false;
+        }
+    }
+
+    /**
+     * Fachada transacional para inserção de Nó de Ideia estruturado a partir de módulos externos.
+     */
+    function inserirNoDeIdeiaEstruturado({
+        topicoId,
+        nivel,
+        teseNome = null,
+        parentIndex = null,
+        viewSource = 'main',
+        grupoId = null,
+        texto,
+        intencao = 'comando',
+        origem = 'pangea_gab',
+        metaOrigem = null
+    }) {
+        const lista = (typeof topicos !== 'undefined' && Array.isArray(topicos)) ? topicos : [];
+        const topico = lista.find(t => t && t.id === topicoId);
+        if (!topico) throw new Error('Tópico de destino não localizado.');
+
+        const textoLimpo = String(texto || '').trim();
+        if (!textoLimpo) throw new Error('O conteúdo do Nó de Ideia não pode ficar vazio.');
+
+        if (window.ThesisGuard && typeof ThesisGuard.normalizarChavesDiretrizes === 'function') {
+            ThesisGuard.normalizarChavesDiretrizes(topico);
+        }
+
+        const { arr, destinoLabel: labelBase } = _resolverArrayDestinoNo(topico, {
+            nivel, teseNome, parentIndex, viewSource, grupoId
+        });
+
+        const novoNo = _criarObjetoNoIdeia({ texto: textoLimpo, intencao, origem, metaOrigem });
+        let destinoLabel = labelBase;
+
+        if (grupoId) {
+            const refPilha = arr.find(s => s && s.grupoId === grupoId);
+            novoNo.grupoId = grupoId;
+            if (refPilha?.grupoTitulo) novoNo.grupoTitulo = refPilha.grupoTitulo;
+            if (refPilha?.grupoDescricao) novoNo.grupoDescricao = refPilha.grupoDescricao;
+            destinoLabel = `${labelBase} → "${refPilha?.grupoTitulo || 'Grupo de Ideias'}"`;
+        }
+
+        // Mutação atômica
+        arr.push(novoNo);
+        if (nivel === 'global') {
+            _topicosComGlobaisAbertas.add(topico.id);
+        }
+
+        // Render e backup isolados para não mascarar o commit já efetivado
+        try {
+            if (typeof window.renderizarTopicos === 'function') {
+                window.renderizarTopicos();
+            } else {
+                renderizarFichario(lista);
+            }
+        } catch (renderErr) {
+            console.error('[TopicsManager] Nó inserido, mas a re-renderização falhou:', renderErr);
+        }
+
+        try {
+            if (typeof window.salvarBackupAutomatico === 'function') {
+                window.salvarBackupAutomatico();
+            }
+        } catch (saveErr) {
+            console.error('[TopicsManager] Nó inserido, mas o salvamento automático falhou:', saveErr);
+        }
+
+        return {
+            ok: true,
+            noUuid: novoNo.uuid,
+            topicoId: topico.id,
+            topicoNome: topico.nome || 'Tópico',
+            destinoLabel
+        };
+    }
+
     // API pública do módulo
     return {
         redesenharMapa,
@@ -4404,7 +4741,10 @@ window.TopicsManager = (function () {
         executarTransitoVolumes,
         desfazerUltimoTransito,
         obterResumoTopicoAtivo,
-        obterContextoParaBuscaIA
+        obterContextoParaBuscaIA,
+        obterEstruturaDestinosParaInsercao,
+        verificarDuplicidadePangeaNoDestino,
+        inserirNoDeIdeiaEstruturado
     };
 
 })();
