@@ -646,7 +646,7 @@
 
     /* Modo Automático Adaptativo */
     .pg-auto-prompt-card {
-        background: #fffdf5;
+        background: var(--theme-light-bg, #fffdf5);
         border: 1px solid var(--theme-light-border, rgba(251, 192, 45, 0.45));
         border-left: 4px solid var(--theme-primary, #fbc02d);
         border-radius: 8px;
@@ -1339,8 +1339,8 @@
                     </label>
                     <label class="pg-dest-level-card">
                         <input type="radio" name="pg_dest_nivel" value="tese" onchange="window.PangeaGabController?.aoTrocarNivelDestino('tese')">
-                        <span class="pg-dest-level-title">⚖️ Diretriz de Tese</span>
-                        <span class="pg-dest-level-desc">Vincula a uma tese ancorada</span>
+                        <span id="pg-dest-level-mid-title" class="pg-dest-level-title">⚖️ Diretriz de Tese</span>
+                        <span id="pg-dest-level-mid-desc" class="pg-dest-level-desc">Vincula a uma tese ancorada</span>
                     </label>
                     <label class="pg-dest-level-card">
                         <input type="radio" name="pg_dest_nivel" value="prova" checked onchange="window.PangeaGabController?.aoTrocarNivelDestino('prova')">
@@ -1359,15 +1359,15 @@
                 </div>
             </div>
 
-            <!-- Nível: Tese -->
+            <!-- Nível: Tese (RO/AI) / Vício (ED) -->
             <div id="pg-dest-box-tese" class="pg-dest-detail-box" style="display: none;">
                 <div id="pg-dest-tese-fields" style="display: flex; flex-direction: column; gap: 10px;">
                     <div>
-                        <label for="pg-dest-tese-select" class="pg-field-label">Selecione a Tese de Destino:</label>
+                        <label id="pg-dest-tese-label" for="pg-dest-tese-select" class="pg-field-label">Selecione a Tese de Destino:</label>
                         <select id="pg-dest-tese-select" class="pg-dest-select" onchange="window.PangeaGabController?.aoTrocarTeseDestino()"></select>
                     </div>
                     <div id="pg-dest-tese-pilha-wrap" style="display: none;">
-                        <label for="pg-dest-tese-pilha-select" class="pg-field-label">Destino na Tese:</label>
+                        <label id="pg-dest-tese-pilha-label" for="pg-dest-tese-pilha-select" class="pg-field-label">Destino na Tese:</label>
                         <select id="pg-dest-tese-pilha-select" class="pg-dest-select"></select>
                     </div>
                 </div>

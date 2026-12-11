@@ -57,7 +57,13 @@ const MODULE_PROFILES = Object.freeze({
         alegacoesCurto: 'Razões',
         alegacoesLongo: 'Razões Recursais',
         fundamentosCurto: 'Sentença',
-        pecaMinuta: 'minuta de acórdão'
+        pecaMinuta: 'minuta de acórdão',
+        nivelMidTitulo: '⚖️ Diretriz de Tese',
+        nivelMidDesc: 'Vincula a uma tese ancorada',
+        nivelMidSelectLabel: 'Selecione a Tese de Destino:',
+        nivelMidPilhaLabel: 'Destino na Tese:',
+        nivelMidAvulsoLabel: '➕ Novo nó avulso nesta Tese',
+        nivelMidEmptyHtml: '⚠️ Este tópico ainda não possui teses nomeadas ancoradas. Escolha <strong>Diretriz Global</strong> ou <strong>Ideia Específica</strong>.'
     }),
     ed: Object.freeze({
         topicoLongo: 'tópico de embargos',
@@ -65,7 +71,13 @@ const MODULE_PROFILES = Object.freeze({
         alegacoesCurto: 'Vício Alegado',
         alegacoesLongo: 'Vício Alegado',
         fundamentosCurto: 'Decisão Embargada',
-        pecaMinuta: 'decisão de embargos de declaração'
+        pecaMinuta: 'decisão de embargos de declaração',
+        nivelMidTitulo: '⚖️ Diretriz de Vício',
+        nivelMidDesc: 'Vincula a um vício ancorado',
+        nivelMidSelectLabel: 'Selecione o Vício de Destino:',
+        nivelMidPilhaLabel: 'Destino no Vício:',
+        nivelMidAvulsoLabel: '➕ Novo nó avulso neste Vício',
+        nivelMidEmptyHtml: '⚠️ Este tópico ainda não possui cartões vinculados a um vício. Escolha <strong>Diretriz Global</strong> ou adicione uma prova.'
     }),
     ai: Object.freeze({
         topicoLongo: 'tópico do agravo',
@@ -73,7 +85,13 @@ const MODULE_PROFILES = Object.freeze({
         alegacoesCurto: 'Fundamentos do Agravo',
         alegacoesLongo: 'Fundamentos do Agravo',
         fundamentosCurto: 'Despacho Denegatório',
-        pecaMinuta: 'decisão de agravo de instrumento'
+        pecaMinuta: 'decisão de agravo de instrumento',
+        nivelMidTitulo: '⚖️ Diretriz de Tese',
+        nivelMidDesc: 'Vincula a uma tese ancorada',
+        nivelMidSelectLabel: 'Selecione a Tese de Destino:',
+        nivelMidPilhaLabel: 'Destino na Tese:',
+        nivelMidAvulsoLabel: '➕ Novo nó avulso nesta Tese',
+        nivelMidEmptyHtml: '⚠️ Este tópico ainda não possui teses nomeadas ancoradas. Escolha <strong>Diretriz Global</strong> ou <strong>Ideia Específica</strong>.'
     })
 });
 
@@ -1684,6 +1702,13 @@ function avancarParaDestinoInsert() {
         `;
     }
 
+    const perfil = obterPerfilModulo();
+    if (getEl('pg-dest-level-mid-title')) getEl('pg-dest-level-mid-title').textContent = perfil.nivelMidTitulo;
+    if (getEl('pg-dest-level-mid-desc')) getEl('pg-dest-level-mid-desc').textContent = perfil.nivelMidDesc;
+    if (getEl('pg-dest-tese-label')) getEl('pg-dest-tese-label').textContent = perfil.nivelMidSelectLabel;
+    if (getEl('pg-dest-tese-pilha-label')) getEl('pg-dest-tese-pilha-label').textContent = perfil.nivelMidPilhaLabel;
+    if (getEl('pg-dest-tese-empty')) getEl('pg-dest-tese-empty').innerHTML = perfil.nivelMidEmptyHtml;
+
     const topicSelect = getEl('pg-dest-topic-select');
     if (topicSelect) {
         topicSelect.innerHTML = '';
@@ -1746,7 +1771,7 @@ function aoTrocarTopicoDestino(topicoId) {
         } else {
             teseFields.style.display = 'flex';
             teseEmpty.style.display = 'none';
-            topico.teses.forEach(teseObj => teseSelect.appendChild(new Option(teseObj.nome, teseObj.nome)));
+            topico.teses.forEach(teseObj => teseSelect.appendChild(new Option(teseObj.nome, teseObj.chave || teseObj.nome)));
             aoTrocarTeseDestino();
         }
     }
@@ -1784,13 +1809,14 @@ function aoTrocarTopicoDestino(topicoId) {
 
 function aoTrocarTeseDestino() {
     const topico = obterTopicoDestinoSelecionado();
-    const nomeTese = getEl('pg-dest-tese-select')?.value;
-    const teseObj = topico?.teses?.find(t => t.nome === nomeTese);
+    const chaveSelecionada = getEl('pg-dest-tese-select')?.value;
+    const teseObj = topico?.teses?.find(t => (t.chave || t.nome) === chaveSelecionada);
+    const perfil = obterPerfilModulo();
     _popularSelectPilhasEscopadas(
         getEl('pg-dest-tese-pilha-wrap'),
         getEl('pg-dest-tese-pilha-select'),
         teseObj?.pilhas || [],
-        '➕ Novo nó avulso nesta Tese'
+        perfil.nivelMidAvulsoLabel || '➕ Novo nó avulso nesta Tese'
     );
 }
 

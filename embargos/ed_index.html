@@ -1121,11 +1121,11 @@
                 : null;
 
             try {
-                const APP_VERSION = '3.16.0'; // Peças Gerais: exportação integral independente, download individual ciente de polo e HTML5 unificado (ED)
+                const APP_VERSION = '3.17.0'; // PangeaGAB: incorporação de modelos como Nó de Ideia + JurisEditor multi-instância (ED)
                 const SHARED_TOOLS_VERSIONS = {
                     relatorio: '1.0.0', // Versionamento independente de ../ferramentas/juris-relatorio.*
                     prompts:   '2.2.0', // Mantém a mesma URL entre módulos para reaproveitar cache HTTP
-                    pangea:    '2.3.0'  // Mantém a mesma URL entre módulos (RO/AI/ED) para reaproveitar cache HTTP
+                    pangea:    '2.4.1'  // Mantém a mesma URL entre módulos (RO/AI/ED) para reaproveitar cache HTTP
                 };
                 const withVersion = (path, version) => `${path.split('?')[0]}?v=${version}`;
 
@@ -1239,6 +1239,11 @@
                     'JurisUtils.slugifyArquivo',
                     'TopicsManager.obterResumoTopicoAtivo',
                     'TopicsManager.obterContextoParaBuscaIA',
+                    'TopicsManager.obterEstruturaDestinosParaInsercao',
+                    'TopicsManager.verificarDuplicidadePangeaNoDestino',
+                    'TopicsManager.inserirNoDeIdeiaEstruturado',
+                    'JurisEditor.bind',
+                    'JurisEditor.htmlExternoParaMarkdown',
                     'AIRecommendationManager.rankearCatalogoPorContexto',
                     'PjeParser.analisarSumario',
                     'PecaContextManager.atualizarEstadoNavegacao',
@@ -1438,11 +1443,12 @@
                         TOOL_MODAL_CONFIGS.forEach((config) => closeToolSafely(config, 'backdrop'));
                     });
 
-                    // 3. Integração com tecla Escape (respeitando se o JurisPrompt 5000 estiver ativo por cima)
+                    // 3. Integração com tecla Escape (respeitando se o JurisPrompt 5000 ou Modal 4 Pangea estiver ativo por cima)
                     document.addEventListener('keydown', (event) => {
-                        if (event.key !== 'Escape') return;
+                        if (event.key !== 'Escape' || event.defaultPrevented) return;
                         const jurisPromptEl = document.getElementById('juris-prompt-backdrop');
                         if (jurisPromptEl && jurisPromptEl.classList.contains('is-active')) return;
+                        if (window.JurisBackdrop && window.JurisBackdrop.isOpen('pangea-insert')) return;
 
                         for (const config of TOOL_MODAL_CONFIGS) {
                             if (closeToolSafely(config, 'escape')) {
