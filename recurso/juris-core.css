@@ -808,6 +808,123 @@ body.theme-anotacoes-jasmine {
     }
 }
 
+/* ================================================
+   INDICADOR DO TÓPICO ATIVO NA ABA ANOTAÇÕES (ABA PROCESSO ATIVA)
+   ================================================ */
+.tab-slot:not(:has(.tab-btn.active)) .tab-cartridge.has-active-topic,
+.tab-slot:not(:has(.tab-btn.active)):hover .tab-cartridge.has-active-topic {
+    border-color: color-mix(in srgb, var(--active-topic-bg) 42%, rgba(20, 38, 58, 0.34));
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+}
+
+.tab-slot:not(:has(.tab-btn.active)) .tab-cartridge.has-active-topic .tab-btn,
+.tab-slot:not(:has(.tab-btn.active)) .tab-cartridge.has-active-topic .tab-btn:hover {
+    background-color: var(--active-topic-bg);
+    color: var(--active-topic-fg, #1a1a1a);
+    transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.tab-slot:not(:has(.tab-btn.active)) .tab-cartridge.has-active-topic .tab-cartridge__label {
+    font-weight: 700;
+}
+
+/* Hover com overlay via background-image (evita filter, que cria containing block e encolhe .tab-btn::after) */
+.tab-slot:not(:has(.tab-btn.active)):hover .tab-cartridge.has-active-topic .tab-btn {
+    background-image: linear-gradient(rgba(0, 0, 0, 0.07), rgba(0, 0, 0, 0.07));
+}
+
+/* Divisória nítida entre a cor do tópico e o selo RECURSO (evita fusão em tópicos amarelos) */
+.tab-slot:not(:has(.tab-btn.active)) .tab-cartridge.has-active-topic .tab-cartridge__meta {
+    border-left-color: rgba(20, 38, 58, 0.24);
+}
+
+/* Tooltip Instantâneo do Tópico Ativo (filho de <body>, imune a overflow: hidden) */
+.tab-topic-tooltip {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: var(--z-toast, 7000);
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    /* width: max-content + max-width garante largura intrínseca estável independente de left/top anteriores,
+       eliminando a necessidade de resetar left/top antes de ler offsetWidth (zero forced reflow) */
+    width: max-content;
+    max-width: min(360px, calc(100vw - 24px));
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: var(--trt-blue, #1a3a5c);
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.28);
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-4px);
+    /* Apenas opacity, visibility e transform sofrem transição; left/top aplicam-se instantaneamente */
+    transition: opacity 0.14s ease, transform 0.14s ease, visibility 0.14s ease;
+}
+
+.tab-topic-tooltip.is-visible {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+}
+
+/* Seta superior apontando para o retângulo "Anotações" */
+.tab-topic-tooltip::before {
+    content: '';
+    position: absolute;
+    top: -6px;
+    left: var(--tooltip-arrow-left, 50%);
+    transform: translateX(-50%);
+    border-width: 0 6px 6px 6px;
+    border-style: solid;
+    border-color: transparent transparent var(--trt-blue, #1a3a5c) transparent;
+}
+
+.tab-topic-tooltip__dot {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background-color: var(--active-topic-bg, #fbc02d);
+    border: 1.5px solid rgba(255, 255, 255, 0.78);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.18);
+}
+
+.tab-topic-tooltip__body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.tab-topic-tooltip__kicker {
+    font-size: 0.64rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: rgba(255, 255, 255, 0.68);
+    line-height: 1;
+}
+
+.tab-topic-tooltip__name {
+    font-size: 0.80rem;
+    font-weight: 600;
+    line-height: 1.35;
+    color: #ffffff;
+    white-space: normal;
+    word-break: break-word;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tab-slot:not(:has(.tab-btn.active)) .tab-cartridge.has-active-topic .tab-btn,
+    .tab-topic-tooltip {
+        transition: none;
+    }
+}
+
 /* @deprecated Mantido temporariamente até a migração de ED e AI para o Cartucho Bipartido */
 .tab-module-badge {
     padding: 3px 8px;
