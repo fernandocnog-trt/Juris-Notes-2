@@ -746,7 +746,7 @@ body.theme-anotacoes-jasmine {
 }
 
 /* ================================================
-   INDICADOR DO TÓPICO ATIVO NA ABA ANOTAÇÕES (ABA PROCESSO ATIVA — ED)
+   INDICADOR DO TÓPICO ATIVO NA ABA INATIVA (PROCESSO ↔ ANOTAÇÕES — ED)
    ================================================ */
 .tab-slot:not(:has(.tab-btn.active)) .tab-cartridge.has-active-topic,
 .tab-slot:not(:has(.tab-btn.active)):hover .tab-cartridge.has-active-topic {
@@ -761,18 +761,23 @@ body.theme-anotacoes-jasmine {
     transition: background-color 0.2s ease, color 0.2s ease;
 }
 
+/* Quando o cartucho inativo não exibe metade direita (ex.: Processo sem número CNJ), arredonda os 4 cantos */
+.tab-slot:not(:has(.tab-btn.active)) .tab-cartridge.has-active-topic:not(.has-meta) .tab-btn {
+    border-radius: 5px;
+}
+
 .tab-slot:not(:has(.tab-btn.active)) .tab-cartridge.has-active-topic .tab-cartridge__label {
     font-weight: 700;
 }
 
-/* Hover com overlay via background-image (evita filter, que cria containing block e encolhe .tab-btn::after) */
-.tab-slot:not(:has(.tab-btn.active)):hover .tab-cartridge.has-active-topic .tab-btn {
+/* Hover com overlay via background-image (evita filter e preserva independência do botão copiável de CNJ) */
+.tab-slot:not(:has(.tab-btn.active)):hover:not(:has(.tab-cartridge__meta--copyable:hover)) .tab-cartridge.has-active-topic .tab-btn {
     background-image: linear-gradient(rgba(0, 0, 0, 0.07), rgba(0, 0, 0, 0.07));
 }
 
-/* Divisória neutra nítida entre a cor do tópico e o selo Fúcsia EMBARGOS DE DECLARAÇÃO
-   (evita fusão visual em tópicos Magenta/Rosa Neon como #FF00FF, #FF1493 e #FF007F) */
-.tab-slot:not(:has(.tab-btn.active)) .tab-cartridge.has-active-topic .tab-cartridge__meta {
+/* Divisória neutra nítida entre a cor do tópico e o selo Fúcsia/CNJ
+   (evita fusão em tópicos Magenta/Rosa Neon e preserva o estado verde .is-copied) */
+.tab-slot:not(:has(.tab-btn.active)) .tab-cartridge.has-active-topic .tab-cartridge__meta:not(.is-copied) {
     border-left-color: rgba(20, 38, 58, 0.28);
 }
 

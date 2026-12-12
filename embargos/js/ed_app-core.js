@@ -397,8 +397,8 @@ function limparNumeroProcesso() {
 }
 
 /* ================================================
-   MÓDULO INDICADOR DO TÓPICO ATIVO NA ABA ANOTAÇÕES (ED)
-   (Exibe cor do tópico na caixa "Anotações" e tooltip instantâneo apenas na aba Processo)
+   MÓDULO INDICADOR DO TÓPICO ATIVO NA ABA INATIVA (PROCESSO ↔ ANOTAÇÕES — ED)
+   (Exibe cor do tópico e tooltip instantâneo no cartucho da aba inativa)
    ================================================ */
 window.AbaAnotacoesIndicator = (function() {
     'use strict';
@@ -406,43 +406,59 @@ window.AbaAnotacoesIndicator = (function() {
     const MARGEM_VIEWPORT = 12;
     const GAP_VERTICAL = 10;
     const MARGEM_SETA = 14;
-    const ARIA_LABEL_FALLBACK = 'Anotações — Embargos de Declaração';
+    const ARIA_LABEL_HISTORICO_FALLBACK = 'Anotações — Embargos de Declaração';
 
     let _initialized = false;
+    let _domCached = false;
     let _visivel = false;
-    let _ariaLabelCapturado = false;
-    let _ariaLabelPadrao = ARIA_LABEL_FALLBACK;
+    let _tabKeyVisivel = null;
     let _topicoAtivo = null;
     let _rafId = null;
+    let _alvos = {};
     let _els = {};
 
-    function _cacheDOM() {
-        const btnHistorico = document.getElementById('tab-historico');
-        const cartucho = document.getElementById('cartridge-anotacoes');
-        const slotHistorico = btnHistorico?.closest('.tab-slot')
-            || document.querySelector('.tab-slot[data-tab="historico"]');
-        const labelAnotacoes = btnHistorico?.querySelector('.tab-cartridge__label') || null;
-        const tooltip = document.getElementById('tab-topic-tooltip');
-        const dotEl = document.getElementById('tab-topic-tooltip-dot');
-        const nameEl = document.getElementById('tab-topic-tooltip-name');
+    function _resolverAlvo(tabKey, btnId, cartridgeId, ariaBaseFallback, preservarAttrPadrao, copyBtnId = null) {
+        const btn = document.getElementById(btnId);
+        const cartucho = document.getElementById(cartridgeId);
+        const slot = btn?.closest('.tab-slot')
+            || document.querySelector(`.tab-slot[data-tab="${tabKey}"]`);
+        if (!btn || !cartucho || !slot) return null;
 
-        if (!btnHistorico || !cartucho || !slotHistorico) return false;
+        const attrInicial = preservarAttrPadrao
+            ? ((btn.getAttribute('aria-label') || '').trim() || ariaBaseFallback)
+            : null;
 
-        if (!_ariaLabelCapturado) {
-            const ariaInicial = (btnHistorico.getAttribute('aria-label') || '').trim();
-            if (ariaInicial) _ariaLabelPadrao = ariaInicial;
-            _ariaLabelCapturado = true;
-        }
-
-        _els = {
-            btnHistorico,
+        return {
+            tabKey,
+            btn,
             cartucho,
-            slotHistorico,
-            labelAnotacoes,
-            tooltip,
-            dotEl,
-            nameEl
+            slot,
+            label: btn.querySelector('.tab-cartridge__label') || null,
+            copyBtn: copyBtnId ? document.getElementById(copyBtnId) : null,
+            ariaBase: attrInicial || ariaBaseFallback,
+            ariaPadraoAttr: attrInicial
         };
+    }
+
+    function _cacheDOM() {
+        if (_domCached) return true;
+
+        const alvos = {};
+        const leitura = _resolverAlvo('leitura', 'tab-leitura', 'cartridge-processo', 'Processo', false, 'tag-numero-processo');
+        const historico = _resolverAlvo('historico', 'tab-historico', 'cartridge-anotacoes', ARIA_LABEL_HISTORICO_FALLBACK, true);
+
+        if (leitura) alvos.leitura = leitura;
+        if (historico) alvos.historico = historico;
+
+        if (Object.keys(alvos).length === 0) return false;
+
+        _alvos = alvos;
+        _els = {
+            tooltip: document.getElementById('tab-topic-tooltip'),
+            dotEl: document.getElementById('tab-topic-tooltip-dot'),
+            nameEl: document.getElementById('tab-topic-tooltip-name')
+        };
+        _domCached = true;
         return true;
     }
 
@@ -471,43 +487,55 @@ window.AbaAnotacoesIndicator = (function() {
         return false;
     }
 
+    function _limparAriaDescribedBy(excetoTabKey = null) {
+        Object.values(_alvos).forEach(alvo => {
+            if (alvo.tabKey === excetoTabKey) return;
+            if (alvo.btn.hasAttribute('aria-describedby')) {
+                alvo.btn.removeAttribute('aria-describedby');
+            }
+        });
+    }
+
     function ocultar() {
         _cancelarFramePendente();
         if (!_visivel) return;
         _visivel = false;
+        _tabKeyVisivel = null;
 
         if (_els.tooltip) {
             _els.tooltip.classList.remove('is-visible');
             _els.tooltip.setAttribute('aria-hidden', 'true');
         }
-        if (_els.btnHistorico && _els.btnHistorico.hasAttribute('aria-describedby')) {
-            _els.btnHistorico.removeAttribute('aria-describedby');
-        }
+        _limparAriaDescribedBy();
     }
 
     /**
      * Posiciona e exibe o tooltip em um único requestAnimationFrame (padrão FastDOM):
      * 1. Bloco Read: mede geometria sem nenhuma escrita prévia (zero forced synchronous layout),
-     *    ancorando horizontalmente no rótulo "Anotações" (evita desvio sobre o selo longo de ED).
+     *    ancorando horizontalmente no rótulo da aba inativa ("Processo" ou "Anotações").
      * 2. Bloco Write: aplica coordenadas calculadas e revela o elemento.
      */
-    function _agendarExibicao() {
+    function _agendarExibicao(tabKey) {
         if (!_initialized && !_cacheDOM()) return;
-        if ((document.body.dataset.activeTab || 'leitura') !== 'leitura') return;
+        const abaAtiva = document.body.dataset.activeTab || 'leitura';
+        if (!tabKey || tabKey === abaAtiva) return;
         if (_haOverlayAberto()) return;
-        if (!_topicoAtivo || !_topicoAtivo.nome || !_els.tooltip) return;
+        const alvo = _alvos[tabKey];
+        if (!alvo || !_topicoAtivo || !_topicoAtivo.nome || !_els.tooltip) return;
 
         _cancelarFramePendente();
         _rafId = requestAnimationFrame(() => {
             _rafId = null;
-            if ((document.body.dataset.activeTab || 'leitura') !== 'leitura') return;
+            const abaAtual = document.body.dataset.activeTab || 'leitura';
+            if (tabKey === abaAtual) return;
             if (_haOverlayAberto()) return;
+            if (alvo.copyBtn && alvo.copyBtn.matches(':hover')) return;
             if (!_topicoAtivo || !_topicoAtivo.nome || !_els.tooltip) return;
 
             // FASE 1 — LEITURAS GEOMÉTRICAS (layout limpo; texto já atualizado em atualizar())
-            const cartuchoRect = _els.cartucho.getBoundingClientRect();
-            const anchorRect = _els.labelAnotacoes
-                ? _els.labelAnotacoes.getBoundingClientRect()
+            const cartuchoRect = alvo.cartucho.getBoundingClientRect();
+            const anchorRect = alvo.label
+                ? alvo.label.getBoundingClientRect()
                 : cartuchoRect;
             const tipWidth = _els.tooltip.offsetWidth;
             const viewportWidth = window.innerWidth;
@@ -528,8 +556,10 @@ window.AbaAnotacoesIndicator = (function() {
             _els.tooltip.style.setProperty('--tooltip-arrow-left', `${Math.round(arrowLeft)}px`);
             _els.tooltip.classList.add('is-visible');
             _els.tooltip.setAttribute('aria-hidden', 'false');
-            _els.btnHistorico.setAttribute('aria-describedby', 'tab-topic-tooltip');
+            _limparAriaDescribedBy(tabKey);
+            alvo.btn.setAttribute('aria-describedby', 'tab-topic-tooltip');
             _visivel = true;
+            _tabKeyVisivel = tabKey;
         });
     }
 
@@ -543,20 +573,36 @@ window.AbaAnotacoesIndicator = (function() {
         if (_initialized || !_cacheDOM()) return;
         _initialized = true;
 
-        _els.slotHistorico.addEventListener('pointerenter', (e) => {
-            if (e.pointerType === 'touch') return;
-            _agendarExibicao();
-        });
+        Object.entries(_alvos).forEach(([tabKey, alvo]) => {
+            alvo.slot.addEventListener('pointerenter', (e) => {
+                if (e.pointerType === 'touch') return;
+                if (alvo.copyBtn && (alvo.copyBtn.matches(':hover') || (e.target instanceof Node && alvo.copyBtn.contains(e.target)))) {
+                    return;
+                }
+                _agendarExibicao(tabKey);
+            });
 
-        _els.slotHistorico.addEventListener('pointerleave', ocultar);
+            alvo.slot.addEventListener('pointerleave', ocultar);
 
-        _els.btnHistorico.addEventListener('focus', () => {
-            if (_els.btnHistorico.matches(':focus-visible')) {
-                _agendarExibicao();
+            // Handoff limpo com o botão copiável do número do processo (#tag-numero-processo)
+            if (alvo.copyBtn) {
+                alvo.copyBtn.addEventListener('pointerenter', ocultar);
+                alvo.copyBtn.addEventListener('pointerleave', (e) => {
+                    if (e.pointerType === 'touch') return;
+                    if (e.relatedTarget instanceof Node && alvo.slot.contains(e.relatedTarget)) {
+                        _agendarExibicao(tabKey);
+                    }
+                });
             }
-        });
 
-        _els.btnHistorico.addEventListener('blur', ocultar);
+            alvo.btn.addEventListener('focus', () => {
+                if (alvo.btn.matches(':focus-visible')) {
+                    _agendarExibicao(tabKey);
+                }
+            });
+
+            alvo.btn.addEventListener('blur', ocultar);
+        });
 
         // Listeners passivos de descarte: garantem que o tooltip nunca fique flutuando fora de contexto
         document.addEventListener('scroll', ocultar, { capture: true, passive: true });
@@ -570,10 +616,17 @@ window.AbaAnotacoesIndicator = (function() {
         if (!_initialized && !_cacheDOM()) return;
 
         _topicoAtivo = null;
-        _els.cartucho.classList.remove('has-active-topic');
-        _els.cartucho.style.removeProperty('--active-topic-bg');
-        _els.cartucho.style.removeProperty('--active-topic-fg');
-        _els.btnHistorico.setAttribute('aria-label', _ariaLabelPadrao);
+        Object.values(_alvos).forEach(alvo => {
+            alvo.cartucho.classList.remove('has-active-topic');
+            alvo.cartucho.style.removeProperty('--active-topic-bg');
+            alvo.cartucho.style.removeProperty('--active-topic-fg');
+            if (alvo.ariaPadraoAttr !== null) {
+                alvo.btn.setAttribute('aria-label', alvo.ariaPadraoAttr);
+            } else {
+                alvo.btn.removeAttribute('aria-label');
+            }
+        });
+
         if (_els.nameEl) _els.nameEl.textContent = '';
         ocultar();
     }
@@ -597,24 +650,30 @@ window.AbaAnotacoesIndicator = (function() {
             cor: topicoAtivo.cor
         };
 
-        // Atualiza cartucho e conteúdo do tooltip antecipadamente (fora do hover)
-        _els.cartucho.style.setProperty('--active-topic-bg', topicoAtivo.cor);
-        _els.cartucho.style.setProperty('--active-topic-fg', corTexto);
-        _els.cartucho.classList.add('has-active-topic');
+        // Atualiza ambos os cartuchos e o conteúdo do tooltip antecipadamente (fora do hover);
+        // o CSS (.tab-slot:not(:has(.tab-btn.active))) decide declarativamente qual aba recebe a cor.
+        Object.values(_alvos).forEach(alvo => {
+            alvo.cartucho.style.setProperty('--active-topic-bg', topicoAtivo.cor);
+            alvo.cartucho.style.setProperty('--active-topic-fg', corTexto);
+            alvo.cartucho.classList.add('has-active-topic');
 
-        _els.btnHistorico.setAttribute(
-            'aria-label',
-            nomeLimpo ? `${_ariaLabelPadrao} (Tópico ativo: ${nomeLimpo})` : _ariaLabelPadrao
-        );
+            if (nomeLimpo) {
+                alvo.btn.setAttribute('aria-label', `${alvo.ariaBase} (Tópico ativo: ${nomeLimpo})`);
+            } else if (alvo.ariaPadraoAttr !== null) {
+                alvo.btn.setAttribute('aria-label', alvo.ariaPadraoAttr);
+            } else {
+                alvo.btn.removeAttribute('aria-label');
+            }
+        });
 
         if (_els.nameEl) _els.nameEl.textContent = nomeLimpo;
         if (_els.dotEl) _els.dotEl.style.backgroundColor = topicoAtivo.cor;
 
         if (!nomeLimpo) {
             ocultar();
-        } else if (_visivel) {
+        } else if (_visivel && _tabKeyVisivel) {
             // Se o tooltip já estiver visível durante uma atualização programática, reposiciona no próximo frame
-            _agendarExibicao();
+            _agendarExibicao(_tabKeyVisivel);
         }
     }
 
