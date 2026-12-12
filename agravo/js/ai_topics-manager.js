@@ -1486,6 +1486,7 @@ window.TopicsManager = (function () {
         if (!headerEl || !contentEl) return;
 
         if (topicosArray.length === 0) {
+            activeTabId = null;
             headerEl.innerHTML = '';
             contentEl.innerHTML = `
                 <p class="empty-state">
@@ -1497,6 +1498,9 @@ window.TopicsManager = (function () {
             _ultimaAbaRenderizada = null;
             _atualizarMarcadoresDeIdeia(null);
             atualizarContadorNotasOcultas();
+            if (window.AbaAnotacoesIndicator) {
+                window.AbaAnotacoesIndicator.reset();
+            }
             _sincronizarModulosPerifericos();
             restaurarScroll();
             return;
@@ -1505,8 +1509,13 @@ window.TopicsManager = (function () {
         contentEl.style.borderTop = '';
         contentEl.style.backgroundColor = '';
 
+        // CONTRATO DE ORDENAÇÃO VISUAL:
+        // #topics-tabs-header renderiza [...topicosArray].reverse(), logo topicosArray[length - 1]
+        // corresponde sempre à primeira aba da esquerda para a direita (em geral o tópico mais recente,
+        // ou o tópico promovido manualmente à esquerda via AbaDnD). Priorizamos intencionalmente a
+        // posição visual mais à esquerda sobre o timestamp do id na retomada e no fallback pós-exclusão.
         if (!activeTabId || !topicosArray.some(t => t.id === activeTabId)) {
-            activeTabId = topicosArray[0].id;
+            activeTabId = topicosArray[topicosArray.length - 1].id;
         }
 
         // Detecta se houve transição de aba antes que restaurarScroll() atualize _ultimaAbaRenderizada
@@ -1547,6 +1556,11 @@ window.TopicsManager = (function () {
         _activeTopicoCor = topicoAtivo.cor;
         const corTextoTese = obterCorContraste(_activeTopicoCor);
         contentEl.style.setProperty('--active-tab-color', escurecerCor(_activeTopicoCor));
+
+        // Passa topicoAtivo com cor hexadecimal bruta (obterCorContraste exige #hex, não rgb() de escurecerCor)
+        if (window.AbaAnotacoesIndicator) {
+            window.AbaAnotacoesIndicator.atualizar(topicoAtivo);
+        }
 
         // Posiciona o scroll horizontal da barra de abas de forma inteligente
         _garantirAbaVisivelNoHeader(headerEl, abaAtivaNode, scrollAnterior, mudouAba);
@@ -3166,7 +3180,7 @@ window.TopicsManager = (function () {
         const chaveSemObice = window.ThesisGuard?.CHAVE_SEM_TESE || 'Óbice Não Nomeado';
 
         return {
-            activeTabId: activeTabId || (lista[0]?.id ?? null),
+            activeTabId: activeTabId || (lista[lista.length - 1]?.id ?? null),
             topicos: lista.map(t => {
                 const anotacoes = Array.isArray(t.anotacoes) ? t.anotacoes : [];
                 const mapaVisuais = _mapNumerosVisuais(anotacoes);

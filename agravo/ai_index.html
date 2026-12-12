@@ -36,7 +36,7 @@
 </script>
     
     <!-- 1. Estilos Base, Variáveis Globais e Estrutura Principal (Core) -->
-<link rel="stylesheet" href="ai_juris-core.css?v=2.7.0">
+<link rel="stylesheet" href="ai_juris-core.css?v=2.7.1">
 
 <!-- 2. Ferramentas Globais, PDF, Áudio e Modais (Ferramentas de Entrada) -->
 <link rel="stylesheet" href="ai_juris-reader-tools.css?v=3.9.0">
@@ -1058,6 +1058,15 @@
         </div>
     </div>
 
+    <!-- Tooltip Instantâneo do Tópico Ativo na Aba Inativa (Processo ↔ Anotações) -->
+    <div id="tab-topic-tooltip" class="tab-topic-tooltip" role="tooltip" aria-hidden="true">
+        <span class="tab-topic-tooltip__dot" id="tab-topic-tooltip-dot" aria-hidden="true"></span>
+        <span class="tab-topic-tooltip__body">
+            <span class="tab-topic-tooltip__kicker">Tópico ativo</span>
+            <span class="tab-topic-tooltip__name" id="tab-topic-tooltip-name"></span>
+        </span>
+    </div>
+
     <!-- 2. Container para injeção dinâmica de Modais -->
     <div id="modais-dinamicos-container"></div>
 
@@ -1089,7 +1098,7 @@
                     "js/ai_backup-manager.js?v=1.5.0",
                     "js/ai_thesis-guard.js?v=1.1.0",
                     "js/ai_document-views.js?v=1.1.0",
-                    "js/ai_topics-manager.js?v=1.4.0",
+                    "js/ai_topics-manager.js?v=1.4.1",
                     "js/ai_balanca-manager.js?v=1.1.0",
                     "js/ai_interaction-tools.js?v=1.8.0",
                     "js/ai_general-pins-manager.js?v=1.5.0",
@@ -1101,7 +1110,7 @@
                     "js/ai_pje-parser.js?v=2.1.0",
                     "js/ai_text-capture-manager.js?v=1.1.0",
                     "js/ai_pdf-drawing-manager.js?v=1.2.0",
-                    "js/ai_app-core.js?v=2.2.0",
+                    "js/ai_app-core.js?v=2.3.1",
                     "js/ai_acervo-controller.js?v=1.2.0",
                     "js/ai_recommendation-service.js?v=1.1.0"
                 ];
