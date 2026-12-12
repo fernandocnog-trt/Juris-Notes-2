@@ -7,7 +7,32 @@
     <select id="seletor-topico" class="topic-select">
         <option value="">Selecione o Tópico...</option>
     </select>
-    
+
+    <!-- Prévia retrátil do texto puro capturado (ajuste manual opcional) -->
+    <details id="popup-text-preview-box" class="popup-text-preview-box" style="display: none;">
+        <summary class="popup-text-preview-summary">
+            <span class="popup-text-preview-badge">Texto puro</span>
+            <span id="popup-text-preview-snippet" class="popup-text-preview-snippet"></span>
+            <span class="popup-text-preview-hint">Revisar</span>
+        </summary>
+        <div class="popup-text-preview-body">
+            <textarea id="popup-texto-capturado-input"
+                      class="popup-textarea popup-text-preview-editor"
+                      rows="4"
+                      aria-label="Revisar ou ajustar texto capturado do PDF"
+                      placeholder="Texto capturado do PDF..."></textarea>
+            <div class="popup-text-preview-footer">
+                <span class="popup-text-preview-note">Formatações removidas automaticamente. Edite aqui se precisar corrigir OCR.</span>
+                <button type="button"
+                        class="popup-text-preview-clean-btn"
+                        onclick="reaplicarLimpezaTextoCapturado(event)"
+                        title="Remover quebras extras, espaços duplicados e resíduos de formatação">
+                    Limpar novamente
+                </button>
+            </div>
+        </div>
+    </details>
+
     <textarea id="comentario-input" class="popup-textarea" rows="2" placeholder="Descreva o que esta imagem mostra (opcional)..."></textarea>
     
     <div id="agrupamento-popup-box" style="display:none; flex-direction:column; gap:6px; margin-bottom: 8px;">

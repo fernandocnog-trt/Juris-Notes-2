@@ -839,8 +839,21 @@ function executarSalvamento(docLabel, polo, topicoId, context) {
     _ultimoTopicoUsadoId = topicoId;
 
     if (context === 'popup') {
+        let conteudoParaSalvar = pendingConteudo;
+        if (pendingTipo === 'texto') {
+            const previewEditor = document.getElementById('popup-texto-capturado-input');
+            const textoRevisado = previewEditor ? previewEditor.value.trim() : (pendingConteudo || '').trim();
+            if (!textoRevisado) {
+                exibirToast('O texto capturado não pode ficar vazio.', 'aviso');
+                const previewBox = document.getElementById('popup-text-preview-box');
+                if (previewBox) previewBox.open = true;
+                if (previewEditor) previewEditor.focus();
+                return;
+            }
+            conteudoParaSalvar = textoRevisado;
+        }
         const comentario = document.getElementById('comentario-input').value.trim();
-        salvarAnotacao(pendingTipo, pendingConteudo, documentoFinal, polo, topicoId, comentario, opcoesSalvamento);
+        salvarAnotacao(pendingTipo, conteudoParaSalvar, documentoFinal, polo, topicoId, comentario, opcoesSalvamento);
         fecharPopupClassificacao();
     } else {
         const comentario = document.getElementById('crop-comment-input').value.trim();
@@ -1110,6 +1123,22 @@ function fecharTudoWizard() {
    POPUP DE CLASSIFICAÇÃO DE TEXTO
    ================================================ */
 
+window.reaplicarLimpezaTextoCapturado = function(event) {
+    if (event) event.stopPropagation();
+    const editor = document.getElementById('popup-texto-capturado-input');
+    const snippet = document.getElementById('popup-text-preview-snippet');
+    if (!editor) return;
+
+    const limpo = window.JurisUtils?.limparFormatacaoSelecaoPDF
+        ? window.JurisUtils.limparFormatacaoSelecaoPDF(editor.value)
+        : editor.value.trim();
+
+    editor.value = limpo;
+    pendingConteudo = limpo;
+    if (snippet) snippet.textContent = limpo ? `"${limpo}"` : '(Texto vazio)';
+    exibirToast('Texto renormalizado sem formatação.', 'info');
+};
+
 function fecharPopupClassificacao() {
     const popup = document.getElementById('classification-popup');
     if (popup) popup.style.display = 'none';
@@ -1125,6 +1154,16 @@ function fecharPopupClassificacao() {
     const poloBoxPopup = document.getElementById('popup-polo-buttons-container');
     if (poloBoxPopup) poloBoxPopup.innerHTML = '';
     _docSelecionado = null;
+
+    const previewBox = document.getElementById('popup-text-preview-box');
+    const previewEditor = document.getElementById('popup-texto-capturado-input');
+    const previewSnippet = document.getElementById('popup-text-preview-snippet');
+    if (previewEditor) previewEditor.value = '';
+    if (previewSnippet) previewSnippet.textContent = '';
+    if (previewBox) {
+        previewBox.open = false;
+        previewBox.style.display = 'none';
+    }
 
     const txtArea = document.getElementById('comentario-input');
     if (txtArea) {
@@ -1156,6 +1195,40 @@ function exibirPopupClassificacao(tipo, conteudo) {
     }
     pendingTipo = tipo;
     pendingConteudo = conteudo;
+
+    const previewBox = document.getElementById('popup-text-preview-box');
+    const previewSnippet = document.getElementById('popup-text-preview-snippet');
+    const previewEditor = document.getElementById('popup-texto-capturado-input');
+
+    if (previewBox && previewEditor) {
+        if (previewEditor.dataset.syncBound !== 'true') {
+            previewEditor.dataset.syncBound = 'true';
+            previewEditor.addEventListener('input', () => {
+                pendingConteudo = previewEditor.value;
+                const sn = document.getElementById('popup-text-preview-snippet');
+                if (sn) {
+                    const v = previewEditor.value.trim();
+                    sn.textContent = v ? `"${v}"` : '(Texto vazio)';
+                }
+            });
+        }
+
+        if (tipo === 'texto') {
+            const textoInicial = window.JurisUtils?.limparFormatacaoSelecaoPDF
+                ? window.JurisUtils.limparFormatacaoSelecaoPDF(conteudo)
+                : (conteudo || '');
+            pendingConteudo = textoInicial;
+            previewEditor.value = textoInicial;
+            if (previewSnippet) previewSnippet.textContent = textoInicial ? `"${textoInicial}"` : '(Texto vazio)';
+            previewBox.open = false;
+            previewBox.style.display = 'block';
+        } else {
+            previewEditor.value = '';
+            if (previewSnippet) previewSnippet.textContent = '';
+            previewBox.open = false;
+            previewBox.style.display = 'none';
+        }
+    }
 
     const ultimoTopicoValido = topicos.some(t => t.id === _ultimoTopicoUsadoId) ? _ultimoTopicoUsadoId : null;
 

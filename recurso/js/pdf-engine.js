@@ -258,14 +258,15 @@ window.PdfEngine = (function () {
             let page = null;
             try {
                 page = await _pdfDoc.getPage(i);
-                const viewportNative = page.getViewport({ scale: 1.0 }); 
+                const viewportNative = page.getViewport({ scale: 1.0 });
                 const textContent = await page.getTextContent();
-                
+                const textContentNormalizado = _normalizarTextContentParaLeitura(textContent, viewportNative);
+
                 // Hook de Amostragem (Single-Pass)
                 if (onPageRawText) {
-                    onPageRawText(i, textContent.items.map(item => item.str).join(' '));
+                    onPageRawText(i, textContentNormalizado.items.map(item => item.str || '').join(' '));
                 }
-                
+
                 const yInicioNativo = yInicioDOM / ESCALA_RENDERIZACAO_UI;
                 const yFimNativo = yFimDOM / ESCALA_RENDERIZACAO_UI;
                 let limiteYSuperiorPDF = (i === pInicio) ? (viewportNative.height - yInicioNativo) : viewportNative.height;
@@ -279,11 +280,16 @@ window.PdfEngine = (function () {
                     limiteYInferiorPDF = temp;
                 }
 
-                let textoPagina = textContent.items
-                    .filter(item => item.transform[5] <= limiteYSuperiorPDF && item.transform[5] >= limiteYInferiorPDF)
-                    .map(item => item.str)
-                    .join(' ');
-                    
+                let textoPagina = textContentNormalizado.items
+                    .filter(item =>
+                        item &&
+                        Array.isArray(item.transform) &&
+                        item.transform[5] <= limiteYSuperiorPDF &&
+                        item.transform[5] >= limiteYInferiorPDF
+                    )
+                    .map(item => (item.str || '') + (item.hasEOL ? '\n' : ''))
+                    .join('');
+
                 textoExtraido += textoPagina + " \n\n ";
 
                 if (onProgress) {
@@ -823,6 +829,281 @@ window.PdfEngine = (function () {
         fileReader.readAsArrayBuffer(file);
     }
 
+    function _multiplicarMatriz2D(m1, m2) {
+        if (window.pdfjsLib && pdfjsLib.Util && typeof pdfjsLib.Util.transform === 'function') {
+            return pdfjsLib.Util.transform(m1, m2);
+        }
+        return [
+            m1[0] * m2[0] + m1[2] * m2[1],
+            m1[1] * m2[0] + m1[3] * m2[1],
+            m1[0] * m2[2] + m1[2] * m2[3],
+            m1[1] * m2[2] + m1[3] * m2[3],
+            m1[0] * m2[4] + m1[2] * m2[5] + m1[4],
+            m1[1] * m2[4] + m1[3] * m2[5] + m1[5]
+        ];
+    }
+
+    /**
+     * Divide itens que contêm "buracos" de múltiplos espaços onde um trecho em negrito/itálico
+     * foi pintado por cima (padrão comum em PDFs convertidos para o PJe).
+     */
+    function _fatiarSobreposicoesComLacuna(linhaItens, viewport) {
+        const resultado = [...linhaItens];
+        const MAX_DIVISOES = 8;
+
+        for (let i = 0; i < resultado.length; i++) {
+            const bg = resultado[i];
+            const str = bg.item.str;
+            if (!str || str.length < 4 || !bg.vw || bg.vw <= 0 || !/ {2,}/.test(str)) continue;
+            if ((bg.divisoes || 0) >= MAX_DIVISOES) continue;
+
+            const sobreposto = resultado.find((fg, j) =>
+                j !== i &&
+                fg.item.str.trim() !== '' &&
+                fg.item.str.trim() !== str.trim() &&
+                fg.vx >= bg.vx - 2 &&
+                fg.vx < (bg.vx + bg.vw) - 2
+            );
+            if (!sobreposto) continue;
+
+            const fgCentro = sobreposto.vx + (sobreposto.vw / 2);
+            const regexLacunas = / {2,}/g;
+            let matchMelhor = null;
+            let menorDist = Infinity;
+            let m;
+
+            while ((m = regexLacunas.exec(str)) !== null) {
+                const fracIni = m.index / str.length;
+                const fracFim = (m.index + m[0].length) / str.length;
+                const lacIniX = bg.vx + bg.vw * fracIni;
+                const lacFimX = bg.vx + bg.vw * fracFim;
+                const lacCentro = (lacIniX + lacFimX) / 2;
+                const dist = Math.abs(fgCentro - lacCentro);
+
+                if (fgCentro >= lacIniX - bg.vh && fgCentro <= lacFimX + bg.vh && dist < menorDist) {
+                    menorDist = dist;
+                    matchMelhor = m;
+                }
+            }
+
+            if (!matchMelhor) continue;
+
+            const parteAntes = str.slice(0, matchMelhor.index).trimEnd();
+            const parteDepoisIdx = matchMelhor.index + matchMelhor[0].length;
+            const parteDepois = str.slice(parteDepoisIdx).trimStart();
+            if (!parteAntes && !parteDepois) continue;
+
+            const a = bg.item.transform[0];
+            const b = bg.item.transform[1];
+            const norm = Math.hypot(a, b) || 1;
+            const ux = a / norm;
+            const uy = b / norm;
+            const widthPdf = bg.item.width || 0;
+
+            const novosBlocos = [];
+
+            if (parteAntes) {
+                const ratioAntesFim = parteAntes.length / str.length;
+                const itemAntes = {
+                    ...bg.item,
+                    str: parteAntes,
+                    width: widthPdf * ratioAntesFim,
+                    hasEOL: parteDepois ? false : bg.item.hasEOL
+                };
+                novosBlocos.push({
+                    ...bg,
+                    item: itemAntes,
+                    vw: itemAntes.width * viewport.scale,
+                    divisoes: (bg.divisoes || 0) + 1
+                });
+            }
+
+            if (parteDepois) {
+                const ratioDepoisIni = (str.length - parteDepois.length) / str.length;
+                const itemDepois = {
+                    ...bg.item,
+                    str: parteDepois,
+                    width: widthPdf * (1 - ratioDepoisIni),
+                    transform: [
+                        bg.item.transform[0], bg.item.transform[1],
+                        bg.item.transform[2], bg.item.transform[3],
+                        bg.item.transform[4] + ux * (widthPdf * ratioDepoisIni),
+                        bg.item.transform[5] + uy * (widthPdf * ratioDepoisIni)
+                    ],
+                    hasEOL: bg.item.hasEOL
+                };
+                const mDepois = _multiplicarMatriz2D(viewport.transform, itemDepois.transform);
+                novosBlocos.push({
+                    ...bg,
+                    item: itemDepois,
+                    vx: mDepois[4],
+                    vy: mDepois[5],
+                    vw: itemDepois.width * viewport.scale,
+                    divisoes: (bg.divisoes || 0) + 1
+                });
+            }
+
+            if (novosBlocos.length === 0) continue;
+
+            resultado.splice(i, 1, ...novosBlocos);
+            i--; // Reavalia caso haja outro negrito na mesma linha
+        }
+
+        return resultado;
+    }
+
+    /**
+     * Normaliza e reordena geometricamente os itens do TextContent antes da construção da .textLayer:
+     * - Corrige palavras em negrito/itálico gravadas fora de ordem no stream do PDF;
+     * - Elimina duplicações de falso negrito (faux-bold) e linhas de sublinhado textual (____);
+     * - Preserva carimbos verticais laterais do PJe sem misturá-los ao corpo do texto;
+     * - Mantém as coordenadas exatas para que o sublinhado/highlight funcione normalmente.
+     */
+    function _normalizarTextContentParaLeitura(textContent, viewport) {
+        if (!textContent || !Array.isArray(textContent.items) || textContent.items.length === 0) {
+            return textContent;
+        }
+
+        const scaleRatio = (viewport && viewport.scale) ? viewport.scale : BASE_SCALE;
+        const horizontais = [];
+        const naoHorizontais = [];
+        const REGEX_SO_SUBLINHADO = /^[_‾\u0305\u0332\u0333\u0336]+$/;
+
+        textContent.items.forEach((item, originalIdx) => {
+            if (!item || typeof item.str !== 'string' || !Array.isArray(item.transform)) {
+                naoHorizontais.push(item);
+                return;
+            }
+            if (item.str === '') return; // Quebras de linha serão reconstruídas geometricamente via hasEOL
+
+            const m = _multiplicarMatriz2D(viewport.transform, item.transform);
+            const vx = m[4];
+            const vy = m[5];
+            const vh = Math.hypot(m[2], m[3]) || Math.hypot(m[0], m[1]) || ((item.height || 10) * viewport.scale) || (8 * scaleRatio);
+            const vw = Math.max(0, (item.width || 0) * viewport.scale);
+
+            // Separa carimbos verticais (ex: tarja lateral do PJe) do fluxo horizontal do documento
+            const isHorizontal = Math.abs(m[0]) >= Math.abs(m[1]) && m[0] >= 0;
+            if (!isHorizontal) {
+                naoHorizontais.push({ ...item });
+                return;
+            }
+
+            horizontais.push({ item, originalIdx, vx, vy, vw, vh });
+        });
+
+        // 1. Agrupamento por linhas visuais (de cima para baixo)
+        horizontais.sort((a, b) => (a.vy - b.vy) || (a.vx - b.vx) || (a.originalIdx - b.originalIdx));
+
+        const linhas = [];
+        horizontais.forEach(w => {
+            const ultimaLinha = linhas[linhas.length - 1];
+            if (ultimaLinha) {
+                const tolY = Math.max(2.33 * scaleRatio, Math.min(ultimaLinha.vhRef, w.vh) * 0.45);
+                if (Math.abs(w.vy - ultimaLinha.vyMedio) <= tolY) {
+                    ultimaLinha.itens.push(w);
+                    const n = ultimaLinha.itens.length;
+                    ultimaLinha.vyMedio = ((ultimaLinha.vyMedio * (n - 1)) + w.vy) / n;
+                    ultimaLinha.vhRef = Math.max(ultimaLinha.vhRef, w.vh);
+                    return;
+                }
+            }
+            linhas.push({ vyMedio: w.vy, vhRef: w.vh, itens: [w] });
+        });
+
+        // 2. Reordenação horizontal, limpeza de falso negrito/sublinhado e reconstrução de espaços
+        const itensOrdenados = [];
+
+        linhas.forEach(linha => {
+            // 2a. Remove sublinhados textuais ("_____") sobrepostos a texto real na mesma linha
+            let itensLinha = linha.itens.filter((w, idx, arr) => {
+                const limpo = w.item.str.trim();
+                if (!REGEX_SO_SUBLINHADO.test(limpo)) return true;
+                const temTextoSobreposto = arr.some((outro, j) => {
+                    if (j === idx || REGEX_SO_SUBLINHADO.test(outro.item.str.trim())) return false;
+                    return outro.vx < (w.vx + w.vw) && (outro.vx + outro.vw) > w.vx;
+                });
+                return !temTextoSobreposto;
+            });
+
+            // 2b. Resolve texto em negrito sobreposto a lacunas de espaços múltiplos
+            itensLinha = _fatiarSobreposicoesComLacuna(itensLinha, viewport);
+
+            // 2c. Ordena da esquerda para a direita (estável pelo índice original)
+            itensLinha.sort((a, b) => (a.vx - b.vx) || (a.originalIdx - b.originalIdx));
+
+            // 2d. Remove duplicatas de falso negrito (faux-bold pintado duas vezes na mesma posição)
+            const deduplicados = [];
+            itensLinha.forEach(curr => {
+                const currTrim = curr.item.str.trim();
+                const tolSobreposicao = Math.max(1.67 * scaleRatio, curr.vh * 0.28);
+                if (currTrim !== '') {
+                    let ehDuplicata = false;
+                    for (let d = deduplicados.length - 1; d >= 0; d--) {
+                        const prev = deduplicados[d];
+                        if ((curr.vx - prev.vx) > tolSobreposicao) break;
+                        if (prev.item.str.trim() === currTrim && Math.abs(curr.vy - prev.vy) <= tolSobreposicao) {
+                            ehDuplicata = true;
+                            break;
+                        }
+                    }
+                    if (ehDuplicata) return;
+                }
+                deduplicados.push(curr);
+            });
+
+            // 2e. Reconstrói hasEOL apenas no final da linha visual e insere espaço no vão entre fontes trocadas
+            deduplicados.forEach((curr, k) => {
+                if (k > 0) {
+                    const prev = deduplicados[k - 1];
+                    const prevStr = prev.item.str;
+                    const currStr = curr.item.str;
+                    const gap = curr.vx - (prev.vx + prev.vw);
+                    const precisaEspaco =
+                        prevStr.length > 0 &&
+                        currStr.length > 0 &&
+                        !/\s$/.test(prevStr) &&
+                        !/^[\s.,;:!?)\]»”"']/.test(currStr) &&
+                        gap > Math.max(1.0 * scaleRatio, Math.min(prev.vh, curr.vh) * 0.16);
+
+                    if (precisaEspaco && Number.isFinite(prev.item.width) && prev.item.width > 0) {
+                        const a = prev.item.transform[0];
+                        const b = prev.item.transform[1];
+                        const norm = Math.hypot(a, b) || 1;
+                        const ux = a / norm;
+                        const uy = b / norm;
+                        const gapPdf = Math.min(gap / viewport.scale, prev.item.height || 12);
+
+                        itensOrdenados.push({
+                            str: ' ',
+                            dir: prev.item.dir || 'ltr',
+                            width: Math.max(0.5, gapPdf),
+                            height: prev.item.height || 10,
+                            transform: [
+                                prev.item.transform[0], prev.item.transform[1],
+                                prev.item.transform[2], prev.item.transform[3],
+                                prev.item.transform[4] + ux * prev.item.width,
+                                prev.item.transform[5] + uy * prev.item.width
+                            ],
+                            fontName: prev.item.fontName,
+                            hasEOL: false
+                        });
+                    }
+                }
+
+                itensOrdenados.push({
+                    ...curr.item,
+                    hasEOL: k === deduplicados.length - 1
+                });
+            });
+        });
+
+        return {
+            ...textContent,
+            items: [...itensOrdenados, ...naoHorizontais]
+        };
+    }
+
     async function renderizarPaginaElemento(num, container, options = {}) {
         if (!_pdfDoc) return;
 
@@ -938,8 +1219,10 @@ window.PdfEngine = (function () {
             const textContent = await page.getTextContent();
             if (container._renderSeq !== renderSeq) return;
 
+            const textContentOrdenado = _normalizarTextContentParaLeitura(textContent, viewport);
+
             const tl = new pdfjsLib.TextLayer({
-                textContentSource: textContent,
+                textContentSource: textContentOrdenado,
                 container: textLayer,
                 viewport: viewport
             });

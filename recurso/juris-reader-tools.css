@@ -5665,3 +5665,115 @@ body:has(#multi-capture-dock[data-visible="true"]) .pdf-drawing-dock {
     background: #f59e0b;
     color: #ffffff;
 }
+
+/* ================================================
+   PRÉVIA RETRÁTIL DE TEXTO PURO NO POPUP DE CLASSIFICAÇÃO
+   ================================================ */
+.popup-text-preview-box {
+    flex-shrink: 0;
+    border: 1px solid var(--border-color);
+    border-left: 3px solid var(--trt-blue);
+    border-radius: 6px;
+    background: #f8fafc;
+    overflow: hidden;
+}
+
+.popup-text-preview-summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+    font-size: 0.78rem;
+    color: var(--text-dark);
+}
+
+.popup-text-preview-summary::-webkit-details-marker {
+    display: none;
+}
+
+.popup-text-preview-summary:hover {
+    background: #f1f5f9;
+}
+
+.popup-text-preview-badge {
+    flex-shrink: 0;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: #e3f2fd;
+    color: var(--trt-blue);
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+
+.popup-text-preview-snippet {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #475569;
+    font-style: italic;
+}
+
+.popup-text-preview-hint {
+    flex-shrink: 0;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--trt-blue-mid);
+}
+
+.popup-text-preview-box[open] .popup-text-preview-hint {
+    display: none;
+}
+
+.popup-text-preview-body {
+    padding: 8px 10px 10px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    border-top: 1px dashed #cbd5e1;
+}
+
+.popup-text-preview-editor {
+    display: block;
+    min-height: 84px;
+    max-height: 180px;
+    background: #ffffff;
+    font-size: 0.82rem;
+    line-height: 1.5;
+}
+
+.popup-text-preview-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.popup-text-preview-note {
+    font-size: 0.70rem;
+    color: #64748b;
+}
+
+.popup-text-preview-clean-btn {
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: var(--trt-blue);
+    border-radius: 4px;
+    padding: 3px 8px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.popup-text-preview-clean-btn:hover {
+    background: var(--trt-light-bg);
+    border-color: var(--trt-blue-mid);
+}
