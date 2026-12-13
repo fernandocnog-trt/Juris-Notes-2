@@ -48,7 +48,10 @@ window.TopicsManager = (function () {
             const container = document.getElementById('timeline-container');
             if (container && container.offsetParent !== null) {
                 posicionarNosDeIdeia(container);
-                desenharConexoes();
+                desenharConexoes(_isZenAtivo());
+            }
+            if (window.PdfDrawingManager?.agendarSincronizacaoAnotacoes) {
+                PdfDrawingManager.agendarSincronizacaoAnotacoes();
             }
         });
     }
@@ -206,6 +209,66 @@ window.TopicsManager = (function () {
             .replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;')
             .replace(/'/g, '&#39;');
+    }
+
+    function _isZenAtivo() {
+        const contentEl = document.getElementById('topics-tab-content');
+        return Boolean(contentEl && contentEl.classList.contains('zen-mode-ativo'));
+    }
+
+    function _gerarUuidEstavel() {
+        if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+            return 'id-' + crypto.randomUUID();
+        }
+        return 'id-' + Math.random().toString(36).slice(2, 11) + '-' + Date.now().toString(36);
+    }
+
+    /**
+     * Garante UUID imutável em todos os cartões e nós de ideia do tópico (incluindo
+     * diretrizesGlobais, diretrizesPorObice e diretrizesPorTese) antes de gerar o HTML.
+     */
+    function garantirUuids(topico) {
+        if (!topico || typeof topico !== 'object') return;
+        if (!topico.uuid) topico.uuid = _gerarUuidEstavel();
+
+        if (Array.isArray(topico.anotacoes)) {
+            topico.anotacoes.forEach(an => {
+                if (!an) return;
+                if (!an.uuid) an.uuid = _gerarUuidEstavel();
+                if (Array.isArray(an.subAnotacoes)) {
+                    an.subAnotacoes.forEach(s => { if (s && !s.uuid) s.uuid = _gerarUuidEstavel(); });
+                }
+                if (Array.isArray(an.itensCorrelacionados)) {
+                    an.itensCorrelacionados.forEach(ic => {
+                        if (!ic) return;
+                        if (!ic.uuid) ic.uuid = _gerarUuidEstavel();
+                        if (Array.isArray(ic.subAnotacoes)) {
+                            ic.subAnotacoes.forEach(s => { if (s && !s.uuid) s.uuid = _gerarUuidEstavel(); });
+                        }
+                    });
+                }
+            });
+        }
+
+        if (Array.isArray(topico.diretrizesGlobais)) {
+            topico.diretrizesGlobais.forEach(d => { if (d && !d.uuid) d.uuid = _gerarUuidEstavel(); });
+        }
+
+        if (topico.diretrizesPorObice && typeof topico.diretrizesPorObice === 'object') {
+            Object.values(topico.diretrizesPorObice).forEach(lista => {
+                if (Array.isArray(lista)) {
+                    lista.forEach(d => { if (d && !d.uuid) d.uuid = _gerarUuidEstavel(); });
+                }
+            });
+        }
+
+        if (topico.diretrizesPorTese && typeof topico.diretrizesPorTese === 'object') {
+            Object.values(topico.diretrizesPorTese).forEach(lista => {
+                if (Array.isArray(lista)) {
+                    lista.forEach(d => { if (d && !d.uuid) d.uuid = _gerarUuidEstavel(); });
+                }
+            });
+        }
     }
 
     /**
@@ -437,7 +500,7 @@ window.TopicsManager = (function () {
         return textos.join(' - ');
     }
 
-    function _gerarHtmlPilha(sub, renderContext, activeTabId) {
+    function _gerarHtmlPilha(sub, renderContext, activeTabId, pilhaOwnerScope = 'global') {
         if (!renderContext) return '';
         if (!renderContext.romanMap.has(sub.grupoId)) {
             renderContext.romanMap.set(sub.grupoId, obterRomano(renderContext.romanCounter++));
@@ -450,10 +513,11 @@ window.TopicsManager = (function () {
         const tituloPilha = sub.grupoTitulo || "📚 Grupo de Ideias";
         const descPilha = sub.grupoDescricao || (teorAutomatico !== "" ? teorAutomatico : "Nós vazios.");
         const source = String(sub.viewSource ?? '') || 'main';
+        const pilhaAnchor = `pilha:${pilhaOwnerScope}:${sub.grupoId}`;
 
                 return `
                 <div class="sub-annotation-item sub-stack-wrapper" data-source="${escaparHTML(source)}">
-            <div class="sub-annotation-card sub-annotation-stack tema-agravo">
+            <div class="sub-annotation-card sub-annotation-stack tema-agravo" data-draw-anchor="${escaparHTML(pilhaAnchor)}">
                 <div class="stack-roman-badge" title="Desagrupar Pilha" onclick="TopicsManager.desagruparPilha('${activeTabId}', '${sub.grupoId}')">
                     ${numRomano}
                 </div>
@@ -935,10 +999,11 @@ window.TopicsManager = (function () {
         const classBorda = ctx.bordaClass ? ` ${ctx.bordaClass}` : '';
         const classFase = ctx.bordaFaseClass ? ` ${ctx.bordaFaseClass}` : '';
         const styleAttr = ctx.bordaStyle ? ` style="${ctx.bordaStyle}"` : '';
+        const anchorAttr = ctx.drawAnchor ? ` data-draw-anchor="${escaparHTML(ctx.drawAnchor)}"` : '';
 
         return `
                     <div class="${itemWrapperClass}" data-source="${escaparHTML(viewSourceNorm)}">
-                        <div class="sub-annotation-card${classFase}${classBorda}"${styleAttr}>
+                        <div class="sub-annotation-card${classFase}${classBorda}"${anchorAttr}${styleAttr}>
                     <div class="${badgeClass}"
                          title="Opções deste nó/diretriz"
                          data-view-source="${escaparHTML(viewSourceNorm)}"
@@ -965,7 +1030,7 @@ window.TopicsManager = (function () {
     }
 
     // NOVO HELPER: Extraído de criarCard para suportar reaproveitamento
-    function _gerarCartoesSubAnotacao(arrayDeNos, faseDoCardBase, activeTabId, topicoIndex, renderContext) {
+    function _gerarCartoesSubAnotacao(arrayDeNos, faseDoCardBase, activeTabId, topicoIndex, renderContext, masterUuid = null) {
         if (!arrayDeNos || arrayDeNos.length === 0) return '';
         
         const subCardsHTMLArray = [];
@@ -976,6 +1041,7 @@ window.TopicsManager = (function () {
 
             // 1. NÓS SOLTOS
             if (!sub.grupoId) {
+                const ownerKey = sub.ownerAnchorKey || masterUuid || 'main';
                 subCardsHTMLArray.push(_gerarTemplateSubNo(sub, sIdx, {
                     topicoId: activeTabId,
                     parentIndex: topicoIndex,
@@ -983,14 +1049,15 @@ window.TopicsManager = (function () {
                     bordaFaseClass: bordaFaseClass,
                     prefixoBadge: `${sIdx + 1}.`,
                     usarLetra: true,
-                    tituloLeitura: 'Nó de Ideia'
+                    tituloLeitura: 'Nó de Ideia',
+                    drawAnchor: sub.uuid ? `sub:${ownerKey}:${sub.uuid}` : null
                 }));
             } 
             // 2. NÓS AGRUPADOS (A PILHA)
             else {
                 if (!gruposProcessadosNesteCard.has(sub.grupoId)) {
                     gruposProcessadosNesteCard.add(sub.grupoId);
-                    subCardsHTMLArray.push(_gerarHtmlPilha(sub, renderContext, activeTabId));
+                    subCardsHTMLArray.push(_gerarHtmlPilha(sub, renderContext, activeTabId, masterUuid || 'global'));
                 }
             }
         });
@@ -1122,7 +1189,12 @@ window.TopicsManager = (function () {
         
         // 1. Achata os nós do Mestre
         if (anotacao.subAnotacoes) {
-            flatSubAnotacoes.push(...anotacao.subAnotacoes.map((s, idx) => ({ ...s, viewSource: 'main', localIndex: idx })));
+            flatSubAnotacoes.push(...anotacao.subAnotacoes.map((s, idx) => ({
+                ...s,
+                viewSource: 'main',
+                localIndex: idx,
+                ownerAnchorKey: anotacao.uuid
+            })));
         }
         
         // 2. Achata os nós dos Filhos (Correlacionados)
@@ -1138,17 +1210,19 @@ window.TopicsManager = (function () {
             anotacao.itensCorrelacionados.forEach((item, fIdx) => {
                 if (item.subAnotacoes) {
                     const anchorCidx = item.pilhaProcId ? pilhaAnchorMapSub.get(item.pilhaProcId) : fIdx;
+                    const ownerKey = item.pilhaProcId ? `pilha-proc:${anotacao.uuid}:${item.pilhaProcId}` : item.uuid;
                     flatSubAnotacoes.push(...item.subAnotacoes.map((s, idx) => ({
                         ...s,
                         viewSource: String(anchorCidx),
-                        localIndex: idx
+                        localIndex: idx,
+                        ownerAnchorKey: ownerKey
                     })));
                 }
             });
         }
 
         if (flatSubAnotacoes.length > 0) {
-            htmlSubAnotacoes = _gerarCartoesSubAnotacao(flatSubAnotacoes, faseDoCard, activeTabId, index, renderContext);
+            htmlSubAnotacoes = _gerarCartoesSubAnotacao(flatSubAnotacoes, faseDoCard, activeTabId, index, renderContext, anotacao.uuid);
         }
 
         // NOVO: Processar itens agrupados (Com suporte O(1) a Pilha Processual)
@@ -1201,7 +1275,7 @@ window.TopicsManager = (function () {
                          
                         ${_htmlConectorCorrelacao('Arraste a pasta inteira para reordenar')}
                         
-                        <div class="annotation-card correlated-card pilha-processual-card ${faseClass}">
+                        <div class="annotation-card correlated-card pilha-processual-card ${faseClass}" data-draw-anchor="${escaparHTML(`pilha-proc:${anotacao.uuid}:${item.pilhaProcId}`)}">
                             <div class="card-header card-header--tags">
                                 ${_gerarGrupoTagsHeader(item.documento, item.polo, { prefixoDoc: '🗂️ ' })}
                             </div>
@@ -1248,7 +1322,7 @@ window.TopicsManager = (function () {
                      ondragleave="DnDManager.dragLeave(event)"
                      ondragend="DnDManager.dragEnd(event)">
                     ${_htmlConectorCorrelacao('Arraste para reordenar')}
-                    <div class="annotation-card correlated-card fase-${typeof identificarFaseMetodologica === 'function' ? identificarFaseMetodologica(item.documento, item.docBase) : 4}">
+                    <div class="annotation-card correlated-card fase-${typeof identificarFaseMetodologica === 'function' ? identificarFaseMetodologica(item.documento, item.docBase) : 4}" data-draw-anchor="card:${escaparHTML(item.uuid)}">
                         <div class="card-header card-header--tags">
                             ${_gerarGrupoTagsHeader(item.documento, item.polo)}
                             <span class="card-meta" style="cursor:pointer;" title="Clique: Copiar | Shift+Clique: Editar folha | Ctrl+Clique: Ir ao PDF" onclick="handleMetaClick(event, '${activeTabId}', ${index}, true, ${cIdx})">${itemMeta}</span>
@@ -1280,7 +1354,7 @@ window.TopicsManager = (function () {
                             ${numero}
                         </div>
                     </div>
-                    <div class="annotation-card ${bgZoneClass} ${bgPoloClass}">
+                    <div class="annotation-card ${bgZoneClass} ${bgPoloClass}" data-draw-anchor="card:${escaparHTML(anotacao.uuid)}">
                         <div class="card-header card-header--tags">
                             ${_gerarGrupoTagsHeader(anotacao.documento, anotacao.polo)}
                             <span class="card-meta" style="cursor:pointer;" title="Clique: Copiar | Shift+Clique: Editar folha | Ctrl+Clique: Ir ao PDF" onclick="handleMetaClick(event, '${activeTabId}', ${index}, false)">${metaTexto}</span>
@@ -1374,11 +1448,12 @@ window.TopicsManager = (function () {
      * de anotações — não a um número fixo de grupo. Se o Óbice anterior
      * acumulou um número ímpar de cards, este nasce à direita, e vice-versa.
      */
-    function _gerarHtmlObiceGroup(teseAtual, diretrizes, tabId, corTema, indexGlobal, renderContext) {
+    function _gerarHtmlObiceGroup(teseAtual, diretrizes, tabId, corTema, indexGlobal, renderContext, primeiroCardUuid) {
         const rgbaTeseFundo = hexToRgba(corTema, 0.15);
         const rgbaTeseBorda = hexToRgba(corTema, 0.4);
         const corTituloTese = escurecerCor(corTema, 0.6);
         const corTextoTese = obterCorContraste(corTema);
+        const obiceScope = `obice:${primeiroCardUuid}`;
 
         const isLeft = (indexGlobal % 2 === 0);
         const alignClass = isLeft ? 'align-left' : 'align-right';
@@ -1401,12 +1476,13 @@ window.TopicsManager = (function () {
                     bordaStyle: `border-left: 5px solid ${corTema}; border-color: ${rgbaTeseBorda};`,
                     prefixoBadge: 'D.',
                     usarLetra: false,
-                    tituloLeitura: tituloContexto
+                    tituloLeitura: tituloContexto,
+                    drawAnchor: dRender.uuid ? `sub:${obiceScope}:${dRender.uuid}` : null
                 }));
             } else {
                 if (!gruposProcessadosNesteCard.has(dRender.grupoId)) {
                     gruposProcessadosNesteCard.add(dRender.grupoId);
-                    subCardsHTMLArray.push(_gerarHtmlPilha(dRender, renderContext, tabId));
+                    subCardsHTMLArray.push(_gerarHtmlPilha(dRender, renderContext, tabId, obiceScope));
                 }
             }
         });
@@ -1420,7 +1496,7 @@ window.TopicsManager = (function () {
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="6"></circle></svg>
                     </div>
                 </div>
-                <div class="annotation-card" style="border-left: 4px solid ${corTema}; background-color: #ffffff; background-image: linear-gradient(${rgbaTeseFundo}, ${rgbaTeseFundo});">
+                <div class="annotation-card" data-draw-anchor="${escaparHTML(obiceScope)}" style="border-left: 4px solid ${corTema}; background-color: #ffffff; background-image: linear-gradient(${rgbaTeseFundo}, ${rgbaTeseFundo});">
                     <div class="card-header" style="justify-content: space-between; margin-bottom: 0;">
                         <div class="hierarquia-titulo" style="color: ${corTituloTese};">Óbice: ${escaparHTML(teseAtual)}</div>
                         <div class="card-actions-bar" style="margin-top: 0; padding-top: 0; border-top: none;">
@@ -1501,6 +1577,9 @@ window.TopicsManager = (function () {
             if (window.AbaAnotacoesIndicator) {
                 window.AbaAnotacoesIndicator.reset();
             }
+            if (window.PdfDrawingManager?.agendarSincronizacaoAnotacoes) {
+                PdfDrawingManager.agendarSincronizacaoAnotacoes();
+            }
             _sincronizarModulosPerifericos();
             restaurarScroll();
             return;
@@ -1553,6 +1632,8 @@ window.TopicsManager = (function () {
         const topicoAtivo = topicosArray.find(t => t.id === activeTabId);
         if (!topicoAtivo) return;
 
+        garantirUuids(topicoAtivo);
+
         _activeTopicoCor = topicoAtivo.cor;
         const corTextoTese = obterCorContraste(_activeTopicoCor);
         contentEl.style.setProperty('--active-tab-color', escurecerCor(_activeTopicoCor));
@@ -1577,7 +1658,7 @@ window.TopicsManager = (function () {
                     </button>
                 </div>
                 <div class="preamble-cards-grid">
-                    <div class="preamble-card preamble-alegacao ${!topicoAtivo.alegacoes ? 'is-empty' : ''}" onclick="abrirEdicaoPreambulo('${activeTabId}', 'alegacoes')">
+                    <div class="preamble-card preamble-alegacao ${!topicoAtivo.alegacoes ? 'is-empty' : ''}" data-draw-anchor="preamble:alegacoes" onclick="abrirEdicaoPreambulo('${activeTabId}', 'alegacoes')">
                         <div class="preamble-icon ai-trigger-btn" 
                              title="✨ Inteligência Artificial: Buscar modelos compatíveis" 
                              onclick="event.stopPropagation(); window.AIRecommendationManager && AIRecommendationManager.buscarModelosCompativeis('${activeTabId}', decodeURIComponent('${encodeURIComponent(topicoAtivo.alegacoes || '').replace(/'/g, "%27")}'))">
@@ -1591,7 +1672,7 @@ window.TopicsManager = (function () {
                             ${topicoAtivo.alegacoes ? `<div class="preamble-body-text">${renderizarMarkdownSeguro(escaparHTML(topicoAtivo.alegacoes))}</div>` : `<span class="preamble-empty">${AI_UI_LABELS.alegacao.placeholder}</span>`}
                         </div>
                     </div>
-                    <div class="preamble-card preamble-origem ${!topicoAtivo.fundamentos ? 'is-empty' : ''}" onclick="abrirEdicaoPreambulo('${activeTabId}', 'fundamentos')">
+                    <div class="preamble-card preamble-origem ${!topicoAtivo.fundamentos ? 'is-empty' : ''}" data-draw-anchor="preamble:fundamentos" onclick="abrirEdicaoPreambulo('${activeTabId}', 'fundamentos')">
                         <div class="preamble-icon">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M3 7v14M21 7v14M6 21V7l6-4 6 4v14"></path></svg>
                         </div>
@@ -1600,7 +1681,7 @@ window.TopicsManager = (function () {
                             ${topicoAtivo.fundamentos ? `<div class="preamble-body-text">${renderizarMarkdownSeguro(escaparHTML(topicoAtivo.fundamentos))}</div>` : `<span class="preamble-empty">${AI_UI_LABELS.origem.placeholder}</span>`}
                         </div>
                     </div>
-                    <div class="preamble-card preamble-veredito ${!topicoAtivo.veredito ? 'is-empty' : ''}" onclick="abrirEdicaoPreambulo('${activeTabId}', 'veredito')">
+                    <div class="preamble-card preamble-veredito ${!topicoAtivo.veredito ? 'is-empty' : ''}" data-draw-anchor="preamble:veredito" onclick="abrirEdicaoPreambulo('${activeTabId}', 'veredito')">
                         <div class="preamble-icon">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"></path></svg>
                         </div>
@@ -1643,6 +1724,11 @@ window.TopicsManager = (function () {
             atualizarContadorNotasOcultas();
             _sincronizarModulosPerifericos();
             restaurarScroll();
+            requestAnimationFrame(() => {
+                if (window.PdfDrawingManager?.agendarSincronizacaoAnotacoes) {
+                    PdfDrawingManager.agendarSincronizacaoAnotacoes({ auditarIntegridade: true });
+                }
+            });
             return;
         }
 
@@ -1734,7 +1820,7 @@ window.TopicsManager = (function () {
 
             if (teseAtual !== ultimaTeseRenderizada) {
                 if (isObicePreenchido || diretrizes.length > 0) {
-                    cardsHTML += _gerarHtmlObiceGroup(teseAtual, diretrizes, activeTabId, _activeTopicoCor, index, renderContext);
+                    cardsHTML += _gerarHtmlObiceGroup(teseAtual, diretrizes, activeTabId, _activeTopicoCor, index, renderContext, an.uuid);
                 }
                 ultimaTeseRenderizada = teseAtual;
             }
@@ -1761,12 +1847,13 @@ window.TopicsManager = (function () {
                             bordaClass: 'borda-global',
                             prefixoBadge: 'G.',
                             usarLetra: false,
-                            tituloLeitura: 'Diretriz Global'
+                            tituloLeitura: 'Diretriz Global',
+                            drawAnchor: dRender.uuid ? `sub:global:${dRender.uuid}` : null
                         }));
                     } else {
                         if (!gruposGProcessados.has(dRender.grupoId)) {
                             gruposGProcessados.add(dRender.grupoId);
-                            globaisArray.push(_gerarHtmlPilha(dRender, renderContext, activeTabId));
+                            globaisArray.push(_gerarHtmlPilha(dRender, renderContext, activeTabId, 'global'));
                         }
                     }
                 });
@@ -1781,7 +1868,7 @@ window.TopicsManager = (function () {
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
                             </div>
                         </div>
-                    <div class="annotation-card">
+                    <div class="annotation-card" data-draw-anchor="global:header">
                             <div class="card-header" style="justify-content: space-between; margin-bottom: 0;">
                                 <div class="hierarquia-titulo">Diretrizes Globais de Admissibilidade</div>
                                 <div class="card-actions-bar" style="margin-top: 0; padding-top: 0; border-top: none;">
@@ -1861,8 +1948,10 @@ window.TopicsManager = (function () {
                 if(historyContainer && typeof resizeObserver !== 'undefined') resizeObserver.observe(historyContainer);
                 
                 document.querySelectorAll('.image-resize-wrapper').forEach(wrapper => {
-                    wrapper.addEventListener('mouseup', () => desenharConexoes());
-                    wrapper.addEventListener('mouseleave', () => desenharConexoes());
+                    if (wrapper.dataset.resizeBound === 'true') return;
+                    wrapper.dataset.resizeBound = 'true';
+                    wrapper.addEventListener('mouseup', () => desenharConexoes(_isZenAtivo()));
+                    wrapper.addEventListener('mouseleave', () => desenharConexoes(_isZenAtivo()));
                 });
 
                 const container = document.getElementById('timeline-container');
@@ -1871,11 +1960,17 @@ window.TopicsManager = (function () {
                     restaurarScroll();
                     
                     requestAnimationFrame(() => {
-                        desenharConexoes();
+                        desenharConexoes(_isZenAtivo());
                         _reassertScroll();
+                        if (window.PdfDrawingManager?.agendarSincronizacaoAnotacoes) {
+                            PdfDrawingManager.agendarSincronizacaoAnotacoes({ auditarIntegridade: true });
+                        }
                     });
                 } else {
                     restaurarScroll();
+                    if (window.PdfDrawingManager?.agendarSincronizacaoAnotacoes) {
+                        PdfDrawingManager.agendarSincronizacaoAnotacoes({ auditarIntegridade: true });
+                    }
                 }
                 
                 _TagTooltipController.inicializarDelegacao();
@@ -2122,6 +2217,10 @@ window.TopicsManager = (function () {
         });
 
         svg.innerHTML = svgContent;
+
+        if (window.PdfDrawingManager?.agendarSincronizacaoAnotacoes) {
+            PdfDrawingManager.agendarSincronizacaoAnotacoes();
+        }
     }
 
     /**
@@ -3387,7 +3486,8 @@ window.TopicsManager = (function () {
         obterContextoParaBuscaIA,
         obterEstruturaDestinosParaInsercao,
         verificarDuplicidadePangeaNoDestino,
-        inserirNoDeIdeiaEstruturado
+        inserirNoDeIdeiaEstruturado,
+        garantirUuids
     };
 
 })();

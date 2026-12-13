@@ -69,7 +69,7 @@ window.BackupManager = (function () {
                 pdfHash:                 _pdfHash,
                 possuiAudio:             possuiAudio,
                 balancaHtml:             window.BalancaManager ? window.BalancaManager.getHtmlState() : null,
-                versaoApp:               '7.8', // ATUALIZADO: Desenho Livre no PDF (desenhosPdf compacto)
+                versaoApp:               '7.9', // Desenho Livre unificado (PDF + Anotações)
                 ultimaAtualizacao:       Date.now(),
                 atalhosPdf:              atalhosCapturados,
                 tarefas:                 window.TaskManager ? window.TaskManager.getTarefasState() : [],
@@ -77,7 +77,10 @@ window.BackupManager = (function () {
                 pecasGeraisAutoVincular: window.GeneralPinsManager ? window.GeneralPinsManager.getAutoVincular() : [],
                 sumarioPecas:            window.PecaContextManager ? window.PecaContextManager.getState() : null,
                 favoritosDocumentos:     window.FavoritosPanelManager ? window.FavoritosPanelManager.getState() : [],
-                desenhosPdf:             window.PdfDrawingManager ? window.PdfDrawingManager.getState() : null
+                desenhosPdf:             window.PdfDrawingManager ? window.PdfDrawingManager.getState() : null,
+                desenhosAnotacoes:       window.PdfDrawingManager && typeof window.PdfDrawingManager.getNotesState === 'function'
+                                             ? window.PdfDrawingManager.getNotesState()
+                                             : null
             },
             dados: topicos
         }, null, 2);
@@ -148,20 +151,42 @@ window.BackupManager = (function () {
         // Garante que todo dado legado ganhe uma chave única persistente.
         pacote.dados.forEach(topico => {
             if (!topico.uuid) topico.uuid = _gerarUUID();
-            
-            topico.anotacoes.forEach(anotacao => {
-                if (!anotacao.uuid) anotacao.uuid = _gerarUUID();
-                
-                if (anotacao.itensCorrelacionados) {
-                    anotacao.itensCorrelacionados.forEach(item => {
-                        if (!item.uuid) item.uuid = _gerarUUID();
-                        if (item.subAnotacoes) item.subAnotacoes.forEach(sub => { if (!sub.uuid) sub.uuid = _gerarUUID(); });
-                    });
-                }
-                if (anotacao.subAnotacoes) {
-                    anotacao.subAnotacoes.forEach(sub => { if (!sub.uuid) sub.uuid = _gerarUUID(); });
-                }
-            });
+
+            if (Array.isArray(topico.anotacoes)) {
+                topico.anotacoes.forEach(anotacao => {
+                    if (!anotacao.uuid) anotacao.uuid = _gerarUUID();
+
+                    if (anotacao.itensCorrelacionados) {
+                        anotacao.itensCorrelacionados.forEach(item => {
+                            if (!item.uuid) item.uuid = _gerarUUID();
+                            if (item.subAnotacoes) item.subAnotacoes.forEach(sub => { if (!sub.uuid) sub.uuid = _gerarUUID(); });
+                        });
+                    }
+                    if (anotacao.subAnotacoes) {
+                        anotacao.subAnotacoes.forEach(sub => { if (!sub.uuid) sub.uuid = _gerarUUID(); });
+                    }
+                });
+            }
+
+            if (Array.isArray(topico.diretrizesGlobais)) {
+                topico.diretrizesGlobais.forEach(sub => { if (sub && !sub.uuid) sub.uuid = _gerarUUID(); });
+            }
+
+            if (topico.diretrizesPorObice && typeof topico.diretrizesPorObice === 'object') {
+                Object.values(topico.diretrizesPorObice).forEach(lista => {
+                    if (Array.isArray(lista)) {
+                        lista.forEach(sub => { if (sub && !sub.uuid) sub.uuid = _gerarUUID(); });
+                    }
+                });
+            }
+
+            if (topico.diretrizesPorTese && typeof topico.diretrizesPorTese === 'object') {
+                Object.values(topico.diretrizesPorTese).forEach(lista => {
+                    if (Array.isArray(lista)) {
+                        lista.forEach(sub => { if (sub && !sub.uuid) sub.uuid = _gerarUUID(); });
+                    }
+                });
+            }
         });
         
         // MUDANÇA ARQUITETURAL: Migração de Razões Recursais e Fundamentos para o Topo (v5.0/6.0)
@@ -338,9 +363,12 @@ window.BackupManager = (function () {
             window.PecaContextManager.setState(pacote.metadata.sumarioPecas || null);
         }
 
-        // Restaura desenhos livres sobre o PDF (v7.8; retrocompatível com backups anteriores)
+        // Restaura desenhos livres sobre o PDF e sobre as Anotações (v7.9; retrocompatível com backups anteriores)
         if (window.PdfDrawingManager) {
-            window.PdfDrawingManager.setState(pacote.metadata.desenhosPdf || null);
+            window.PdfDrawingManager.setState(
+                pacote.metadata.desenhosPdf || null,
+                pacote.metadata.desenhosAnotacoes || null
+            );
         }
 
         return pacote;
