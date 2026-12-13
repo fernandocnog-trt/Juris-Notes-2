@@ -2406,6 +2406,12 @@ body[data-context="ed"] .topics-content-area {
     transform: translateX(-50%) translateY(0);
 }
 
+/* Evita conflito visual entre o botão flutuante de checkpoint e o dock de desenho */
+body.modo-desenho-ativo .btn-jump-to-checkpoint {
+    opacity: 0.2;
+    pointer-events: none;
+}
+
 /* ================================================
    14. BOTÃO AUTO-TESE (SUGESTÃO COM IA NO MODAL ED)
    ================================================ */
