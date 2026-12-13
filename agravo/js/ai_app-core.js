@@ -899,6 +899,10 @@ window.JurisUtils.limparEscapeMarkdown = function(texto) {
 
 (function() {
     const REGEX_TAGS_HTML_SEGURAS = /<\/?[a-z][a-z0-9]*(?:\s[^>]*)?>/gi;
+    const REGEX_FORMATACAO_UNICODE = /[\u00AD\u0305\u0332\u0333\u0336\u200B-\u200F\u202A-\u202E\uFEFF]/g;
+    const REGEX_ESPACOS_ESPECIAIS = /[\t\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
+    const REGEX_SUBLINHADO_RESIDUAL = /(?:^|\s)_{3,}(?=\s|$)/g;
+    const REGEX_ESTILO_TEXTO_PURO = /\*\*([\s\S]*?)\*\*|__([\s\S]*?)__|\[\[\/?(?:u|size(?::[^\]]+)?)\]\]/g;
     const REGEX_MARCACOES_INTERNAS = /\[\[(?:\/?size(?::[^\]]+)?|\/?u)\]\]/gi;
     const REGEX_CPF_LGPD = /\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g;
     const REGEX_CNPJ_LGPD = /\b\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}\b/g;
@@ -952,6 +956,25 @@ window.JurisUtils.limparEscapeMarkdown = function(texto) {
         return texto.length > limiteCaracteres
             ? texto.slice(0, limiteCaracteres).trimEnd() + '...'
             : texto;
+    };
+
+    window.JurisUtils.limparFormatacaoSelecaoPDF = function(texto) {
+        if (!texto || typeof texto !== 'string') return '';
+
+        let limpo = texto
+            .replace(REGEX_TAGS_HTML_SEGURAS, ' ')
+            .replace(REGEX_FORMATACAO_UNICODE, '')
+            .replace(REGEX_ESPACOS_ESPECIAIS, ' ')
+            .replace(REGEX_SUBLINHADO_RESIDUAL, ' ')
+            .replace(REGEX_ESTILO_TEXTO_PURO, (_, boldMd, underMd) => boldMd || underMd || '');
+
+        limpo = window.JurisUtils.limparTextoPDF(limpo);
+
+        // Corrige espaço residual entre palavra em negrito e pontuação em fonte regular (ex.: "fatos ,")
+        return limpo
+            .replace(/ +([,;:])/g, '$1')
+            .replace(/ +([.!?])(?!\.)/g, '$1')
+            .trim();
     };
 })();
 
@@ -3603,7 +3626,10 @@ document.addEventListener("DOMContentLoaded", () => {
             exibirToast: exibirToast,
             abrirPopupClassificacao: (tipo, conteudo) => {
                 if (typeof exibirPopupClassificacao === 'function') {
-                    exibirPopupClassificacao(tipo, conteudo);
+                    const conteudoTratado = (tipo === 'texto' && window.JurisUtils?.limparFormatacaoSelecaoPDF)
+                        ? window.JurisUtils.limparFormatacaoSelecaoPDF(conteudo)
+                        : conteudo;
+                    exibirPopupClassificacao(tipo, conteudoTratado);
                 }
             },
             sincronizarHighlights: () => {
@@ -4627,6 +4653,9 @@ async function salvarAnotacao(tipo, conteudo, documento, polo, topicoId, comenta
 
     const docBaseEfetivo = (docBase && docBase !== documento) ? docBase : null;
     const faseNova = identificarFaseMetodologica(documento, docBaseEfetivo);
+    const conteudoFinal = (tipo === 'texto' && window.JurisUtils?.limparFormatacaoSelecaoPDF)
+        ? window.JurisUtils.limparFormatacaoSelecaoPDF(conteudo)
+        : conteudo;
 
     const novaExtracao = {
         uuid: 'id-' + Math.random().toString(36).substr(2, 9) + '-' + Date.now().toString(36),
@@ -4637,7 +4666,7 @@ async function salvarAnotacao(tipo, conteudo, documento, polo, topicoId, comenta
         pagina: rotuloPaginaFinal,
         paginaFisica: pageTarget,
         timestamp: Date.now(),
-        conteudo: conteudo,
+        conteudo: conteudoFinal,
         pjeId: metaDaPagina.pjeId,
         comentario: comentario
     };
