@@ -5111,7 +5111,9 @@ MINI PLAYER DE ÁUDIO — MODAL FOCADO
     pointer-events: none;
 }
 
-/* Camada SVG por página: passiva na leitura normal, interativa no modo desenho */
+/* ================================================
+   DESENHO LIVRE UNIFICADO (PDF + ANOTAÇÕES — ESCOPO ISOLADO)
+   ================================================ */
 .drawingLayer {
     position: absolute;
     inset: 0;
@@ -5120,9 +5122,12 @@ MINI PLAYER DE ÁUDIO — MODAL FOCADO
     overflow: visible;
     pointer-events: none;
     z-index: 3;
-    mix-blend-mode: multiply;
     touch-action: none;
     transition: opacity 0.18s ease;
+}
+
+.pdf-page-container .drawingLayer {
+    mix-blend-mode: multiply;
 }
 
 .drawingLayer .pdf-drawing-stroke {
@@ -5133,6 +5138,15 @@ MINI PLAYER DE ÁUDIO — MODAL FOCADO
     transition: opacity 0.14s ease, filter 0.14s ease;
 }
 
+.drawingLayer .pdf-drawing-halo {
+    fill: none;
+    stroke: rgba(255, 255, 255, 0.85);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+    transition: opacity 0.14s ease;
+}
+
 .drawingLayer .pdf-drawing-hit {
     fill: none;
     stroke: transparent;
@@ -5141,40 +5155,34 @@ MINI PLAYER DE ÁUDIO — MODAL FOCADO
     pointer-events: none;
 }
 
-/* Modo Caneta Ativo: pausa seleção/links declarativamente e aplica cursor com cor/espessura atuais */
-body.modo-desenho-ativo .pdf-page-container .textLayer,
-body.modo-desenho-ativo .pdf-page-container .annotationLayer {
+/* ── ESCOPO 1: ABA PROCESSO (PDF) ── */
+body.modo-desenho-ativo[data-active-tab="leitura"] .pdf-page-container .textLayer,
+body.modo-desenho-ativo[data-active-tab="leitura"] .pdf-page-container .annotationLayer {
     pointer-events: none;
     user-select: none;
 }
 
-body.modo-desenho-ativo .pdf-page-container .drawingLayer {
+body.modo-desenho-ativo[data-active-tab="leitura"] .pdf-page-container .drawingLayer {
     pointer-events: auto;
     z-index: 15;
     cursor: var(--drawing-cursor, crosshair);
 }
 
-/* Modo Borracha por Clique: destaca o traço inteiro sob o cursor antes de apagar */
-body.modo-desenho-ativo.modo-desenho-borracha .pdf-page-container .drawingLayer {
+body.modo-desenho-ativo.modo-desenho-borracha[data-active-tab="leitura"] .pdf-page-container .drawingLayer {
     cursor: default;
 }
 
-body.modo-desenho-ativo.modo-desenho-borracha .drawingLayer .pdf-drawing-hit {
+body.modo-desenho-ativo.modo-desenho-borracha[data-active-tab="leitura"] .pdf-page-container .drawingLayer .pdf-drawing-hit {
     pointer-events: stroke;
     cursor: pointer;
 }
 
-body.modo-desenho-ativo.modo-desenho-borracha .drawingLayer .pdf-drawing-item:hover .pdf-drawing-stroke {
+body.modo-desenho-ativo.modo-desenho-borracha[data-active-tab="leitura"] .pdf-page-container .drawingLayer .pdf-drawing-item:hover .pdf-drawing-stroke {
     opacity: 0.38;
     stroke-dasharray: 6 4;
     filter: drop-shadow(0 0 2px rgba(239, 68, 68, 0.75));
 }
 
-/* Ocultação Temporária (C1 corrigido):
-   - Opacidade 0 em qualquer estado;
-   - Fora do modo desenho, libera cliques para leitura normal;
-   - Dentro do modo desenho com caneta, mantém pointer-events para auto-reexibir ao riscar;
-   - Com borracha ativa, especificidade (0,5,1) vence (0,4,1) e impede apagar traços invisíveis. */
 body.pdf-drawings-hidden .pdf-page-container .drawingLayer {
     opacity: 0;
 }
@@ -5183,8 +5191,79 @@ body.pdf-drawings-hidden:not(.modo-desenho-ativo) .pdf-page-container .drawingLa
     pointer-events: none;
 }
 
-body.modo-desenho-ativo.modo-desenho-borracha.pdf-drawings-hidden .drawingLayer .pdf-drawing-hit {
+body.modo-desenho-ativo.modo-desenho-borracha.pdf-drawings-hidden[data-active-tab="leitura"] .pdf-page-container .drawingLayer .pdf-drawing-hit {
     pointer-events: none;
+}
+
+/* ── ESCOPO 2: ABA ANOTAÇÕES ── */
+.drawingLayer--notes {
+    z-index: 6; /* Acima de .topics-content-area (2), abaixo de #topics-tabs-header (10) */
+    mix-blend-mode: normal;
+}
+
+.drawingLayer--notes .pdf-drawing-stroke {
+    stroke-opacity: 0.92;
+}
+
+body.modo-desenho-ativo[data-active-tab="historico"] #topics-tab-content {
+    user-select: none;
+}
+
+body.modo-desenho-ativo[data-active-tab="historico"] .drawingLayer--notes {
+    pointer-events: auto;
+    z-index: 9; /* Mantém #topics-tabs-header (10) clicável para alternar tópicos */
+    cursor: var(--drawing-cursor, crosshair);
+}
+
+body.modo-desenho-ativo.modo-desenho-borracha[data-active-tab="historico"] .drawingLayer--notes {
+    cursor: default;
+}
+
+body.modo-desenho-ativo.modo-desenho-borracha[data-active-tab="historico"] .drawingLayer--notes .pdf-drawing-hit {
+    pointer-events: stroke;
+    cursor: pointer;
+}
+
+body.modo-desenho-ativo.modo-desenho-borracha[data-active-tab="historico"] .drawingLayer--notes .pdf-drawing-item:hover .pdf-drawing-stroke {
+    opacity: 0.38;
+    stroke-dasharray: 6 4;
+    filter: drop-shadow(0 0 2px rgba(239, 68, 68, 0.75));
+}
+
+body.notes-drawings-hidden .drawingLayer--notes {
+    opacity: 0;
+}
+
+body.notes-drawings-hidden:not(.modo-desenho-ativo) .drawingLayer--notes {
+    pointer-events: none;
+}
+
+body.modo-desenho-ativo.modo-desenho-borracha.notes-drawings-hidden[data-active-tab="historico"] .drawingLayer--notes .pdf-drawing-hit {
+    pointer-events: none;
+}
+
+/* Esmaecimento suave quando a largura do card muda (ex.: Lado a Lado / janela dividida) */
+.drawingLayer--notes .pdf-drawing-item.is-reflow-mismatch .pdf-drawing-stroke {
+    opacity: 0.25;
+    stroke-dasharray: 4 3;
+}
+
+.drawingLayer--notes .pdf-drawing-item.is-reflow-mismatch .pdf-drawing-halo {
+    opacity: 0.2;
+}
+
+/* Esmaecimento no Modo Zen para rabiscos fora do card focado */
+.drawingLayer--notes .pdf-drawing-item.is-zen-dimmed {
+    opacity: 0.12;
+    filter: blur(1.5px);
+    transition: opacity 0.3s ease, filter 0.3s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .drawingLayer .pdf-drawing-halo,
+    .drawingLayer--notes .pdf-drawing-item.is-zen-dimmed {
+        transition: none;
+    }
 }
 
 /* Dock Flutuante em Vidro Fosco (Espelha .floating-page-panel; folga lateral p/ FABs) */
