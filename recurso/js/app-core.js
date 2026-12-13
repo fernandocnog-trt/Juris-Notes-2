@@ -3434,6 +3434,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (window.PdfDrawingManager) {
         PdfDrawingManager.init({
+            getTopicos: () => topicos,
+            getActiveTabId: () => (window.TopicsManager ? TopicsManager.getActiveTabId() : null),
             exibirToast: exibirToast,
             salvarBackup: salvarBackupAutomatico
         });
@@ -3771,7 +3773,7 @@ function trocarAba(aba) {
     if (btnRecorte) btnRecorte.style.display = isLeitura ? 'flex' : 'none';
 
     const btnDesenho = document.getElementById('btn-ferramenta-desenho');
-    if (btnDesenho) btnDesenho.style.display = isLeitura ? 'flex' : 'none';
+    if (btnDesenho) btnDesenho.style.display = 'flex';
 
     if (window.PdfDrawingManager) {
         PdfDrawingManager.sincronizarVisibilidadeAba(aba);
@@ -3893,6 +3895,10 @@ function habilitarFerramentasDeTrabalho() {
 
     if (window.TopicsManager && typeof TopicsManager.atualizarEstadoFerramentasVolume === 'function') {
         TopicsManager.atualizarEstadoFerramentasVolume();
+    }
+
+    if (window.PdfDrawingManager && typeof PdfDrawingManager.sincronizarEstadoUI === 'function') {
+        PdfDrawingManager.sincronizarEstadoUI();
     }
 }
 
@@ -4216,6 +4222,10 @@ function renderizarTopicos() {
     // NOVO: Broadcast seguro enviando a variável EXPLICITAMENTE (Injeção de Dependência)
     if (window.BalancaManager && typeof window.BalancaManager.sincronizarTopicos === 'function') {
         window.BalancaManager.sincronizarTopicos(topicos);
+    }
+
+    if (window.PdfDrawingManager && typeof PdfDrawingManager.sincronizarEstadoUI === 'function') {
+        PdfDrawingManager.sincronizarEstadoUI();
     }
 }
 
@@ -4803,6 +4813,9 @@ function solicitarExclusaoAba(btnEl, id) {
             });
         }
         topicos = topicos.filter(t => t.id !== id);
+        if (window.PdfDrawingManager && typeof PdfDrawingManager.removerTopico === 'function') {
+            PdfDrawingManager.removerTopico(id);
+        }
         renderizarTopicos();
         salvarBackupAutomatico();
         if (window.sincronizarHighlightsGerais) window.sincronizarHighlightsGerais();
