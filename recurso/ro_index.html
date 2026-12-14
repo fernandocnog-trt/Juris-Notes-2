@@ -39,7 +39,7 @@
 <link rel="stylesheet" href="juris-core.css?v=2.7.0">
 
 <!-- 2. Ferramentas Globais, PDF, Áudio e Modais (Ferramentas de Entrada) -->
-<link rel="stylesheet" href="juris-reader-tools.css?v=4.0.0">
+<link rel="stylesheet" href="juris-reader-tools.css?v=4.1.0">
 
 <!-- 3. Fichário, Timeline, Fases Metodológicas e Acervo (Síntese e Saída) -->
 <link rel="stylesheet" href="juris-timeline-cards.css?v=3.4.0">
@@ -1166,7 +1166,7 @@
             try {
                 // PASSO 1: Injeção Idempotente de Templates e Módulos (Assets Dinâmicos com isolamento de falhas)
                 const assets = [
-                    { html: 'modais.html?v=1.11.0', js: null, id: 'modal-gerador-contexto', required: true },
+                    { html: 'modais.html?v=1.12.0', js: null, id: 'modal-gerador-contexto', required: true },
                     { html: '../ferramentas/juris-relatorio.template.html', js: '../ferramentas/juris-relatorio.js', id: 'modal-juris-relatorio', required: false },
                     { html: '../ferramentas/juris-prompts.template.html?v=2.2.0', js: '../ferramentas/juris-prompts.js?v=2.2.0', id: 'modal-juris-prompts', required: false },
                     { html: '../ferramentas/juris-pangea.template.html?v=2.4.1', js: '../ferramentas/juris-pangea.js?v=2.4.1', id: 'modal-pangea-gab', required: false }
@@ -1188,7 +1188,7 @@
                     "js/audio-manager.js?v=1.1.0",
                     "js/juris-editor.js?v=1.2.0",
                     "js/annotation-actions.js?v=1.2.0",
-                    "js/export-manager.js?v=3.7.0",
+                    "js/export-manager.js?v=3.8.0",
                     "js/pdf-engine.js?v=1.4.0",
                     "js/pje-parser.js?v=2.0.0",
                     "js/text-capture-manager.js?v=1.1.0",
