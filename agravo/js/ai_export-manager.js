@@ -1167,9 +1167,103 @@ window.ExportManager = (function () {
         return `${trechos.length} trechos: ${faixas.join('; ')}`;
     }
 
+    const EXPORT_PRESETS = Object.freeze({
+        introducao: Object.freeze({
+            id: 'introducao',
+            buttonId: 'btn-export-preset-introducao',
+            tituloCurto: 'Introdução da Minuta',
+            tooltipBase: 'Peças para introdução da minuta (Decisão Agravada + Agravo de Instrumento)',
+            sufixoArquivo: '_AI_INTRODUCAO_MINUTA.txt',
+            cabecalhoArquivo: 'PEÇAS PARA INTRODUÇÃO DA MINUTA (DECISÃO AGRAVADA + AGRAVO DE INSTRUMENTO)',
+            gruposObrigatorios: Object.freeze([
+                Object.freeze({
+                    nome: 'Decisão Agravada',
+                    docTipos: Object.freeze(['sentenca'])
+                }),
+                Object.freeze({
+                    nome: 'Agravo de Instrumento',
+                    docTipos: Object.freeze(['recurso_autora', 'recurso_re', 'recurso_re2'])
+                })
+            ])
+        }),
+        origem_trancado: Object.freeze({
+            id: 'origem_trancado',
+            buttonId: 'btn-export-preset-origem',
+            tituloCurto: 'Origem e Recurso Trancado',
+            tooltipBase: 'Peças de origem e recurso trancado (Sentença/Decisão Originária + Recurso Trancado)',
+            sufixoArquivo: '_AI_ORIGEM_RECURSO_TRANCADO.txt',
+            cabecalhoArquivo: 'PEÇAS DE ORIGEM E RECURSO TRANCADO (DECISÃO ORIGINÁRIA + RECURSO TRANCADO)',
+            gruposObrigatorios: Object.freeze([
+                Object.freeze({
+                    nome: 'Sentença / Decisão Originária',
+                    docTipos: Object.freeze(['decisao_originaria'])
+                }),
+                Object.freeze({
+                    nome: 'Recurso Trancado',
+                    docTipos: Object.freeze(['inicial', 'agravo_peticao_trancado'])
+                })
+            ])
+        })
+    });
+
+    /**
+     * Lê o número do processo preservando 100% da compatibilidade com o critério
+     * de visibilidade usado nos demais fluxos de ai_export-manager.js (style.display !== 'none').
+     */
+    function _obterNumeroProcessoAtual() {
+        const tagBtn = document.getElementById('tag-numero-processo');
+        if (!tagBtn || tagBtn.style.display === 'none') return '';
+        const valorEl = document.getElementById('tag-numero-processo-valor');
+        return (valorEl ? valorEl.textContent : tagBtn.textContent).trim();
+    }
+
+    function _slugificarNomeArquivo(nome, fallback = 'documento') {
+        if (window.JurisUtils && typeof JurisUtils.slugifyArquivo === 'function') {
+            return JurisUtils.slugifyArquivo(nome, { fallback, maxLength: 64 });
+        }
+        return String(nome || fallback)
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^a-z0-9]+/gi, '_')
+            .replace(/^_+|_+$/g, '')
+            .toLowerCase()
+            .slice(0, 64)
+            .replace(/_+$/g, '') || fallback;
+    }
+
+    /**
+     * Helper único para montagem de cabeçalho estruturado e download de pacotes de peças (.txt) no AI.
+     * Reutilizado por gerarExportacaoGeral() e exportarPresetRapido().
+     */
+    function _montarEDownloadTxtPecas({ tituloCabecalho, nomeTopico = null, extraidos, nomeArquivo }) {
+        const numProcesso = _obterNumeroProcessoAtual();
+        const processoLabel = numProcesso || (window.BackupManager?.getProcessoId?.() || 'Não identificado');
+        const indiceResumo = extraidos.map(item => `- ${item.nome} (${item.resumoFaixas})`).join('\n');
+
+        const cabecalho = [
+            '====================================================================',
+            `JURIS NOTES (AI) — ${tituloCabecalho}`,
+            `Processo: ${processoLabel}`
+        ];
+
+        if (nomeTopico) {
+            cabecalho.push(`Tópico Recursal: ${String(nomeTopico).toUpperCase()}`);
+        }
+
+        cabecalho.push(
+            `Peças incluídas:\n${indiceResumo}`,
+            '====================================================================',
+            '',
+            extraidos.map(i => i.envelopado).join('\n\n')
+        );
+
+        _downloadArquivo(nomeArquivo, cabecalho.join('\n'), 'text/plain;charset=utf-8;');
+    }
+
     /**
      * Motor interno de extração (NÃO manipula `_isExporting` — gerenciado pelos chamadores públicos
-     * para impedir auto-deadlock em `gerarExportacaoPersonalizada` e `gerarExportacaoGeral`).
+     * para impedir auto-deadlock em `gerarExportacaoPersonalizada`, `gerarExportacaoGeral` e `exportarPresetRapido`).
+     * Inclui flags aditivas `falhou` e `vazio` (trecho integralmente sem texto após limpeza).
      */
     async function _executarExtracaoInterna(listaPares, opts = {}) {
         const { onProgress = null } = opts;
@@ -1204,6 +1298,7 @@ window.ExportManager = (function () {
                 }, 0);
 
                 let paginasProcessadas = 0;
+                let temTrechoVazio = false;
                 const textosTrechos = [];
 
                 for (let tIdx = 0; tIdx < trechos.length; tIdx++) {
@@ -1236,6 +1331,11 @@ window.ExportManager = (function () {
                     // Sanitização aplicada por trecho antes de concatenar o separador editorial
                     textoLimpo = aplicarFiltrosAvancados(textoLimpo, docTipo, amostrasMap, pInicio, pFim);
 
+                    // Detecta trecho integralmente sem texto extraível após limpeza
+                    if (!String(textoLimpo || '').trim()) {
+                        temTrechoVazio = true;
+                    }
+
                     if (tIdx > 0) {
                         // Fix M4: marcador com dupla fronteira (corte -> retomada)
                         const trechoAnt = trechos[tIdx - 1];
@@ -1260,6 +1360,7 @@ window.ExportManager = (function () {
                 const pMax = Math.max(...todasPags);
                 const resumoFaixas = _formatarResumoFolhasSeguro({ trechos }, fmtPag);
                 const opcoesEnvelope = trechos.length > 1 ? { resumoTrechos: resumoFaixas } : null;
+                const envelopado = enveloparTeorIntegral(docTipo, textoConsolidado, opcoesEnvelope);
 
                 resultados.push({
                     docTipo,
@@ -1268,7 +1369,9 @@ window.ExportManager = (function () {
                     pInicio: pMin,
                     pFim: pMax,
                     resumoFaixas,
-                    envelopado: enveloparTeorIntegral(docTipo, textoConsolidado, opcoesEnvelope)
+                    envelopado,
+                    falhou: false,
+                    vazio: temTrechoVazio || !String(envelopado || '').trim()
                 });
             } catch (extraError) {
                 if (extraError.message && extraError.message.includes('CONCURRENCY_VIOLATION')) {
@@ -1282,7 +1385,9 @@ window.ExportManager = (function () {
                     pInicio: trechos[0]?.inicio?.pagina || 1,
                     pFim: trechos[trechos.length - 1]?.fim?.pagina || 1,
                     resumoFaixas: '—',
-                    envelopado: `<${tagName}>\n[AVISO DE SISTEMA: Falha na extração. Possível página corrompida.]\n</${tagName}>`
+                    envelopado: `<${tagName}>\n[AVISO DE SISTEMA: Falha na extração. Possível página corrompida.]\n</${tagName}>`,
+                    falhou: true,
+                    vazio: false
                 });
             }
         }
@@ -1342,35 +1447,20 @@ window.ExportManager = (function () {
                 }
             });
 
-            const tagDom = document.getElementById('tag-numero-processo');
-            const numProcesso = tagDom && tagDom.style.display !== 'none' ? tagDom.textContent.trim() : '';
+            const numProcesso = _obterNumeroProcessoAtual();
             const prefixoStr = numProcesso ? `${numProcesso}_` : '';
-
-            const indiceResumo = extraidos.map(item => `- ${item.nome} (${item.resumoFaixas})`);
-
-            const conteudoFinal = [
-                '====================================================================',
-                'JURIS NOTES (AI) — EXPORTAÇÃO DE PEÇAS ESSENCIAIS DO PROCESSO (GERAL)',
-                `Processo: ${numProcesso || (window.BackupManager?.getProcessoId?.() || 'Não identificado')}`,
-                `Peças incluídas:\n${indiceResumo.join('\n')}`,
-                '====================================================================',
-                '',
-                extraidos.map(i => i.envelopado).join('\n\n')
-            ].join('\n');
-
             const slugPeca = extraidos.length === 1
-                ? (window.JurisUtils && typeof JurisUtils.slugifyArquivo === 'function'
-                    ? JurisUtils.slugifyArquivo(extraidos[0].nome || extraidos[0].docTipo, { fallback: 'documento', maxLength: 64 })
-                    : String(extraidos[0].nome || extraidos[0].docTipo || 'documento')
-                        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-                        .replace(/[^a-z0-9]+/gi, '_').replace(/^_+|_+$/g, '').toLowerCase().slice(0, 64).replace(/_+$/g, '') || 'documento')
+                ? _slugificarNomeArquivo(extraidos[0].nome || extraidos[0].docTipo, 'documento')
                 : null;
-
             const nomeArquivoFinal = slugPeca
                 ? `${prefixoStr}AI_peca_geral_${slugPeca}_TEOR_INTEGRAL.txt`
                 : `${prefixoStr}AI_pecas_gerais_TEOR_INTEGRAL.txt`;
 
-            _downloadArquivo(nomeArquivoFinal, conteudoFinal, 'text/plain;charset=utf-8;');
+            _montarEDownloadTxtPecas({
+                tituloCabecalho: 'EXPORTAÇÃO DE PEÇAS ESSENCIAIS DO PROCESSO (GERAL)',
+                extraidos,
+                nomeArquivo: nomeArquivoFinal
+            });
 
             const msgSucesso = extraidos.length === 1
                 ? `✅ Peça Geral "${extraidos[0].nome}" exportada com sucesso!`
@@ -1382,6 +1472,181 @@ window.ExportManager = (function () {
                 _deps.exibirToast('Exportação abortada: O documento PDF foi alterado.', 'erro');
             } else {
                 _deps.exibirToast('Erro crítico ao extrair Peças Gerais. Verifique o console.', 'erro');
+            }
+        } finally {
+            _isExporting = false;
+        }
+    }
+
+    /**
+     * Avalia se todas as peças obrigatórias do preset estão completas no tópico ativo,
+     * informando também quando um alfinete próprio incompleto sobrepõe uma Peça Geral vinculada
+     * ou quando a peça faltante já existe pronta em Peças Gerais aguardando vínculo.
+     */
+    function _avaliarPresetExportacao(presetKey, pecasEfetivas, marcosGerais = [], totalPaginasPdf = null) {
+        const preset = EXPORT_PRESETS[presetKey];
+        if (!preset) return { preset: null, pronto: false, pares: [], pendencias: ['Preset desconhecido'] };
+
+        const mapaPecas = new Map((pecasEfetivas || []).map(p => [p.docTipo, p]));
+        const paresGerais = (window.JurisPecas && typeof JurisPecas.agruparPares === 'function' && Array.isArray(marcosGerais) && marcosGerais.length > 0)
+            ? JurisPecas.agruparPares(marcosGerais, totalPaginasPdf)
+            : [];
+        const mapaGeraisProntas = new Map(
+            paresGerais.filter(p => p.completa && !p.invalida).map(p => [p.docTipo, p])
+        );
+
+        const paresProntos = [];
+        const pendencias = [];
+
+        preset.gruposObrigatorios.forEach(grupo => {
+            const encontradas = grupo.docTipos
+                .map(dt => mapaPecas.get(dt))
+                .filter(Boolean);
+
+            if (encontradas.length === 0) {
+                const disponivelNoGeral = grupo.docTipos.some(dt => mapaGeraisProntas.has(dt));
+                pendencias.push(
+                    disponivelNoGeral
+                        ? `falta ${grupo.nome} (disponível em Peças Gerais — vincule ao tópico)`
+                        : `falta ${grupo.nome}`
+                );
+                return;
+            }
+
+            encontradas.forEach(peca => {
+                const notaSobreposicao = peca.sobrescreveVinculo
+                    ? ' — alfinete do tópico está sobrepondo a Peça Geral vinculada'
+                    : '';
+
+                if (peca.invalida) {
+                    pendencias.push(`${peca.nome} fora do PDF atual${notaSobreposicao}`);
+                } else if (peca.aguardandoContinuacao) {
+                    pendencias.push(`${peca.nome} em pausa${notaSobreposicao}`);
+                } else if (!peca.completa) {
+                    pendencias.push(`${peca.nome} incompleta${notaSobreposicao}`);
+                } else {
+                    paresProntos.push(peca);
+                }
+            });
+        });
+
+        return {
+            preset,
+            pronto: pendencias.length === 0 && paresProntos.length > 0,
+            pares: paresProntos,
+            pendencias
+        };
+    }
+
+    function _atualizarEstadoBotoesPresets(pecasEfetivas, marcosGerais = [], totalPaginasPdf = null) {
+        Object.keys(EXPORT_PRESETS).forEach(presetKey => {
+            const avaliacao = _avaliarPresetExportacao(presetKey, pecasEfetivas, marcosGerais, totalPaginasPdf);
+            const btn = avaliacao.preset ? document.getElementById(avaliacao.preset.buttonId) : null;
+            if (!btn) return;
+
+            btn.classList.toggle('is-ready', avaliacao.pronto);
+
+            const tooltipTexto = avaliacao.pronto
+                ? `${avaliacao.preset.tooltipBase} — Pronto para download (${avaliacao.pares.map(p => p.nome).join(' + ')})`
+                : `${avaliacao.preset.tooltipBase} — Pendência: ${avaliacao.pendencias.join('; ')}`;
+
+            btn.title = tooltipTexto;
+            btn.setAttribute('aria-label', tooltipTexto);
+        });
+    }
+
+    function _atualizarStatusBadgeEditorial(ativo) {
+        const badge = document.getElementById('export-editorial-status-badge');
+        if (!badge) return;
+        const ligado = Boolean(ativo);
+        badge.textContent = ligado ? 'Ativa' : 'Desativada';
+        badge.classList.toggle('is-on', ligado);
+        badge.classList.toggle('is-off', !ligado);
+    }
+
+    /**
+     * Executa o download automático de um preset rápido (.txt) caso todas as peças
+     * obrigatórias estejam marcadas e retornem sem falha técnica nem trecho integralmente vazio.
+     * Fecha o Hub imediatamente antes de ativar `_isExporting` para evitar colisão com
+     * a trava anti-fechamento de fecharPainelExportacao() no AI, preservando restoreFocus.
+     */
+    async function exportarPresetRapido(presetKey) {
+        const preset = EXPORT_PRESETS[presetKey];
+        if (!preset) return;
+
+        if (_isExporting) {
+            _deps.exibirToast('Uma exportação já está em andamento. Aguarde.', 'aviso');
+            return;
+        }
+
+        if (!window.PdfEngine || !PdfEngine.getPdfDoc()) {
+            _deps.exibirToast('Carregue o PDF do processo para extrair as peças.', 'aviso');
+            return;
+        }
+
+        const activeId = _deps.getActiveTabId();
+        const topico = activeId ? _deps.getTopicos().find(t => t.id === activeId) : null;
+        if (!topico) {
+            _deps.exibirToast('Selecione um tópico recursal antes de exportar.', 'aviso');
+            return;
+        }
+
+        const totalPaginasPdf = window.PdfEngine?.getPdfDoc?.()?.numPages || null;
+        const marcosGerais = window.GeneralPinsManager ? GeneralPinsManager.getMarcos() : [];
+        const pecasEfetivas = window.JurisPecas
+            ? JurisPecas.obterMarcosEfetivos(topico, marcosGerais, totalPaginasPdf)
+            : [];
+
+        const avaliacao = _avaliarPresetExportacao(presetKey, pecasEfetivas, marcosGerais, totalPaginasPdf);
+        _atualizarEstadoBotoesPresets(pecasEfetivas, marcosGerais, totalPaginasPdf);
+
+        if (!avaliacao.pronto) {
+            _deps.exibirToast(`${preset.tituloCurto}: ${avaliacao.pendencias.join('; ')}.`, 'aviso');
+            return;
+        }
+
+        fecharPainelExportacao();
+        _isExporting = true;
+        _deps.exibirToast(`⏳ Extraindo peças (${preset.tituloCurto})...`, 'info');
+
+        try {
+            const extraidos = await _executarExtracaoInterna(avaliacao.pares, {
+                onProgress: (docNum, totalDocs, atual, totalPags) => {
+                    _deps.exibirToast(`⏳ ${preset.tituloCurto} — Peça ${docNum}/${totalDocs} (Pág ${atual} de ${totalPags})...`, 'info');
+                }
+            });
+
+            // Gate pós-extração: barra falha de extração ou trecho integralmente sem texto extraível
+            const problemas = avaliacao.pares.filter(par => {
+                const item = extraidos.find(i => i.docTipo === par.docTipo);
+                return !item || item.falhou || item.vazio;
+            });
+
+            if (problemas.length > 0) {
+                const listaProblemas = problemas.map(p => p.nome).join(', ');
+                _deps.exibirToast(`Download cancelado (${preset.tituloCurto}): falha na extração ou trecho sem texto em ${listaProblemas}.`, 'aviso');
+                return;
+            }
+
+            const numProcesso = _obterNumeroProcessoAtual();
+            const prefixoStr = numProcesso ? `${numProcesso}_` : '';
+            const nomeSanitizado = _slugificarNomeArquivo(topico.nome || 'Exportacao_AI', 'topico');
+
+            _montarEDownloadTxtPecas({
+                tituloCabecalho: preset.cabecalhoArquivo,
+                nomeTopico: topico.nome || 'Tópico Sem Nome',
+                extraidos,
+                nomeArquivo: `${prefixoStr}${nomeSanitizado}${preset.sufixoArquivo}`
+            });
+
+            const nomesIncluidos = extraidos.map(i => i.nome).join(' + ');
+            _deps.exibirToast(`✅ ${preset.tituloCurto} exportada: ${nomesIncluidos}.`, 'sucesso');
+        } catch (error) {
+            console.error(`[ExportManager AI] Erro na exportação rápida (${presetKey}):`, error);
+            if (error.message && error.message.includes('CONCURRENCY_VIOLATION')) {
+                _deps.exibirToast('Exportação abortada: O documento PDF foi alterado.', 'erro');
+            } else {
+                _deps.exibirToast('Erro crítico ao extrair as peças selecionadas. Verifique o console.', 'erro');
             }
         } finally {
             _isExporting = false;
@@ -1568,7 +1833,8 @@ window.ExportManager = (function () {
         });
 
         container.innerHTML = htmlBuffer.join('');
-        _sincronizarHubExportacaoAoAbrir();
+        _atualizarEstadoBotoesPresets(pecasEfetivas, marcosGerais, totalPaginasPdf);
+        _sincronizarHubExportacaoAoAbrir(!jaEstavaAberto);
 
         if (window.GeneralPinsManager) GeneralPinsManager.atualizarIndicadoresUI();
 
@@ -1602,9 +1868,22 @@ window.ExportManager = (function () {
         }
     }
 
-    function _sincronizarHubExportacaoAoAbrir() {
+    function _sincronizarHubExportacaoAoAbrir(recolherEditorial = false) {
+        const ativo = isAuditoriaCriticaAtiva();
         const chkExport = document.getElementById('chk-export-auditoria-critica');
-        if (chkExport) chkExport.checked = isAuditoriaCriticaAtiva();
+        if (chkExport) {
+            chkExport.checked = ativo;
+            if (chkExport.dataset.editorialBadgeBound !== 'true') {
+                chkExport.addEventListener('change', (e) => _atualizarStatusBadgeEditorial(e.target.checked));
+                chkExport.dataset.editorialBadgeBound = 'true';
+            }
+        }
+        _atualizarStatusBadgeEditorial(ativo);
+
+        if (recolherEditorial) {
+            const detailsEditorial = document.getElementById('export-editorial-details');
+            if (detailsEditorial) detailsEditorial.open = false;
+        }
 
         const container = document.getElementById('export-options-container');
         if (container && container.dataset.exportEventsBound !== 'true') {
@@ -2016,6 +2295,7 @@ window.ExportManager = (function () {
         isExporting,
         extrairTeoresIntegrais,
         gerarExportacaoGeral,
+        exportarPresetRapido,
         temRegraFiltro,
         gerarExportacaoPersonalizada,
         aplicarFiltrosAvancados,
