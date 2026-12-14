@@ -5777,6 +5777,262 @@ body:has(#multi-capture-dock[data-visible="true"]) .pdf-drawing-dock {
 }
 
 /* ================================================
+   HUB DE EXPORTAÇÃO (ED): CABEÇALHO MINIMALISTA, PRESETS E CARD RETRÁTIL
+   Posicionado após .btn-export-geral-trigger para precedência determinística sem !important.
+   ================================================ */
+.export-hub-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+}
+
+.export-hub-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.export-header-toolbar {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.export-header-sep {
+    width: 1px;
+    height: 20px;
+    background: var(--border-color);
+    margin: 0 2px;
+    flex-shrink: 0;
+}
+
+#modal-exportacao-avancada > .wizard-actions {
+    flex-shrink: 0;
+}
+
+/* Base unificada dos botões icon-only no cabeçalho do Hub */
+.export-header-icon-btn {
+    position: relative;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: 8px;
+    border: 1.5px solid transparent;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    user-select: none;
+    transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.export-header-icon-btn svg {
+    width: 16px;
+    height: 16px;
+    pointer-events: none;
+}
+
+.export-header-icon-btn:hover {
+    transform: translateY(-1px);
+}
+
+.export-header-icon-btn:active {
+    transform: scale(0.95);
+}
+
+.export-header-icon-btn:focus-visible {
+    outline: 2px solid var(--trt-blue);
+    outline-offset: 2px;
+}
+
+/* Atalho 1 — Introdução da Minuta (Rosa Escuro / Borgonha — paridade visual com o RO) */
+.export-header-icon-btn--introducao {
+    background: #fdf2f8;
+    border-color: #f9a8d4;
+    color: #be185d;
+}
+
+.export-header-icon-btn--introducao:hover {
+    background: #fce7f3;
+    border-color: #db2777;
+    box-shadow: 0 3px 8px rgba(190, 24, 93, 0.18);
+}
+
+.export-header-icon-btn--introducao.is-ready {
+    background: linear-gradient(135deg, #be185d 0%, #9d174d 100%);
+    border-color: #831843;
+    color: #ffffff;
+    box-shadow: 0 3px 10px rgba(190, 24, 93, 0.28);
+}
+
+.export-header-icon-btn--introducao.is-ready:hover {
+    background: linear-gradient(135deg, #9d174d 0%, #831843 100%);
+}
+
+/* Atalho 2 — Limites da Lide (Verde-Petróleo / Teal) */
+.export-header-icon-btn--lide {
+    background: #f0fdfa;
+    border-color: #5eead4;
+    color: #0f766e;
+}
+
+.export-header-icon-btn--lide:hover {
+    background: #ccfbf1;
+    border-color: #0d9488;
+    box-shadow: 0 3px 8px rgba(13, 148, 136, 0.18);
+}
+
+.export-header-icon-btn--lide.is-ready {
+    background: linear-gradient(135deg, #0d9488 0%, #0f766e 100%);
+    border-color: #115e59;
+    color: #ffffff;
+    box-shadow: 0 3px 10px rgba(13, 148, 136, 0.28);
+}
+
+.export-header-icon-btn--lide.is-ready:hover {
+    background: linear-gradient(135deg, #0f766e 0%, #115e59 100%);
+}
+
+/* Botão 3 — Peças Gerais (Índigo — borda explícita nos estados vazio e preenchido + micro-badge sólido) */
+.btn-export-geral-trigger.export-header-icon-btn--geral {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: 8px;
+    gap: 0;
+    border-color: #6366f1;
+}
+
+.btn-export-geral-trigger.export-header-icon-btn--geral.has-items {
+    border-color: #3730a3;
+}
+
+.btn-export-geral-trigger.export-header-icon-btn--geral .export-geral-badge,
+.btn-export-geral-trigger.export-header-icon-btn--geral.has-items .export-geral-badge {
+    position: absolute;
+    top: -5px;
+    right: -5px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    font-size: 0.64rem;
+    background: var(--trt-blue);
+    color: #ffffff;
+    border: 1.5px solid #ffffff;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.28);
+    pointer-events: none;
+}
+
+/* Oculta o micro-badge flutuante quando não há peças gerais (padrão de #badge-tarefas e #fab-favorito-badge).
+   Remova estas 3 linhas caso prefira manter o contador "0" visível mesmo vazio. */
+.btn-export-geral-trigger.export-header-icon-btn--geral:not(.has-items) .export-geral-badge {
+    display: none;
+}
+
+/* Card Editorial Retrátil (<details>) — preserva border-left Fúcsia ED e impede recorte em telas baixas */
+details.export-editorial-bar {
+    display: block;
+    flex-shrink: 0;
+    margin-top: 10px;
+    padding: 0;
+    overflow: hidden;
+}
+
+.export-editorial-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+    transition: background-color 0.15s ease;
+}
+
+.export-editorial-summary::-webkit-details-marker {
+    display: none;
+}
+
+.export-editorial-summary:hover {
+    background-color: #f1f5f9;
+}
+
+.export-editorial-summary:focus-visible {
+    outline: 2px solid var(--trt-blue-mid);
+    outline-offset: -2px;
+}
+
+.export-editorial-summary-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+}
+
+.export-editorial-chevron {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--trt-blue);
+    flex-shrink: 0;
+}
+
+.export-editorial-chevron svg {
+    width: 14px;
+    height: 14px;
+    transition: transform 0.18s ease;
+}
+
+details.export-editorial-bar[open] .export-editorial-chevron svg {
+    transform: rotate(90deg);
+}
+
+.export-editorial-summary-title {
+    font-size: 0.77rem;
+    font-weight: 700;
+    color: var(--trt-blue);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.export-editorial-status-pill {
+    font-size: 0.68rem;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 999px;
+    letter-spacing: 0.02em;
+    flex-shrink: 0;
+}
+
+.export-editorial-status-pill.is-on {
+    background: #dcfce7;
+    color: #166534;
+    border: 1px solid #86efac;
+}
+
+.export-editorial-status-pill.is-off {
+    background: #e2e8f0;
+    color: #475569;
+    border: 1px solid #cbd5e1;
+}
+
+.export-editorial-body {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+    background: #ffffff;
+    border-top: 1px dashed #cbd5e1;
+}
+
+/* ================================================
    FALLBACKS E ACESSIBILIDADE DE BACKDROPS (CONSOLIDADO)
    Mantido no fim do arquivo para vencer todas as regras anteriores na cascata.
    ================================================ */
@@ -5811,7 +6067,10 @@ body:has(#multi-capture-dock[data-visible="true"]) .pdf-drawing-dock {
     .drawing-dock-btn,
     .drawing-color-swatch,
     .pdf-drawings-hidden-pill,
-    .popup-text-preview-clean-btn {
+    .popup-text-preview-clean-btn,
+    .export-header-icon-btn,
+    .export-editorial-summary,
+    .export-editorial-chevron svg {
         transition: none;
     }
 }

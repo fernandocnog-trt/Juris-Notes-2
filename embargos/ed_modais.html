@@ -1022,33 +1022,97 @@
 
 <div id="export-avancado-backdrop" class="juris-backdrop juris-backdrop--export juris-backdrop--legacy backdrop-seguro" style="display: none;" aria-hidden="true"></div>
 <div id="modal-exportacao-avancada" class="crop-wizard-popup" role="dialog" aria-modal="true" aria-label="Hub de Exportação de Contexto (IA)" style="display:none; z-index: var(--z-export-modal, 4011); max-width: 600px; width: 90vw;">
-    <div class="wizard-header" style="display: flex; justify-content: space-between; align-items: center; gap: 10px;">
-        <span style="display: flex; align-items: center; gap: 8px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 20px; height: 20px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>Hub de Exportação de Contexto (IA)</span>
-        <div style="display: flex; align-items: center; gap: 8px;">
+    <div class="wizard-header export-hub-header">
+        <span class="export-hub-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="width: 20px; height: 20px; flex-shrink: 0;">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span>Hub de Exportação de Contexto (IA)</span>
+        </span>
+
+        <div class="export-header-toolbar" role="toolbar" aria-label="Atalhos rápidos de exportação">
+            <!-- Atalho 1: Introdução da Minuta (Decisão Embargada + Embargos de Declaração) -->
+            <button type="button"
+                    id="btn-export-preset-introducao"
+                    class="export-header-icon-btn export-header-icon-btn--introducao"
+                    onclick="ExportManager.exportarPresetRapido('introducao')"
+                    title="Peças para introdução da minuta (Decisão Embargada + Embargos de Declaração)"
+                    aria-label="Peças para introdução da minuta">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M20.24 12.24a6 6 0 0 0-8.49-8.49L5 10.5V19h8.5z"></path>
+                    <line x1="16" y1="8" x2="2" y2="22"></line>
+                    <line x1="17.5" y1="15" x2="9" y2="15"></line>
+                </svg>
+            </button>
+
+            <!-- Atalho 2: Limites da Lide (Petição Inicial + Contestação + Impugnação à Contestação) -->
+            <button type="button"
+                    id="btn-export-preset-lide"
+                    class="export-header-icon-btn export-header-icon-btn--lide"
+                    onclick="ExportManager.exportarPresetRapido('limites_lide')"
+                    title="Peças para limites da lide (Petição Inicial + Contestação + Impugnação à Contestação)"
+                    aria-label="Peças para limites da lide">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3 7V5a2 2 0 0 1 2-2h2"></path>
+                    <path d="M17 3h2a2 2 0 0 1 2 2v2"></path>
+                    <path d="M21 17v2a2 2 0 0 1-2 2h-2"></path>
+                    <path d="M7 21H5a2 2 0 0 1-2-2v-2"></path>
+                    <line x1="7" y1="8" x2="17" y2="8"></line>
+                    <line x1="7" y1="12" x2="17" y2="12"></line>
+                    <line x1="7" y1="16" x2="13" y2="16"></line>
+                </svg>
+            </button>
+
+            <!-- Botão Peças Gerais (Somente ícone + micro-badge + tooltip) -->
             <button type="button"
                     id="btn-abrir-extrator-geral"
-                    class="btn-export-geral-trigger"
+                    class="btn-export-geral-trigger export-header-icon-btn export-header-icon-btn--geral"
                     onclick="GeneralPinsManager.abrirModal({ modo: 'hub' })"
-                    title="Abrir Peças Gerais do Processo (Baixar teor integral ou vincular peças ainda não delimitadas neste tópico)">
-                <svg viewBox="0 0 24 24" aria-hidden="true" style="width: 15px; height: 15px;"><use href="#icon-pecas-gerais"></use></svg>
-                <span>Peças Gerais</span>
+                    title="Abrir Peças Gerais do Processo (Baixar teor integral ou vincular peças ainda não delimitadas neste tópico)"
+                    aria-label="Peças Gerais do Processo">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-pecas-gerais"></use></svg>
                 <span id="badge-count-geral" class="export-geral-badge">0</span>
             </button>
-            <button type="button" style="background: none; border: none; font-size: 1.2rem; cursor: pointer; color: #64748b;" onclick="ExportManager.fecharPainelExportacao()" aria-label="Fechar">✕</button>
+
+            <span class="export-header-sep" aria-hidden="true"></span>
+
+            <button type="button" class="wizard-header__close-btn" onclick="ExportManager.fecharPainelExportacao()" aria-label="Fechar">✕</button>
         </div>
     </div>
+
     <p class="popup-label" style="margin-top: 12px;">Selecione os documentos para compor a base de conhecimento:</p>
-    <div class="export-editorial-bar">
-        <label class="epistemic-guardrail-label" for="chk-export-auditoria-critica">
-            <input type="checkbox" id="chk-export-auditoria-critica" onchange="window.alternarAuditoriaCriticaIA(this.checked)">
-            <span>⚖️ Incluir Auditoria Crítica Pós-Minuta (risco de rejulgamento, efeito modificativo, intempestividade, conflitos e normas autônomas)</span>
-        </label>
-        <p class="export-editorial-hint">
-            Protocolo <strong>JN-ED-5.0</strong>: minuta de embargos 100% limpa (sem avisos inline no texto); Escopo preenchido e nós literais preservados; Premissa, Refutação e Filtro com desenvolvimento livre (vedado reexame fático); Cartões de Peças apenas como contexto de auditoria.
-        </p>
-    </div>
+
+    <!-- Card Editorial Recolhido por Padrão (JN-ED-5.0) -->
+    <details id="export-editorial-details" class="export-editorial-bar">
+        <summary class="export-editorial-summary">
+            <span class="export-editorial-summary-left">
+                <span class="export-editorial-chevron" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="9 18 15 12 9 6"></polyline>
+                    </svg>
+                </span>
+                <span class="export-editorial-summary-title">⚖️ Auditoria Crítica &amp; Protocolo JN-ED-5.0</span>
+            </span>
+            <span id="export-editorial-status-badge" class="export-editorial-status-pill is-on">Ativa</span>
+        </summary>
+        <div class="export-editorial-body">
+            <label class="epistemic-guardrail-label" for="chk-export-auditoria-critica">
+                <input type="checkbox" id="chk-export-auditoria-critica" onchange="window.alternarAuditoriaCriticaIA(this.checked)">
+                <span>⚖️ Incluir Auditoria Crítica Pós-Minuta (risco de rejulgamento, efeito modificativo, intempestividade, conflitos e normas autônomas)</span>
+            </label>
+            <p class="export-editorial-hint">
+                Protocolo <strong>JN-ED-5.0</strong>: minuta de embargos 100% limpa (sem avisos inline no texto); Escopo preenchido e nós literais preservados; Premissa, Refutação e Filtro com desenvolvimento livre (vedado reexame fático); Cartões de Peças apenas como contexto de auditoria.
+            </p>
+        </div>
+    </details>
+
     <div id="export-options-container" style="display: flex; flex-direction: column; gap: 8px; margin-top: 12px; max-height: 40vh; overflow-y: auto; padding-right: 4px;"></div>
-    <div class="wizard-actions" style="margin-top: 16px;"><button class="chip-btn chip-cancelar" onclick="ExportManager.fecharPainelExportacao()">Cancelar</button><button id="btn-gerar-arquivo-exportacao" class="chip-btn chip-autora" style="background: var(--trt-blue); color: white; border: none; padding-left: 24px; padding-right: 24px;" onclick="ExportManager.gerarExportacaoPersonalizada()">📥 Gerar Arquivo Exportação</button></div>
+    <div class="wizard-actions" style="margin-top: 16px;">
+        <button class="chip-btn chip-cancelar" onclick="ExportManager.fecharPainelExportacao()">Cancelar</button>
+        <button id="btn-gerar-arquivo-exportacao" class="chip-btn chip-autora" style="background: var(--trt-blue); color: white; border: none; padding-left: 24px; padding-right: 24px;" onclick="ExportManager.gerarExportacaoPersonalizada()">📥 Gerar Arquivo Exportação</button>
+    </div>
 </div>
 
 <!-- MODAL: PEÇAS GERAIS DO PROCESSO (REPOSITÓRIO OCULTO COMPARTILHADO) -->
