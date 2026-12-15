@@ -23,6 +23,7 @@ const overlay = document.getElementById('crop-overlay');
 let modoRecorteAtivo         = false;
 let modoExtratorAtivo        = false;
 let extratorTempState        = null;
+let _fronteiraEditadaManualmente = false;
 let startX, startY;
 let cropBox                  = null;
 let _wizardTopicoSelecionado = null;  // ID do tópico confirmado no Passo 1
@@ -1386,6 +1387,230 @@ function _atualizarFeedbackTrechoExtrator() {
     }
 }
 
+function _resolverNomePecaSeguro(docTipo, docLabel = null) {
+    if (window.JurisPecas && typeof JurisPecas.resolverNome === 'function') {
+        return JurisPecas.resolverNome(docTipo, docLabel);
+    }
+    if (docLabel && String(docLabel).trim()) return String(docLabel).trim();
+    return window.JurisPecas?.DOC_NOMES?.[docTipo] || docTipo || 'Peça Processual';
+}
+
+function _formatarIntervaloSugestaoExtrator(contextoPagina) {
+    if (!contextoPagina || !contextoPagina.inicio || !contextoPagina.fim) return '';
+    const fmt = (p) => (window.PdfEngine && typeof PdfEngine.getDisplayLabel === 'function')
+        ? PdfEngine.getDisplayLabel(p)
+        : p;
+    const ini = fmt(contextoPagina.inicio);
+    const fim = fmt(contextoPagina.fim);
+    const faixa = ini === fim ? `fl. ${ini}` : `fls. ${ini}–${fim}`;
+    return contextoPagina.fimEstimado ? `${faixa}, fim estimado` : faixa;
+}
+
+/**
+ * Avalia se a página clicada conflita com a peça de uma pendência aberta,
+ * respeitando famílias documentais para não gerar falso alerta ao fechar
+ * um Recurso Ordinário ainda não reconciliado.
+ */
+function _ehConflitoComPendencia(docTipoPendente, contextoPagina) {
+    if (!docTipoPendente || !contextoPagina) return false;
+    if (contextoPagina.docTipo) return contextoPagina.docTipo !== docTipoPendente;
+    if (contextoPagina.ambiguidade === 'recurso_ordinario') {
+        return !['recurso_autora', 'recurso_re', 'recurso_re2'].includes(docTipoPendente);
+    }
+    if (contextoPagina.ambiguidade === 'contestacao_extra') {
+        return !['contestacao', 'contestacao_re2'].includes(docTipoPendente);
+    }
+    return false;
+}
+
+function _limparBannerAutoDeteccaoExtrator() {
+    const badge = document.getElementById('extrator-auto-detect-badge');
+    const selectDoc = document.getElementById('extrator-doc-select');
+    const popup = document.getElementById('extrator-wizard-popup');
+
+    if (badge) {
+        badge.hidden = true;
+        badge.textContent = '';
+        badge.className = 'extrator-auto-detect-badge';
+    }
+    if (selectDoc) {
+        selectDoc.classList.remove('is-auto-suggested', 'is-needs-selection');
+    }
+    if (popup && popup.getAttribute('aria-describedby') === 'extrator-auto-detect-badge') {
+        popup.removeAttribute('aria-describedby');
+    }
+}
+
+function _recalcularFronteiraAutomaticaExtrator() {
+    if (_fronteiraEditadaManualmente) return;
+    const destinoId = document.getElementById('extrator-topic-select')?.value;
+    const selectFronteira = document.getElementById('extrator-fronteira-select');
+    if (!selectFronteira) return;
+
+    const docTipo = _obterDocTipoSelecionadoExtrator();
+    if (!destinoId || !docTipo) {
+        selectFronteira.value = 'inicio';
+        return;
+    }
+
+    if (window.GeneralPinsManager && typeof GeneralPinsManager.sugerirFronteira === 'function') {
+        selectFronteira.value = GeneralPinsManager.sugerirFronteira(destinoId, docTipo, topicos);
+    }
+}
+
+function _atualizarBannerAutoDeteccaoExtrator(sugestao, contextoPagina) {
+    _limparBannerAutoDeteccaoExtrator();
+
+    const badge = document.getElementById('extrator-auto-detect-badge');
+    const selectDoc = document.getElementById('extrator-doc-select');
+    const popup = document.getElementById('extrator-wizard-popup');
+    if (!badge || !sugestao || !contextoPagina) return;
+
+    const faixa = _formatarIntervaloSugestaoExtrator(contextoPagina);
+    const faixaTxt = faixa ? ` (${faixa})` : '';
+    let mensagem = '';
+
+    if (sugestao.origemSugestao === 'pagina' && contextoPagina.docTipo) {
+        mensagem = `✨ Peça sugerida pela página atual: ${contextoPagina.rotulo}${faixaTxt}.`;
+        badge.classList.add('extrator-auto-detect-badge--match');
+        if (selectDoc) selectDoc.classList.add('is-auto-suggested');
+    } else if (sugestao.origemSugestao !== 'pendencia' && contextoPagina.ambiguidade === 'recurso_ordinario') {
+        mensagem = `📌 Recurso Ordinário nesta página${faixaTxt} — selecione a parte (Autora, Ré 1 ou Ré 2).`;
+        badge.classList.add('extrator-auto-detect-badge--ambiguous');
+        if (selectDoc) selectDoc.classList.add('is-needs-selection');
+    } else if (sugestao.origemSugestao !== 'pendencia' && contextoPagina.ambiguidade === 'contestacao_extra') {
+        mensagem = `📌 Contestação nesta página${faixaTxt} — selecione a peça correspondente.`;
+        badge.classList.add('extrator-auto-detect-badge--ambiguous');
+        if (selectDoc) selectDoc.classList.add('is-needs-selection');
+    } else if (sugestao.origemSugestao === 'pendencia' && _ehConflitoComPendencia(sugestao.docTipo, contextoPagina)) {
+        const nomePendente = _resolverNomePecaSeguro(sugestao.docTipo, sugestao.docLabel);
+        mensagem = `ℹ️ Fechando marcação pendente de ${nomePendente}. Esta página pertence a ${contextoPagina.rotulo}${faixaTxt} — altere a peça caso deseje iniciar outra.`;
+        badge.classList.add('extrator-auto-detect-badge--conflict');
+    }
+
+    if (!mensagem) return;
+
+    badge.textContent = mensagem;
+    badge.hidden = false;
+    if (popup) popup.setAttribute('aria-describedby', 'extrator-auto-detect-badge');
+}
+
+function _aplicarSugestaoNoModalExtrator(paginaAlvo) {
+    _fronteiraEditadaManualmente = false;
+
+    const contextoPagina = (window.PecaContextManager && typeof PecaContextManager.obterSugestaoExtratorParaPagina === 'function')
+        ? PecaContextManager.obterSugestaoExtratorParaPagina(paginaAlvo)
+        : null;
+
+    const ultimoTopicoFallback = (Array.isArray(topicos) && topicos.length > 0)
+        ? topicos[topicos.length - 1].id
+        : null;
+
+    const sugestao = window.GeneralPinsManager
+        ? GeneralPinsManager.consumirSugestaoProximaMarcacao(topicos, contextoPagina?.docTipo || null)
+        : {
+            destinoId: ultimoTopicoFallback,
+            docTipo: contextoPagina?.docTipo || null,
+            docLabel: null,
+            fronteira: 'inicio',
+            origemSugestao: contextoPagina?.docTipo ? 'pagina' : 'padrao',
+            origemDestino: ultimoTopicoFallback ? 'ultimo_topico' : 'geral_fallback'
+        };
+
+    DropdownManager.renderizar(
+        'extrator-topic-select',
+        topicos,
+        sugestao.destinoId,
+        null,
+        {
+            placeholder: 'Selecione o Destino...',
+            fixosNoTopo: window.GeneralPinsManager ? [GeneralPinsManager.VIRTUAL_TOPIC] : []
+        }
+    );
+
+    const destinoHint = document.getElementById('extrator-destino-hint');
+    if (destinoHint) {
+        if (sugestao.origemDestino === 'ultimo_topico') {
+            destinoHint.textContent = '(aba mais à esquerda)';
+            destinoHint.hidden = false;
+        } else {
+            destinoHint.textContent = '';
+            destinoHint.hidden = true;
+        }
+    }
+
+    const selectDoc = document.getElementById('extrator-doc-select');
+    const inputCustom = document.getElementById('extrator-doc-custom');
+    const selectFronteira = document.getElementById('extrator-fronteira-select');
+    const exigeEscolhaManual = sugestao.origemSugestao !== 'pendencia' && Boolean(contextoPagina?.ambiguidade);
+
+    if (selectDoc) {
+        if (sugestao.docTipo) {
+            const existeOpcao = Array.from(selectDoc.options).some(opt => opt.value === sugestao.docTipo);
+            if (existeOpcao) {
+                selectDoc.value = sugestao.docTipo;
+                if (inputCustom) {
+                    inputCustom.setAttribute('hidden', '');
+                    inputCustom.value = '';
+                }
+            } else if (sugestao.docLabel && inputCustom) {
+                selectDoc.value = 'custom';
+                inputCustom.removeAttribute('hidden');
+                inputCustom.value = sugestao.docLabel;
+            }
+        } else if (exigeEscolhaManual) {
+            // Ambiguidade detectada: placeholder neutro bloqueia gravação acidental como Sentença
+            selectDoc.value = '';
+            if (inputCustom) {
+                inputCustom.setAttribute('hidden', '');
+                inputCustom.value = '';
+            }
+        } else {
+            // Fora de peças conhecidas: preserva padrão histórico ('sentenca')
+            const possuiSentenca = Array.from(selectDoc.options).some(opt => opt.value === 'sentenca');
+            const primeiraValida = Array.from(selectDoc.options).find(opt => opt.value !== '')?.value || '';
+            selectDoc.value = possuiSentenca ? 'sentenca' : primeiraValida;
+            if (inputCustom) {
+                inputCustom.setAttribute('hidden', '');
+                inputCustom.value = '';
+            }
+        }
+    }
+
+    if (selectFronteira) {
+        selectFronteira.value = sugestao.fronteira || 'inicio';
+    }
+
+    _atualizarBannerAutoDeteccaoExtrator(sugestao, contextoPagina);
+    _atualizarFeedbackTrechoExtrator();
+
+    // Direciona initialFocus apenas em ambiguidade ou detecção/pendência; preserva padrão do JurisBackdrop no caso neutro
+    const initialFocus = exigeEscolhaManual
+        ? '#extrator-doc-select'
+        : ((sugestao.origemSugestao === 'pagina' || sugestao.origemSugestao === 'pendencia')
+            ? '#btn-extrator-confirmar'
+            : undefined);
+
+    const extratorPopup = document.getElementById('extrator-wizard-popup');
+    if (extratorPopup) extratorPopup.style.display = 'flex';
+    if (window.JurisBackdrop) {
+        window.JurisBackdrop.open({
+            id: 'extrator-wizard',
+            backdropEl: '#extrator-modal-backdrop',
+            modalEl: extratorPopup,
+            ...(initialFocus ? { initialFocus } : {}),
+            onClose: () => cancelarMarcadorExtracao()
+        });
+    } else {
+        const bk = document.getElementById('extrator-modal-backdrop');
+        if (bk) bk.style.display = 'block';
+        if (initialFocus) {
+            const alvoFoco = document.querySelector(initialFocus);
+            if (alvoFoco) requestAnimationFrame(() => alvoFoco.focus({ preventScroll: true }));
+        }
+    }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     const selectDoc = document.getElementById('extrator-doc-select');
     const inputCustom = document.getElementById('extrator-doc-custom');
@@ -1394,6 +1619,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (selectDoc) {
         selectDoc.addEventListener('change', (e) => {
+            _limparBannerAutoDeteccaoExtrator();
             if (inputCustom) {
                 if (e.target.value === 'custom') {
                     inputCustom.removeAttribute('hidden');
@@ -1403,12 +1629,33 @@ document.addEventListener('DOMContentLoaded', () => {
                     inputCustom.value = '';
                 }
             }
+            _recalcularFronteiraAutomaticaExtrator();
             _atualizarFeedbackTrechoExtrator();
         });
     }
-    if (inputCustom) inputCustom.addEventListener('input', _atualizarFeedbackTrechoExtrator);
-    if (selectFronteira) selectFronteira.addEventListener('change', _atualizarFeedbackTrechoExtrator);
-    if (selectTopico) selectTopico.addEventListener('change', _atualizarFeedbackTrechoExtrator);
+    if (inputCustom) {
+        inputCustom.addEventListener('input', () => {
+            _recalcularFronteiraAutomaticaExtrator();
+            _atualizarFeedbackTrechoExtrator();
+        });
+    }
+    if (selectFronteira) {
+        selectFronteira.addEventListener('change', () => {
+            _fronteiraEditadaManualmente = true;
+            _atualizarFeedbackTrechoExtrator();
+        });
+    }
+    if (selectTopico) {
+        selectTopico.addEventListener('change', () => {
+            const destinoHint = document.getElementById('extrator-destino-hint');
+            if (destinoHint) {
+                destinoHint.textContent = '';
+                destinoHint.hidden = true;
+            }
+            _recalcularFronteiraAutomaticaExtrator();
+            _atualizarFeedbackTrechoExtrator();
+        });
+    }
 });
 
 window.iniciarMarcadorExtracao = function() {
@@ -1438,6 +1685,11 @@ window.salvarMarcadorExtracao = function() {
 
     const selectDocEl = document.getElementById('extrator-doc-select');
     const selectValue = selectDocEl.value;
+    if (!selectValue) {
+        exibirToast('Selecione a peça processual antes de fixar o alfinete.', 'aviso');
+        selectDocEl.focus();
+        return;
+    }
     const fronteiraSelectVal = document.getElementById('extrator-fronteira-select').value;
     const isFimParcial = fronteiraSelectVal === 'fim_parcial';
     const fronteira = isFimParcial ? 'fim' : fronteiraSelectVal;
@@ -1587,10 +1839,23 @@ window.cancelarMarcadorExtracao = function() {
         inputCustom.setAttribute('hidden', '');
         inputCustom.value = '';
     }
+    _fronteiraEditadaManualmente = false;
+    _limparBannerAutoDeteccaoExtrator();
+
+    const destinoHint = document.getElementById('extrator-destino-hint');
+    if (destinoHint) {
+        destinoHint.textContent = '';
+        destinoHint.hidden = true;
+    }
+
+    const selectFronteira = document.getElementById('extrator-fronteira-select');
+    if (selectFronteira) selectFronteira.value = 'inicio';
+
     const selectDoc = document.getElementById('extrator-doc-select');
     if (selectDoc) {
         const possuiSentenca = Array.from(selectDoc.options).some(opt => opt.value === 'sentenca');
-        selectDoc.value = possuiSentenca ? 'sentenca' : (selectDoc.options[0]?.value || '');
+        const primeiraValida = Array.from(selectDoc.options).find(opt => opt.value !== '')?.value || '';
+        selectDoc.value = possuiSentenca ? 'sentenca' : primeiraValida;
     }
 
     const statusBox = document.getElementById('extrator-trecho-status');
@@ -1644,60 +1909,7 @@ overlay.addEventListener('mousedown', function (e) {
         document.body.classList.remove('modo-extrator-ativo');
         overlay.style.display = 'none';
 
-        const activeTabId = (typeof TopicsManager !== 'undefined') ? TopicsManager.getActiveTabId() : null;
-        const sugestao = window.GeneralPinsManager
-            ? GeneralPinsManager.consumirSugestaoProximaMarcacao(topicos, activeTabId)
-            : { destinoId: activeTabId, docTipo: null, docLabel: null, fronteira: 'inicio' };
-
-        DropdownManager.renderizar(
-            'extrator-topic-select',
-            topicos,
-            sugestao.destinoId,
-            null,
-            {
-                placeholder: 'Selecione o Destino...',
-                fixosNoTopo: window.GeneralPinsManager ? [GeneralPinsManager.VIRTUAL_TOPIC] : []
-            }
-        );
-
-        const selectDoc = document.getElementById('extrator-doc-select');
-        const inputCustom = document.getElementById('extrator-doc-custom');
-        const selectFronteira = document.getElementById('extrator-fronteira-select');
-
-        if (selectDoc && sugestao.docTipo) {
-            const existeOpcao = Array.from(selectDoc.options).some(opt => opt.value === sugestao.docTipo);
-            if (existeOpcao) {
-                selectDoc.value = sugestao.docTipo;
-                if (inputCustom) {
-                    inputCustom.setAttribute('hidden', '');
-                    inputCustom.value = '';
-                }
-            } else if (sugestao.docLabel && inputCustom) {
-                selectDoc.value = 'custom';
-                inputCustom.removeAttribute('hidden');
-                inputCustom.value = sugestao.docLabel;
-            }
-        }
-        if (selectFronteira) {
-            selectFronteira.value = sugestao.fronteira || 'inicio';
-        }
-
-        // Chamado APÓS preencher destino, selectDoc, inputCustom e selectFronteira (evita banner stale em custom_*)
-        _atualizarFeedbackTrechoExtrator();
-
-        const extratorPopup = document.getElementById('extrator-wizard-popup');
-        if (extratorPopup) extratorPopup.style.display = 'flex';
-        if (window.JurisBackdrop) {
-            window.JurisBackdrop.open({
-                id: 'extrator-wizard',
-                backdropEl: '#extrator-modal-backdrop',
-                modalEl: extratorPopup,
-                onClose: () => cancelarMarcadorExtracao()
-            });
-        } else {
-            const bk = document.getElementById('extrator-modal-backdrop');
-            if (bk) bk.style.display = 'block';
-        }
+        _aplicarSugestaoNoModalExtrator(paginaAlvo);
         return; // Early return bloqueia a execução do Recorte
     }
 

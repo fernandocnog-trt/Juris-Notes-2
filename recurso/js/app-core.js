@@ -2408,11 +2408,21 @@ window.PecaContextManager = (function () {
         'sentenca'
     ]);
 
-    const DOC_TIPO_RECURSO_PARA_ATALHO = Object.freeze({
-        recurso_autora: 'recursoAutora',
-        recurso_re: 'recursoReu',
-        recurso_re2: 'recursoReu2'
+    const ATALHO_PARA_DOC_TIPO = Object.freeze({
+        recursoAutora: 'recurso_autora',
+        recursoReu: 'recurso_re',
+        recursoReu2: 'recurso_re2',
+        contestacao: 'contestacao',
+        contestacaoRe2: 'contestacao_re2',
+        sentenca: 'sentenca'
     });
+
+    // Derivado do mapa mestre para eliminar duplicação preservando o contrato público
+    const DOC_TIPO_RECURSO_PARA_ATALHO = Object.freeze(
+        Object.fromEntries(
+            ['recursoAutora', 'recursoReu', 'recursoReu2'].map(k => [ATALHO_PARA_DOC_TIPO[k], k])
+        )
+    );
 
     const ROTULOS_DECISAO = Object.freeze({
         acordao: 'Acórdão',
@@ -2804,6 +2814,7 @@ window.PecaContextManager = (function () {
                 rotulo,
                 inicio: iv.inicio,
                 fim: iv.fim,
+                fimEstimado: Boolean(iv.fimEstimado),
                 span: iv.fim - iv.inicio
             });
         }
@@ -2819,6 +2830,7 @@ window.PecaContextManager = (function () {
                 rotulo: ROTULOS_DECISAO[dec.subtipo] || 'Sentença/Acórdão',
                 inicio: dec.inicio,
                 fim: dec.fim,
+                fimEstimado: Boolean(dec.fimEstimado),
                 span: dec.fim - dec.inicio
             });
         }
@@ -2829,7 +2841,8 @@ window.PecaContextManager = (function () {
                 fabKey: melhor.fabKey,
                 rotulo: melhor.rotulo,
                 inicio: melhor.inicio,
-                fim: melhor.fim
+                fim: melhor.fim,
+                fimEstimado: melhor.fimEstimado
             };
         }
 
@@ -2844,6 +2857,7 @@ window.PecaContextManager = (function () {
                 rotulo: 'Contestação',
                 inicio: c.inicio,
                 fim: c.fim,
+                fimEstimado: Boolean(c.fimEstimado),
                 span: c.fim - c.inicio
             });
         }
@@ -2859,13 +2873,54 @@ window.PecaContextManager = (function () {
                 rotulo: 'Recurso Ordinário',
                 inicio: rec.inicio,
                 fim: rec.fim,
+                fimEstimado: Boolean(rec.fimEstimado),
                 span: rec.fim - rec.inicio
             });
         }
 
         return melhor
-            ? { type: melhor.type, fabKey: null, rotulo: melhor.rotulo, inicio: melhor.inicio, fim: melhor.fim }
+            ? {
+                type: melhor.type,
+                fabKey: null,
+                rotulo: melhor.rotulo,
+                inicio: melhor.inicio,
+                fim: melhor.fim,
+                fimEstimado: melhor.fimEstimado
+            }
             : null;
+    }
+
+    function obterSugestaoExtratorParaPagina(pageNum) {
+        if (!Number.isInteger(pageNum) || pageNum <= 0) return null;
+
+        const peca = obterPecaAtiva(pageNum);
+        if (!peca) return null;
+
+        const base = {
+            rotulo: peca.rotulo,
+            inicio: peca.inicio,
+            fim: peca.fim,
+            fimEstimado: Boolean(peca.fimEstimado)
+        };
+
+        if (peca.fabKey && ATALHO_PARA_DOC_TIPO[peca.fabKey]) {
+            return {
+                ...base,
+                docTipo: ATALHO_PARA_DOC_TIPO[peca.fabKey],
+                fabKey: peca.fabKey,
+                ambiguidade: null
+            };
+        }
+
+        if (peca.type === 'recursoOrdinario') {
+            return { ...base, docTipo: null, fabKey: null, ambiguidade: 'recurso_ordinario' };
+        }
+
+        if (peca.type === 'contestacaoExtra') {
+            return { ...base, docTipo: null, fabKey: null, ambiguidade: 'contestacao_extra' };
+        }
+
+        return null;
     }
 
     function sincronizarPulsoAtivo() {
@@ -3072,6 +3127,7 @@ window.PecaContextManager = (function () {
         aplicarResultadoSumario,
         reconciliarRecursosComAlfinete,
         obterPecaAtiva,
+        obterSugestaoExtratorParaPagina,
         sincronizarPulsoAtivo,
         atualizarEstadoNavegacao,
         irParaInicioPeca,

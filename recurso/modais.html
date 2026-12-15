@@ -1399,14 +1399,23 @@
 
 <!-- MODAL EXTRATOR -->
 <div id="extrator-modal-backdrop" class="juris-backdrop juris-backdrop--legacy" style="display: none;" aria-hidden="true"></div>
-<div id="extrator-wizard-popup" class="crop-wizard-popup" style="display:none; z-index: 4005;">
-    <div class="wizard-header">📍 Definir Limite de Extração</div>
-    <p class="popup-label">Destino do Alfinete:</p>
+<div id="extrator-wizard-popup"
+     class="crop-wizard-popup"
+     role="dialog"
+     aria-modal="true"
+     aria-labelledby="extrator-wizard-title"
+     style="display:none; z-index: 4005;">
+    <div id="extrator-wizard-title" class="wizard-header">📍 Definir Limite de Extração</div>
+    <p class="popup-label extrator-destino-label-row">
+        <span>Destino do Alfinete:</span>
+        <span id="extrator-destino-hint" class="extrator-label-hint" hidden></span>
+    </p>
     <select id="extrator-topic-select" class="topic-select"></select>
-    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px;">
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 4px;">
         <div>
             <label for="extrator-doc-select" class="popup-label" style="display: block;">Peça Processual:</label>
             <select id="extrator-doc-select" class="topic-select">
+                <option value="" disabled hidden>Selecione a peça...</option>
                 <optgroup label="Decisões">
                     <option value="sentenca">Sentença / Acórdão / Decisão</option>
                 </optgroup>
@@ -1450,10 +1459,13 @@
             </select>
         </div>
     </div>
-    <div id="extrator-trecho-status" class="extrator-trecho-status" hidden aria-live="polite"></div>
+    <div class="extrator-feedback-zone">
+        <div id="extrator-auto-detect-badge" class="extrator-auto-detect-badge" role="note" hidden></div>
+        <div id="extrator-trecho-status" class="extrator-trecho-status" hidden aria-live="polite"></div>
+    </div>
     <div class="wizard-actions">
-        <button class="chip-btn chip-cancelar" onclick="cancelarMarcadorExtracao()">✕ Cancelar</button>
-        <button class="chip-btn chip-autora" onclick="salvarMarcadorExtracao()">✔ Fixar Alfinete</button>
+        <button type="button" class="chip-btn chip-cancelar" onclick="cancelarMarcadorExtracao()">✕ Cancelar</button>
+        <button type="button" id="btn-extrator-confirmar" class="chip-btn chip-autora" onclick="salvarMarcadorExtracao()">✔ Fixar Alfinete</button>
     </div>
 </div>
 

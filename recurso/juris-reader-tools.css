@@ -5613,6 +5613,116 @@ body:has(#multi-capture-dock[data-visible="true"]) .pdf-drawing-dock {
     display: none;
 }
 
+/* ================================================
+   AUTO-DETECÇÃO DE PEÇA E ZONA DE FEEDBACK (MODAL EXTRATOR)
+   ================================================ */
+.extrator-destino-label-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.extrator-label-hint {
+    font-size: 0.68rem;
+    font-weight: 600;
+    text-transform: none;
+    letter-spacing: normal;
+    color: var(--trt-blue-mid);
+}
+
+.extrator-label-hint[hidden] {
+    display: none;
+}
+
+/* Zona unificada de feedback: some completamente do layout flex quando todos os filhos estão ocultos */
+.extrator-feedback-zone {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.extrator-feedback-zone:not(:has(> :not([hidden]))) {
+    display: none;
+}
+
+.extrator-feedback-zone .extrator-trecho-status {
+    margin-top: 0;
+}
+
+.extrator-auto-detect-badge[hidden] {
+    display: none;
+}
+
+.extrator-auto-detect-badge:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 10px;
+    border-radius: 6px;
+    font-size: 0.76rem;
+    line-height: 1.4;
+    font-weight: 500;
+    border: 1px solid transparent;
+    border-left-width: 3px;
+}
+
+/* Peça identificada com precisão (Azul institucional) */
+.extrator-auto-detect-badge--match {
+    background-color: #eef6ff;
+    border-color: #bfdbfe;
+    border-left-color: var(--trt-blue);
+    color: #1e3a8a;
+}
+
+/* Peça detectada porém ambígua — requer escolha explícita (Teal, distinta do âmbar de pausa) */
+.extrator-auto-detect-badge--ambiguous {
+    background-color: #f0fdfa;
+    border-color: #99f6e4;
+    border-left-color: #0d9488;
+    color: #115e59;
+}
+
+/* Fechando pendência aberta em peça diferente da página atual (Ardósia neutro) */
+.extrator-auto-detect-badge--conflict {
+    background-color: #f1f5f9;
+    border-color: #cbd5e1;
+    border-left-color: #475569;
+    color: #334155;
+}
+
+/* Destaques sutis no seletor via classe (baixa especificidade, sem ID) */
+.topic-select.is-auto-suggested {
+    border-color: var(--trt-blue);
+    background-color: #f0f7ff;
+    box-shadow: 0 0 0 2px rgba(26, 58, 92, 0.12);
+    transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.topic-select.is-auto-suggested:focus {
+    border-color: var(--trt-blue-mid);
+    background-color: #ffffff;
+}
+
+.topic-select.is-needs-selection {
+    border-color: #0d9488;
+    background-color: #f0fdfa;
+    box-shadow: 0 0 0 2px rgba(13, 148, 136, 0.14);
+    transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.topic-select.is-needs-selection:focus {
+    border-color: #0f766e;
+    background-color: #ffffff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .topic-select.is-auto-suggested,
+    .topic-select.is-needs-selection {
+        transition: none;
+    }
+}
+
 /* Cards multi-trecho no Hub de Exportação e em Peças Gerais */
 .export-option-card--multi,
 .extrator-geral-card--multi {
