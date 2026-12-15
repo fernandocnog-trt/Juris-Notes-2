@@ -19,7 +19,6 @@ window.GeneralPinsManager = (function () {
     let _marcosGerais = [];
     let _autoVincularSet = new Set(); // Armazena chaves compostas normalizadas (`docTipo|polo`)
     let _forcarDestinoGeral = false;
-    let _ultimoDestinoId = null;
     let _ultimoMarcoPendente = null; // { destinoId, docTipo, docLabel, polo, proximaFronteira: 'fim' | 'inicio' }
     let _eventosModalRegistrados = false;
     let _confirmacaoTimer = null;
@@ -195,7 +194,6 @@ window.GeneralPinsManager = (function () {
         _marcosGerais = [];
         _autoVincularSet.clear();
         _forcarDestinoGeral = false;
-        _ultimoDestinoId = null;
         _ultimoMarcoPendente = null;
         _modoAbertura = 'hub';
         _exportacaoIndividualEmCurso = false;
@@ -230,7 +228,6 @@ window.GeneralPinsManager = (function () {
 
     function registrarUltimoMarcoSalvo(destinoId, docTipo, docLabel, fronteira, polo = 'Comum', continua = false) {
         const poloNorm = _normalizarPolo(polo);
-        _ultimoDestinoId = destinoId;
 
         if (fronteira === 'inicio') {
             _ultimoMarcoPendente = { destinoId, docTipo, docLabel: docLabel || null, polo: poloNorm, proximaFronteira: 'fim' };
@@ -259,64 +256,129 @@ window.GeneralPinsManager = (function () {
         }
     }
 
-    function consumirSugestaoProximaMarcacao(listaTopicos, activeTabId) {
+    function _obterMarcosDoDestino(destinoId, listaTopicos = null) {
+        if (!destinoId) return [];
+        if (destinoId === GENERAL_ID) return _marcosGerais;
+        const lista = Array.isArray(listaTopicos)
+            ? listaTopicos
+            : (typeof topicos !== 'undefined' && Array.isArray(topicos) ? topicos : []);
+        return lista.find(t => t.id === destinoId)?.marcosExtracao || [];
+    }
+
+    function _obterEstadoPendenciaPeca(marcosDoDestino, docTipo, polo = 'Comum') {
+        if (!docTipo || !window.JurisPecas) {
+            return { temAbertoSemFim: false, aguardandoContinuacao: false };
+        }
+        const chaveAlvo = _gerarChave(docTipo, _normalizarPolo(polo));
+        const par = JurisPecas.agruparPares(marcosDoDestino || []).find(p => p.chave === chaveAlvo);
+        if (!par) {
+            return { temAbertoSemFim: false, aguardandoContinuacao: false };
+        }
+        return {
+            temAbertoSemFim: par.trechos.some(t => t.inicio && !t.fim),
+            aguardandoContinuacao: Boolean(par.aguardandoContinuacao)
+        };
+    }
+
+    function _estaPendenteNoEstado(pendencia, marcosDoDestino) {
+        if (!pendencia) return false;
+        const estado = _obterEstadoPendenciaPeca(marcosDoDestino, pendencia.docTipo, pendencia.polo);
+        return (
+            (pendencia.proximaFronteira === 'fim' && estado.temAbertoSemFim) ||
+            (pendencia.proximaFronteira === 'inicio' && estado.aguardandoContinuacao)
+        );
+    }
+
+    /**
+     * Sugere 'fim' quando há um Marco de Início aberto sem Fim para (destinoId, docTipo, polo);
+     * caso contrário, sugere 'inicio'. Reutilizável pela UI nos eventos change/input.
+     */
+    function sugerirFronteira(destinoId, docTipo, polo = 'Comum', listaTopicos = null) {
+        if (!destinoId || !docTipo) return 'inicio';
+        const marcosDoDestino = _obterMarcosDoDestino(destinoId, listaTopicos);
+        const { temAbertoSemFim } = _obterEstadoPendenciaPeca(marcosDoDestino, docTipo, polo);
+        return temAbertoSemFim ? 'fim' : 'inicio';
+    }
+
+    /**
+     * Resolve destino, peça, polo e fronteira iniciais ao abrir o modal do Alfinete (ED).
+     * @param {Array} listaTopicos
+     * @param {string|null} [docTipoPagina=null] Chave de peça identificada na página clicada.
+     * @param {string|null} [poloPagina=null] Polo identificado na página clicada (null se ambíguo).
+     */
+    function consumirSugestaoProximaMarcacao(listaTopicos, docTipoPagina = null, poloPagina = null) {
         const topicosValidos = Array.isArray(listaTopicos) ? listaTopicos : [];
         const existeDestino = (id) => id === GENERAL_ID || topicosValidos.some(t => t.id === id);
 
+        // Prioridade 1: fluxo explícito "+ Marcar no PDF" iniciado em Peças Gerais
         if (_forcarDestinoGeral) {
             _forcarDestinoGeral = false;
-            if (_ultimoMarcoPendente && _ultimoMarcoPendente.destinoId === GENERAL_ID) {
-                const { docTipo, docLabel, polo, proximaFronteira } = _ultimoMarcoPendente;
-                const poloNorm = _normalizarPolo(polo);
-                const chaveAlvo = _gerarChave(docTipo, poloNorm);
-                const par = window.JurisPecas
-                    ? JurisPecas.agruparPares(_marcosGerais).find(p => p.chave === chaveAlvo)
-                    : null;
-                const aindaPendente = par && (
-                    (proximaFronteira === 'fim' && par.trechos.some(t => t.inicio && !t.fim)) ||
-                    (proximaFronteira === 'inicio' && par.aguardandoContinuacao)
-                );
-                if (aindaPendente) {
-                    return { destinoId: GENERAL_ID, docTipo, docLabel, polo: poloNorm, fronteira: proximaFronteira };
-                }
+            const pendGeral = (
+                _ultimoMarcoPendente &&
+                _ultimoMarcoPendente.destinoId === GENERAL_ID &&
+                _estaPendenteNoEstado(_ultimoMarcoPendente, _marcosGerais)
+            ) ? _ultimoMarcoPendente : null;
+            if (!pendGeral && _ultimoMarcoPendente && _ultimoMarcoPendente.destinoId === GENERAL_ID) {
                 _ultimoMarcoPendente = null;
             }
-            return { destinoId: GENERAL_ID, docTipo: null, docLabel: null, polo: 'Comum', fronteira: 'inicio' };
+            if (pendGeral) {
+                return {
+                    destinoId: GENERAL_ID,
+                    docTipo: pendGeral.docTipo,
+                    docLabel: pendGeral.docLabel,
+                    polo: _normalizarPolo(pendGeral.polo),
+                    fronteira: pendGeral.proximaFronteira,
+                    origemSugestao: 'pendencia',
+                    origemDestino: 'geral_forcado'
+                };
+            }
+            const docGeral = docTipoPagina || null;
+            const poloGeral = poloPagina ? _normalizarPolo(poloPagina) : null;
+            return {
+                destinoId: GENERAL_ID,
+                docTipo: docGeral,
+                docLabel: null,
+                polo: poloGeral,
+                fronteira: (docGeral && poloGeral) ? sugerirFronteira(GENERAL_ID, docGeral, poloGeral, topicosValidos) : 'inicio',
+                origemSugestao: (docGeral && poloGeral) ? 'pagina' : 'padrao',
+                origemDestino: 'geral_forcado'
+            };
         }
 
+        // Prioridade 2: continuidade imediata de um par aberto (Início aguardando Fim ou Fim Parcial aguardando Retomada)
         if (_ultimoMarcoPendente && existeDestino(_ultimoMarcoPendente.destinoId)) {
             const { destinoId, docTipo, docLabel, polo, proximaFronteira } = _ultimoMarcoPendente;
-            const poloNorm = _normalizarPolo(polo);
-            const chaveAlvo = _gerarChave(docTipo, poloNorm);
-            const marcosDoDestino = destinoId === GENERAL_ID
-                ? _marcosGerais
-                : (topicosValidos.find(t => t.id === destinoId)?.marcosExtracao || []);
+            const marcosDoDestino = _obterMarcosDoDestino(destinoId, topicosValidos);
 
-            const par = window.JurisPecas
-                ? JurisPecas.agruparPares(marcosDoDestino).find(p => p.chave === chaveAlvo)
-                : null;
-
-            const aindaPendente = par && (
-                (proximaFronteira === 'fim' && par.trechos.some(t => t.inicio && !t.fim)) ||
-                (proximaFronteira === 'inicio' && par.aguardandoContinuacao)
-            );
-
-            if (aindaPendente) {
-                return { destinoId, docTipo, docLabel, polo: poloNorm, fronteira: proximaFronteira };
+            if (_estaPendenteNoEstado(_ultimoMarcoPendente, marcosDoDestino)) {
+                return {
+                    destinoId,
+                    docTipo,
+                    docLabel,
+                    polo: _normalizarPolo(polo),
+                    fronteira: proximaFronteira,
+                    origemSugestao: 'pendencia',
+                    origemDestino: 'pendencia'
+                };
             }
             _ultimoMarcoPendente = null;
         }
 
-        let destinoPadrao = GENERAL_ID;
-        if (topicosValidos.length > 0) {
-            if (_ultimoDestinoId && existeDestino(_ultimoDestinoId)) {
-                destinoPadrao = _ultimoDestinoId;
-            } else {
-                destinoPadrao = activeTabId && existeDestino(activeTabId) ? activeTabId : GENERAL_ID;
-            }
-        }
+        // Prioridade 3: nova marcação — aba mais à esquerda em Anotações (topicos[length - 1])
+        const ultimoTopico = topicosValidos.length > 0 ? topicosValidos[topicosValidos.length - 1] : null;
+        const destinoPadrao = ultimoTopico ? ultimoTopico.id : GENERAL_ID;
+        const docTipoSugerido = docTipoPagina || null;
+        const poloSugerido = poloPagina ? _normalizarPolo(poloPagina) : null;
 
-        return { destinoId: destinoPadrao, docTipo: null, docLabel: null, polo: 'Comum', fronteira: 'inicio' };
+        return {
+            destinoId: destinoPadrao,
+            docTipo: docTipoSugerido,
+            docLabel: null,
+            polo: poloSugerido,
+            fronteira: (docTipoSugerido && poloSugerido) ? sugerirFronteira(destinoPadrao, docTipoSugerido, poloSugerido, topicosValidos) : 'inicio',
+            origemSugestao: (docTipoSugerido && poloSugerido) ? 'pagina' : 'padrao',
+            origemDestino: ultimoTopico ? 'ultimo_topico' : 'geral_fallback'
+        };
     }
 
     function encerrarContinuacao(chaveOuDocTipo, segmentoOuPolo = null, segmentoOpcional = null) {
@@ -1090,6 +1152,7 @@ window.GeneralPinsManager = (function () {
         salvarMarco,
         registrarUltimoMarcoSalvo,
         limparSugestaoSeCorresponder,
+        sugerirFronteira,
         consumirSugestaoProximaMarcacao,
         encerrarContinuacao,
         obterPecasAgrupadas,

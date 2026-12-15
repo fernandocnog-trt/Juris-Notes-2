@@ -2395,11 +2395,19 @@ window.PecaContextManager = (function () {
         'acordao'
     ]);
 
-    const POLO_EMBARGOS_PARA_ATALHO = Object.freeze({
-        'Parte Autora': 'embargosAutora',
-        'Parte Ré': 'embargosReu',
-        'Parte Ré 2': 'embargosReu2'
+    const ATALHO_PARA_EXTRATOR = Object.freeze({
+        embargosAutora: Object.freeze({ docTipo: 'embargos', polo: 'Parte Autora' }),
+        embargosReu: Object.freeze({ docTipo: 'embargos', polo: 'Parte Ré' }),
+        embargosReu2: Object.freeze({ docTipo: 'embargos', polo: 'Parte Ré 2' }),
+        acordao: Object.freeze({ docTipo: 'decisao', polo: 'Comum' })
     });
+
+    // Derivado do mapa mestre para eliminar duplicação preservando o contrato público
+    const POLO_EMBARGOS_PARA_ATALHO = Object.freeze(
+        Object.fromEntries(
+            ['embargosAutora', 'embargosReu', 'embargosReu2'].map(k => [ATALHO_PARA_EXTRATOR[k].polo, k])
+        )
+    );
 
     const ROTULOS_DECISAO = Object.freeze({
         acordao: 'Acórdão',
@@ -2884,6 +2892,7 @@ window.PecaContextManager = (function () {
                 rotulo,
                 inicio: iv.inicio,
                 fim: iv.fim,
+                fimEstimado: Boolean(iv.fimEstimado),
                 span: iv.fim - iv.inicio
             });
         }
@@ -2894,7 +2903,8 @@ window.PecaContextManager = (function () {
                 fabKey: melhor.fabKey,
                 rotulo: melhor.rotulo,
                 inicio: melhor.inicio,
-                fim: melhor.fim
+                fim: melhor.fim,
+                fimEstimado: melhor.fimEstimado
             };
         }
 
@@ -2910,6 +2920,7 @@ window.PecaContextManager = (function () {
                 rotulo: 'Embargos de Declaração',
                 inicio: emb.inicio,
                 fim: emb.fim,
+                fimEstimado: Boolean(emb.fimEstimado),
                 span: emb.fim - emb.inicio
             });
         }
@@ -2925,6 +2936,7 @@ window.PecaContextManager = (function () {
                 rotulo: ROTULOS_DECISAO[dec.subtipo] || 'Decisão',
                 inicio: dec.inicio,
                 fim: dec.fim,
+                fimEstimado: Boolean(dec.fimEstimado),
                 span: dec.fim - dec.inicio
             });
         }
@@ -2940,6 +2952,7 @@ window.PecaContextManager = (function () {
                 rotulo: 'Recurso Ordinário',
                 inicio: rec.inicio,
                 fim: rec.fim,
+                fimEstimado: Boolean(rec.fimEstimado),
                 span: rec.fim - rec.inicio
             });
         }
@@ -2955,13 +2968,105 @@ window.PecaContextManager = (function () {
                 rotulo: 'Contestação',
                 inicio: c.inicio,
                 fim: c.fim,
+                fimEstimado: Boolean(c.fimEstimado),
                 span: c.fim - c.inicio
             });
         }
 
         return melhor
-            ? { type: melhor.type, fabKey: null, rotulo: melhor.rotulo, inicio: melhor.inicio, fim: melhor.fim }
+            ? {
+                type: melhor.type,
+                fabKey: null,
+                rotulo: melhor.rotulo,
+                inicio: melhor.inicio,
+                fim: melhor.fim,
+                fimEstimado: melhor.fimEstimado
+            }
             : null;
+    }
+
+    function obterSugestaoExtratorParaPagina(pageNum) {
+        if (!Number.isInteger(pageNum) || pageNum <= 0) return null;
+
+        const peca = obterPecaAtiva(pageNum);
+        if (!peca) return null;
+
+        const base = {
+            rotulo: peca.rotulo,
+            inicio: peca.inicio,
+            fim: peca.fim,
+            fimEstimado: Boolean(peca.fimEstimado)
+        };
+
+        // Prioridade 1: paridade 1:1 com o pulso .is-reading-piece dos FABs do ED
+        if (peca.fabKey && ATALHO_PARA_EXTRATOR[peca.fabKey]) {
+            const mapa = ATALHO_PARA_EXTRATOR[peca.fabKey];
+            return {
+                ...base,
+                docTipo: mapa.docTipo,
+                polo: mapa.polo,
+                fabKey: peca.fabKey,
+                ambiguidade: null
+            };
+        }
+
+        // Prioridade 2A: Embargos de Declaração no sumário sem polo reconciliado
+        if (peca.type === 'embargosDeclaracao') {
+            return {
+                ...base,
+                docTipo: 'embargos',
+                polo: null,
+                fabKey: null,
+                ambiguidade: 'embargos_polo'
+            };
+        }
+
+        // Prioridade 2B: Demais decisões (fora da decisão embargada _intervalos.acordao)
+        if (typeof peca.type === 'string' && peca.type.startsWith('decisao:')) {
+            const subtipo = peca.type.slice('decisao:'.length);
+            if (subtipo === 'sentenca' && _intervalos.acordao && _intervalos.acordao.subtipo !== 'sentenca') {
+                return {
+                    ...base,
+                    docTipo: 'sentenca_primeiro_grau',
+                    polo: 'Comum',
+                    fabKey: null,
+                    ambiguidade: null
+                };
+            }
+            return {
+                ...base,
+                docTipo: null,
+                polo: 'Comum',
+                fabKey: null,
+                ambiguidade: 'decisao_secundaria'
+            };
+        }
+
+        // Prioridade 2C: Recurso Ordinário (opção única no <select> do ED)
+        if (peca.type === 'recursoOrdinario') {
+            const multiplosRecursos = _recursosOrdinarios.length > 1;
+            return {
+                ...base,
+                docTipo: 'recurso_ordinario',
+                polo: multiplosRecursos ? null : 'Comum',
+                fabKey: null,
+                ambiguidade: multiplosRecursos ? 'recurso_polo' : null
+            };
+        }
+
+        // Prioridade 2D: Contestação (opção única no <select> do ED)
+        if (peca.type === 'contestacaoExtra') {
+            const multiplasContestacoes = _contestacoes.length > 1;
+            return {
+                ...base,
+                docTipo: 'contestacao',
+                polo: multiplasContestacoes ? null : 'Parte Ré',
+                fabKey: null,
+                ambiguidade: multiplasContestacoes ? 'contestacao_polo' : null
+            };
+        }
+
+        return null;
     }
 
     function sincronizarPulsoAtivo() {
@@ -3172,6 +3277,7 @@ window.PecaContextManager = (function () {
         aplicarResultadoSumario,
         reconciliarEmbargosComAlfinete,
         obterPecaAtiva,
+        obterSugestaoExtratorParaPagina,
         sincronizarPulsoAtivo,
         atualizarEstadoNavegacao,
         irParaInicioPeca,

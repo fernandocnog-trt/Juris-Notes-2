@@ -2279,8 +2279,22 @@ body.fab-layout-vertical .scroll-fab-container {
 /* ================================================
    UI EXTRATOR DE POLOS (Rádios Ocultos)
    ================================================ */
+#extrator-polo-container .polo-radio-label {
+    position: relative;
+}
+
 #extrator-polo-container .polo-radio-label input[type="radio"] {
-    display: none;
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    pointer-events: none;
+}
+
+#extrator-polo-container .polo-radio-label input[type="radio"]:focus-visible + .chip-btn {
+    outline: 2px solid var(--trt-blue);
+    outline-offset: 2px;
 }
 
 #extrator-polo-container .polo-radio-label input[type="radio"]:not(:checked) + .chip-btn {
@@ -5635,9 +5649,30 @@ body:has(#multi-capture-dock[data-visible="true"]) .pdf-drawing-dock {
     background-color: #ffffff;
 }
 
+/* Destaques sutis no seletor de polo (ED) */
+.extrator-polo-container {
+    border-radius: 8px;
+    transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.extrator-polo-container.is-auto-suggested {
+    padding: 8px 10px;
+    background-color: #f0f7ff;
+    border: 1px solid #bfdbfe;
+    box-shadow: 0 0 0 2px rgba(26, 58, 92, 0.10);
+}
+
+.extrator-polo-container.is-needs-selection {
+    padding: 8px 10px;
+    background-color: #f0fdfa;
+    border: 1px solid #0d9488;
+    box-shadow: 0 0 0 2px rgba(13, 148, 136, 0.14);
+}
+
 @media (prefers-reduced-motion: reduce) {
     .topic-select.is-auto-suggested,
-    .topic-select.is-needs-selection {
+    .topic-select.is-needs-selection,
+    .extrator-polo-container {
         transition: none;
     }
 }
