@@ -2494,11 +2494,19 @@ window.PecaContextManager = (function () {
         'acordao'
     ]);
 
-    const DOC_TIPO_RECURSO_PARA_ATALHO = Object.freeze({
-        recurso_autora: 'embargosAutora',
-        recurso_re: 'embargosReu',
-        recurso_re2: 'embargosReu2'
+    const ATALHO_PARA_DOC_TIPO = Object.freeze({
+        embargosAutora: 'recurso_autora',
+        embargosReu: 'recurso_re',
+        embargosReu2: 'recurso_re2',
+        acordao: 'sentenca'
     });
+
+    // Derivado do mapa mestre para eliminar duplicação preservando o contrato público
+    const DOC_TIPO_RECURSO_PARA_ATALHO = Object.freeze(
+        Object.fromEntries(
+            ['embargosAutora', 'embargosReu', 'embargosReu2'].map(k => [ATALHO_PARA_DOC_TIPO[k], k])
+        )
+    );
 
     const ROTULOS_DECISAO = Object.freeze({
         decisao_denegatoria: 'Decisão Denegatória',
@@ -2940,6 +2948,7 @@ window.PecaContextManager = (function () {
                 rotulo,
                 inicio: iv.inicio,
                 fim: iv.fim,
+                fimEstimado: Boolean(iv.fimEstimado),
                 span: iv.fim - iv.inicio
             });
         }
@@ -2955,6 +2964,7 @@ window.PecaContextManager = (function () {
                 rotulo: ROTULOS_DECISAO[dec.subtipo] || 'Decisão Denegatória',
                 inicio: dec.inicio,
                 fim: dec.fim,
+                fimEstimado: Boolean(dec.fimEstimado),
                 span: dec.fim - dec.inicio
             });
         }
@@ -2965,7 +2975,8 @@ window.PecaContextManager = (function () {
                 fabKey: melhor.fabKey,
                 rotulo: melhor.rotulo,
                 inicio: melhor.inicio,
-                fim: melhor.fim
+                fim: melhor.fim,
+                fimEstimado: melhor.fimEstimado
             };
         }
 
@@ -2980,6 +2991,7 @@ window.PecaContextManager = (function () {
                 rotulo: 'Agravo de Instrumento',
                 inicio: rec.inicio,
                 fim: rec.fim,
+                fimEstimado: Boolean(rec.fimEstimado),
                 span: rec.fim - rec.inicio
             });
         }
@@ -2995,13 +3007,62 @@ window.PecaContextManager = (function () {
                 rotulo: ROTULOS_RECURSO_TRANCADO[rec.subtipo] || 'Recurso Trancado',
                 inicio: rec.inicio,
                 fim: rec.fim,
+                fimEstimado: Boolean(rec.fimEstimado),
                 span: rec.fim - rec.inicio
             });
         }
 
         return melhor
-            ? { type: melhor.type, fabKey: null, rotulo: melhor.rotulo, inicio: melhor.inicio, fim: melhor.fim }
+            ? {
+                type: melhor.type,
+                fabKey: null,
+                rotulo: melhor.rotulo,
+                inicio: melhor.inicio,
+                fim: melhor.fim,
+                fimEstimado: melhor.fimEstimado
+            }
             : null;
+    }
+
+    function obterSugestaoExtratorParaPagina(pageNum) {
+        if (!Number.isInteger(pageNum) || pageNum <= 0) return null;
+
+        const peca = obterPecaAtiva(pageNum);
+        if (!peca) return null;
+
+        const base = {
+            rotulo: peca.rotulo,
+            inicio: peca.inicio,
+            fim: peca.fim,
+            fimEstimado: Boolean(peca.fimEstimado)
+        };
+
+        if (peca.fabKey && ATALHO_PARA_DOC_TIPO[peca.fabKey]) {
+            return {
+                ...base,
+                docTipo: ATALHO_PARA_DOC_TIPO[peca.fabKey],
+                fabKey: peca.fabKey,
+                ambiguidade: null
+            };
+        }
+
+        if (peca.type === 'decisao:sentenca' || peca.type === 'decisao:acordao' || peca.type === 'decisao:embargos') {
+            return { ...base, docTipo: 'decisao_originaria', fabKey: null, ambiguidade: null };
+        }
+
+        if (peca.type === 'recursoTrancado:recurso_ordinario') {
+            return { ...base, docTipo: 'inicial', fabKey: null, ambiguidade: null };
+        }
+
+        if (peca.type === 'recursoTrancado:agravo_peticao') {
+            return { ...base, docTipo: 'agravo_peticao_trancado', fabKey: null, ambiguidade: null };
+        }
+
+        if (peca.type === 'agravoInstrumento') {
+            return { ...base, docTipo: null, fabKey: null, ambiguidade: 'agravo_instrumento' };
+        }
+
+        return null;
     }
 
     function sincronizarPulsoAtivo() {
@@ -3208,6 +3269,7 @@ window.PecaContextManager = (function () {
         aplicarResultadoSumario,
         reconciliarRecursosComAlfinete,
         obterPecaAtiva,
+        obterSugestaoExtratorParaPagina,
         sincronizarPulsoAtivo,
         atualizarEstadoNavegacao,
         irParaInicioPeca,

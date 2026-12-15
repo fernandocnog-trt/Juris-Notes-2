@@ -1383,16 +1383,13 @@ function _formatarIntervaloSugestaoExtrator(contextoPagina) {
 /**
  * Avalia se a página clicada conflita com a peça de uma pendência aberta,
  * respeitando famílias documentais para não gerar falso alerta ao fechar
- * um Recurso Ordinário ainda não reconciliado.
+ * um Agravo de Instrumento ainda não reconciliado.
  */
 function _ehConflitoComPendencia(docTipoPendente, contextoPagina) {
     if (!docTipoPendente || !contextoPagina) return false;
     if (contextoPagina.docTipo) return contextoPagina.docTipo !== docTipoPendente;
-    if (contextoPagina.ambiguidade === 'recurso_ordinario') {
+    if (contextoPagina.ambiguidade === 'agravo_instrumento') {
         return !['recurso_autora', 'recurso_re', 'recurso_re2'].includes(docTipoPendente);
-    }
-    if (contextoPagina.ambiguidade === 'contestacao_extra') {
-        return !['contestacao', 'contestacao_re2'].includes(docTipoPendente);
     }
     return false;
 }
@@ -1448,12 +1445,8 @@ function _atualizarBannerAutoDeteccaoExtrator(sugestao, contextoPagina) {
         mensagem = `✨ Peça sugerida pela página atual: ${contextoPagina.rotulo}${faixaTxt}.`;
         badge.classList.add('extrator-auto-detect-badge--match');
         if (selectDoc) selectDoc.classList.add('is-auto-suggested');
-    } else if (sugestao.origemSugestao !== 'pendencia' && contextoPagina.ambiguidade === 'recurso_ordinario') {
-        mensagem = `📌 Recurso Ordinário nesta página${faixaTxt} — selecione a parte (Autora, Ré 1 ou Ré 2).`;
-        badge.classList.add('extrator-auto-detect-badge--ambiguous');
-        if (selectDoc) selectDoc.classList.add('is-needs-selection');
-    } else if (sugestao.origemSugestao !== 'pendencia' && contextoPagina.ambiguidade === 'contestacao_extra') {
-        mensagem = `📌 Contestação nesta página${faixaTxt} — selecione a peça correspondente.`;
+    } else if (sugestao.origemSugestao !== 'pendencia' && contextoPagina.ambiguidade === 'agravo_instrumento') {
+        mensagem = `📌 Agravo de Instrumento nesta página${faixaTxt} — selecione a parte (Autora, Ré 1 ou Ré 2).`;
         badge.classList.add('extrator-auto-detect-badge--ambiguous');
         if (selectDoc) selectDoc.classList.add('is-needs-selection');
     } else if (sugestao.origemSugestao === 'pendencia' && _ehConflitoComPendencia(sugestao.docTipo, contextoPagina)) {
@@ -1573,7 +1566,7 @@ function _aplicarSugestaoNoModalExtrator(paginaAlvo) {
             backdropEl: '#extrator-modal-backdrop',
             modalEl: extratorPopup,
             ...(initialFocus ? { initialFocus } : {}),
-            onClose: () => cancelarMarcadorExtracao()
+            onClose: (ctx) => cancelarMarcadorExtracao(ctx)
         });
     } else {
         const bk = document.getElementById('extrator-modal-backdrop');
@@ -1716,11 +1709,13 @@ window.salvarMarcadorExtracao = function() {
 
             if (opcaoPadrao) {
                 selectDocEl.value = opcaoPadrao.value;
+                _limparBannerAutoDeteccaoExtrator();
                 const inputCustom = document.getElementById('extrator-doc-custom');
                 if (inputCustom) {
                     inputCustom.setAttribute('hidden', '');
                     inputCustom.value = '';
                 }
+                _recalcularFronteiraAutomaticaExtrator();
                 _atualizarFeedbackTrechoExtrator();
                 exibirToast(
                     `Peça já disponível na lista padrão ("${opcaoPadrao.textContent.trim()}"). Selecionada automaticamente — clique em Fixar Alfinete para confirmar.`,
