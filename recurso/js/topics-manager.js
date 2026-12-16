@@ -384,8 +384,7 @@ window.TopicsManager = (function () {
         }
 
         tituloEl.textContent = tituloOriginal;
-        conteudoEl.innerHTML = htmlTela.replace(/
-/g, '<br>');
+        conteudoEl.innerHTML = htmlTela.replace(/\n/g, '<br>');
 
         _TagTooltipController.inicializarDelegacao();
         _abrirOverlayModoLeitura(btn instanceof HTMLElement ? btn : undefined);
@@ -423,8 +422,7 @@ window.TopicsManager = (function () {
         }
 
         const paragrafosHtml = _textoLeituraAtualHTML
-            .split('
-')
+            .split('\n')
             .filter(linha => linha.trim() !== '')
             .map(linha => `<p>${linha}</p>`)
             .join('');
@@ -3021,10 +3019,8 @@ window.TopicsManager = (function () {
                         htmlTelaNo = window.RedactionManager.decorarHtmlCartao(htmlTelaNo, alvoDec).html;
                     }
 
-                    markdownPilha.push(`**ITEM ${numItem} [${configInt.text}]**
-${textoCopia}`);
-                    htmlCopiaPilha.push(`<strong>ITEM ${numItem} [${configInt.text}]</strong><br>${renderizarMarkdownSeguro(escaparHTML(textoCopia)).replace(/
-/g, '<br>')}`);
+                    markdownPilha.push(`**ITEM ${numItem} [${configInt.text}]**\n${textoCopia}`);
+                    htmlCopiaPilha.push(`<strong>ITEM ${numItem} [${configInt.text}]</strong><br>${renderizarMarkdownSeguro(escaparHTML(textoCopia)).replace(/\n/g, '<br>')}`);
 
                     htmlAgrupado += `
                     <div style="padding-bottom: 16px; border-bottom: 1px dashed #e2e8f0; margin-bottom: 16px;">
@@ -3075,11 +3071,8 @@ ${textoCopia}`);
         });
 
         _textoLeituraAtualFoiAnonimizado = houveAnonimizacaoPilha;
-        _textoLeituraAtualMarkdown = markdownPilha.join('
-
-').trim();
-        _textoLeituraAtualHTML = htmlCopiaPilha.join('
-');
+        _textoLeituraAtualMarkdown = markdownPilha.join('\n\n').trim();
+        _textoLeituraAtualHTML = htmlCopiaPilha.join('\n');
 
         document.getElementById('reading-mode-title-text').textContent = `Leitura da Pilha ${numeroRomano}`;
         document.getElementById('reading-mode-content').innerHTML = htmlAgrupado || '<p style="color:#666; font-style:italic;">Nenhuma ideia encontrada para este grupo.</p>';
@@ -3105,8 +3098,7 @@ ${textoCopia}`);
         
         // COMPATIBILIDADE CRÍTICA: O motor nativo \`copiarTextoModoLeitura\` quebra o HTML a cada '\\n' 
         // e envolve em <p>. Usamos APENAS tags inline (<strong>, <i>, <br>) para evitar HTML inválido no Word/PJe.
-        let htmlAcumulado = `<strong>🗂️ Leitura: ${docSeguro}</strong>
-`;
+        let htmlAcumulado = `<strong>🗂️ Leitura: ${docSeguro}</strong>\n`;
         let houveAnonimizacaoProc = false;
 
         itensDestaPilhaObj.forEach((obj, i) => {
@@ -3122,9 +3114,7 @@ ${textoCopia}`);
                 if (dados && !dados.isCorrompido) {
                     const transcricao = dados.transcricao ? dados.transcricao : "(Sem degravação)";
                     textoTela = dados.comentario
-                        ? `**Contexto:** ${dados.comentario}
-
-**Degravação:** "${transcricao}"`
+                        ? `**Contexto:** ${dados.comentario}\n\n**Degravação:** "${transcricao}"`
                         : `**Degravação:** "${transcricao}"`;
                     textoCopia = window.RedactionManager
                         ? window.RedactionManager.sanitizarConteudoCartao(ic, textoTela)
@@ -3151,12 +3141,10 @@ ${textoCopia}`);
             if (window.RedactionManager?.decorarHtmlCartao) {
                 htmlLinhaTela = window.RedactionManager.decorarHtmlCartao(htmlLinhaTela, ic).html;
             }
-            htmlLinhaTela = htmlLinhaTela.replace(/
-/g, '<br>');
+            htmlLinhaTela = htmlLinhaTela.replace(/\n/g, '<br>');
 
             // Cópia: 100% sanitizada (LGPD)
-            const htmlLinhaCopia = renderizarMarkdownSeguro(escaparHTML(textoCopia)).replace(/
-/g, '<br>');
+            const htmlLinhaCopia = renderizarMarkdownSeguro(escaparHTML(textoCopia)).replace(/\n/g, '<br>');
 
             htmlAgrupado += `
             <div style="padding-bottom: 16px; border-bottom: 1px dashed #e2e8f0; margin-bottom: 16px;">
@@ -3170,12 +3158,8 @@ ${textoCopia}`);
             </div>`;
 
             // Sincronização Copy-Safe: HTML validado e encapsulado numa única linha por item
-            markdownAcumulado += `**ITEM ${i + 1}** ${metaTexto}
-${textoCopia}
-
-`;
-            htmlAcumulado += `<strong>ITEM ${i + 1}</strong> ${metaTexto}<br><i>${htmlLinhaCopia}</i>
-`;
+            markdownAcumulado += `**ITEM ${i + 1}** ${metaTexto}\n${textoCopia}\n\n`;
+            htmlAcumulado += `<strong>ITEM ${i + 1}</strong> ${metaTexto}<br><i>${htmlLinhaCopia}</i>\n`;
         });
 
         // Mutação das Variáveis Globais (Resolve o Stale State e garante LGPD no Clipboard)

@@ -294,8 +294,7 @@ window.PdfEngine = (function () {
                     textoPagina = window.RedactionManager.aplicarTarjasNaPaginaExtraida(i, itensNaFaixa, viewportBase);
                 } else {
                     textoPagina = itensNaFaixa
-                        .map(item => (item.str || '') + (item.hasEOL ? '
-' : ''))
+                        .map(item => (item.str || '') + (item.hasEOL ? '\n' : ''))
                         .join('');
                 }
 

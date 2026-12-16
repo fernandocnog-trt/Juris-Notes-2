@@ -4164,8 +4164,7 @@ async function novoProcesso(event) {
     const temDesenhosAtivos = Boolean(window.PdfDrawingManager && PdfDrawingManager.temDesenhos());
     const temAnonimizacoesAtivas = Boolean(window.RedactionManager && RedactionManager.temAnonimizacoes());
     if ((topicos.length > 0 || temMarcosGeraisAtivos || temFavoritosAtivos || temDesenhosAtivos || temAnonimizacoesAtivas || (window.PdfEngine && PdfEngine.getPdfDoc())) && !modoRetomada) {
-        const continuar = confirm('Iniciar um novo processo irá apagar as anotações em memória não salvas.
-Deseja continuar?');
+        const continuar = confirm('Iniciar um novo processo irá apagar as anotações em memória não salvas.\nDeseja continuar?');
         if (!continuar) {
             event.target.value = '';
             return;
