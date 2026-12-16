@@ -12,7 +12,8 @@ window.BackupManager = (function () {
     /* ── Estado Privado ──────────────────────────────── */
     let _processoId       = null;   // Nome-base canônico do arquivo (sem extensão, minúsculas)
     let _pdfHash          = null;   // Hash SHA-256 hex do binário do PDF (o "cadeado")
-    let _fileHandle       = null;   // FileSystemFileHandle do .json de backup ativo
+    let _fileHandle          = null;   // FileSystemFileHandle do .json de backup ativo
+    let _backupPossuiTarjas  = false;  // Flag privada para segurança fail-closed (LGPD)
     let _sessaoSeq        = 0;      // Token monotônico de isolamento entre sessões
     let _gravandoAgora    = false;  // Flag de serialização da fila de escrita
     let _topicosPendentes = null;   // Último estado coalescido aguardando gravação
@@ -84,7 +85,7 @@ window.BackupManager = (function () {
                 pdfHash:                 _pdfHash,
                 possuiAudio:             possuiAudio,
                 balancaHtml:             window.BalancaManager ? window.BalancaManager.getHtmlState() : null,
-                versaoApp:               '7.7', // Desenho Livre unificado (PDF + Anotações)
+                versaoApp:               '7.8', // Anonimização por Tarja Preta (LGPD)
                 ultimaAtualizacao:       Date.now(),
                 atalhosPdf:              atalhosCapturados,
                 contrato:                window.ContratoManager ? window.ContratoManager.getDados() : null,
@@ -99,7 +100,8 @@ window.BackupManager = (function () {
                 desenhosPdf:             window.PdfDrawingManager ? window.PdfDrawingManager.getState() : null,
                 desenhosAnotacoes:       window.PdfDrawingManager && typeof window.PdfDrawingManager.getNotesState === 'function'
                                              ? window.PdfDrawingManager.getNotesState()
-                                             : null
+                                             : null,
+                anonimizacoesPdf:        window.RedactionManager ? window.RedactionManager.getState() : null
             },
             dados: topicos
         }, null, 2);
@@ -359,9 +361,11 @@ window.BackupManager = (function () {
     async function iniciarSessao(nomeArquivo, arrayBuffer) {
         _sessaoSeq++;
         _limparFilaPendente();
-        _processoId = _extrairId(nomeArquivo);
-        _pdfHash    = await _calcularHash(arrayBuffer);
-        _fileHandle = null; // Preenchido por setFileHandle() após showSaveFilePicker()
+        _processoId         = _extrairId(nomeArquivo);
+        _pdfHash            = await _calcularHash(arrayBuffer);
+        _fileHandle         = null; // Preenchido por setFileHandle() após showSaveFilePicker()
+        _backupPossuiTarjas = false;
+        if (window.RedactionManager) window.RedactionManager.reset();
     }
 
     /**
@@ -430,6 +434,15 @@ window.BackupManager = (function () {
                 pacote.metadata.desenhosPdf || null,
                 pacote.metadata.desenhosAnotacoes || null
             );
+        }
+
+        // Restaura tarjas de anonimização LGPD (v7.8) e registra flag fail-closed
+        const tarjasBackup = pacote.metadata.anonimizacoesPdf || null;
+        _backupPossuiTarjas = Boolean(
+            tarjasBackup && Array.isArray(tarjasBackup.itens) && tarjasBackup.itens.length > 0
+        );
+        if (window.RedactionManager) {
+            window.RedactionManager.setState(tarjasBackup);
         }
 
         return pacote;
@@ -530,9 +543,11 @@ window.BackupManager = (function () {
     function encerrar() {
         _sessaoSeq++;
         _limparFilaPendente();
-        _processoId = null;
-        _pdfHash    = null;
-        _fileHandle = null;
+        _processoId         = null;
+        _pdfHash            = null;
+        _fileHandle         = null;
+        _backupPossuiTarjas = false;
+        if (window.RedactionManager) window.RedactionManager.reset();
         if (window.ContratoManager) {
             window.ContratoManager.setDados(null);
             if (typeof window.ContratoManager.setConfronto === 'function') {
@@ -571,6 +586,7 @@ window.BackupManager = (function () {
         getPdfHash,
         isAtivo,
         setFileHandle,
-        atualizarHashPdf
+        atualizarHashPdf,
+        hasBackupRedactions: () => _backupPossuiTarjas
     };
 })();

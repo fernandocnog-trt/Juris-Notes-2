@@ -959,13 +959,18 @@ function _extrairResumoBlocoParaAutoTese(cardMestre, nomeTopico) {
     const linhas = [`Tópico Processual: ${_sanitizarTextoParaIA(nomeTopico || 'Geral', 120)}`];
     let possuiConteudoUtil = false;
 
+    const sanitizarComTarjas = (card, txt) => (window.RedactionManager?.sanitizarConteudoCartao)
+        ? window.RedactionManager.sanitizarConteudoCartao(card, txt)
+        : txt;
+
     const extrairDeCard = (card, rotulo) => {
         const doc = _sanitizarTextoParaIA(card.documento || 'Documento', 80);
         const polo = card.polo ? ` | Polo/Origem: ${_sanitizarTextoParaIA(card.polo, 60)}` : '';
-        linhas.push(`\n[${rotulo} — Peça: ${doc}${polo}]`);
+        linhas.push(`
+[${rotulo} — Peça: ${doc}${polo}]`);
 
         if (card.tipo === 'texto' && card.conteudo) {
-            const trecho = _sanitizarTextoParaIA(card.conteudo, 550);
+            const trecho = _sanitizarTextoParaIA(sanitizarComTarjas(card, card.conteudo), 550);
             if (trecho) {
                 linhas.push(`Trecho extraído: "${trecho}"`);
                 possuiConteudoUtil = true;
@@ -973,9 +978,9 @@ function _extrairResumoBlocoParaAutoTese(cardMestre, nomeTopico) {
         } else if (card.tipo === 'audio' && card.conteudo) {
             try {
                 const d = JSON.parse(card.conteudo);
-                if (d.orador) linhas.push(`Orador: ${_sanitizarTextoParaIA(d.orador, 80)}`);
+                if (d.orador) linhas.push(`Orador: ${_sanitizarTextoParaIA(sanitizarComTarjas(card, d.orador), 80)}`);
                 if (d.transcricao) {
-                    const deg = _sanitizarTextoParaIA(d.transcricao, 500);
+                    const deg = _sanitizarTextoParaIA(sanitizarComTarjas(card, d.transcricao), 500);
                     if (deg) {
                         linhas.push(`Degravação: "${deg}"`);
                         possuiConteudoUtil = true;
@@ -985,7 +990,7 @@ function _extrairResumoBlocoParaAutoTese(cardMestre, nomeTopico) {
         }
 
         if (card.comentario) {
-            const obs = _sanitizarTextoParaIA(card.comentario, 350);
+            const obs = _sanitizarTextoParaIA(sanitizarComTarjas(card, card.comentario), 350);
             if (obs) {
                 linhas.push(`Observação do Assessor: "${obs}"`);
                 possuiConteudoUtil = true;
@@ -996,7 +1001,7 @@ function _extrairResumoBlocoParaAutoTese(cardMestre, nomeTopico) {
             card.subAnotacoes.forEach((sub, idx) => {
                 // Trava ética: ignora estritamente Notas Internas Ocultas (intencao === 'nota')
                 if (sub.intencao !== 'nota' && sub.texto) {
-                    const textoSub = _sanitizarTextoParaIA(sub.texto, 380);
+                    const textoSub = _sanitizarTextoParaIA(sanitizarComTarjas(card, sub.texto), 380);
                     if (textoSub) {
                         const tagIntencao = sub.intencao ? `[${sub.intencao.toUpperCase()}] ` : '';
                         linhas.push(`  -> Nó de Ideia ${idx + 1}: ${tagIntencao}${textoSub}`);
@@ -1086,6 +1091,10 @@ window.acionarAutoTeseIA = async function(event) {
     if (event) {
         event.preventDefault();
         event.stopPropagation();
+    }
+
+    if (typeof window.verificarSegurancaLGPDExportacao === 'function' && !window.verificarSegurancaLGPDExportacao()) {
+        return;
     }
 
     if (!_ideiaContextoTese) return;
@@ -1791,11 +1800,23 @@ window.copiarDegravacao = function(topicoId, uuidCard) {
     }
 
     if (alvo && alvo.tipo === 'audio') {
+        if (typeof window.verificarSegurancaLGPDExportacao === 'function' && !window.verificarSegurancaLGPDExportacao()) {
+            return;
+        }
         try {
             const d = JSON.parse(alvo.conteudo);
             if (d.transcricao) {
-                navigator.clipboard.writeText(d.transcricao).then(() => {
-                    exibirToast('Degravação copiada para a área de transferência!', 'sucesso');
+                const transcricaoSegura = window.RedactionManager?.sanitizarConteudoCartao
+                    ? window.RedactionManager.sanitizarConteudoCartao(alvo, d.transcricao)
+                    : d.transcricao;
+                const foiProtegido = transcricaoSegura !== d.transcricao;
+                navigator.clipboard.writeText(transcricaoSegura).then(() => {
+                    exibirToast(
+                        foiProtegido
+                            ? 'Degravação copiada (anonimização LGPD aplicada)!'
+                            : 'Degravação copiada para a área de transferência!',
+                        'sucesso'
+                    );
                 });
             } else {
                 exibirToast('Este áudio não possui degravação.', 'aviso');
