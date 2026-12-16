@@ -93,6 +93,8 @@
     --z-juris-prompt: 5000;
     --z-safecut-backdrop: 6000;
     --z-safecut-modal: 6001;
+    /* Camada exclusiva para tooltips flutuantes de tags e tarjas LGPD (acima do Modo Leitura 4031) */
+    --z-tag-tooltip: 8500;
     /* Camada exclusiva para notificações Toast (acima de qualquer modal/backdrop) */
     --z-toast-feedback: 9000;
     --z-splash: 9999;
@@ -970,7 +972,7 @@ body.theme-anotacoes-jasmine {
     position: fixed;
     left: 0;
     top: 0;
-    z-index: var(--z-toast, 7000);
+    z-index: var(--z-tag-tooltip, 8500);
     max-width: min(360px, calc(100vw - 24px));
     background: var(--trt-blue, #1a3a5c);
     color: #ffffff;

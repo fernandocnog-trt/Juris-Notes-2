@@ -406,7 +406,7 @@ window.ExportManager = (function () {
             '',
             'BLINDAGEM ANTI-ALUCINAÇÃO E MINUTA LIMPA (OBRIGATÓRIO):',
             '- PROIBIDO inventar ou citar de memória qualquer ementa, número de precedente, súmula ou OJ fora dos Nós de Ideia.',
-            '- PROIBIDO criar ou inserir avisos editoriais no corpo da minuta ("[CONFERIR]", "[VERIFICAR]", "[ERRO PRESCRICIONAL...]", "[DADO INSUFICIENTE...]"). Preserve intactos apenas colchetes originais de citações literais ("[...]", "[sic]") e o marcador "[DADO PESSOAL OCULTADO - LGPD]".',
+            '- PROIBIDO criar ou inserir avisos editoriais no corpo da minuta ("[CONFERIR]", "[VERIFICAR]", "[ERRO PRESCRICIONAL...]", "[DADO INSUFICIENTE...]"). Preserve intactos apenas colchetes originais de citações literais ("[...]", "[sic]") e os marcadores "[DADO PESSOAL OCULTADO - LGPD]" e "[TRECHO ANONIMIZADO - LGPD]".',
             (isCompleto && auditoriaAtiva)
                 ? '- Exceção controlada (sem avisos inline): admite-se referenciar (a) artigo basilar vigente (CLT/CPC/CF — ex.: art. 897-A da CLT, art. 1.022 do CPC) ou norma já aplicada na decisão embargada sem transcrever redação de memória, ou (b) Súmula/OJ/artigo verificado em fonte normativa oficial anexa ao ambiente (ex.: CLT/TST no NotebookLM) convergente com o Nó de Ideia — listando obrigatoriamente cada item na seção final de Auditoria com a origem e as primeiras 6 a 8 palavras do parágrafo onde aparece.'
                 : '- Auditoria desativada (ou modo enxuto): utilize EXCLUSIVAMENTE as normas e julgados fornecidos nos Nós de Ideia; ficam vedadas citações normativas externas sem trilha de conferência.'
@@ -610,7 +610,7 @@ window.ExportManager = (function () {
             '1. RIGIDEZ: Preserve literalmente o Preâmbulo preenchido (1º Decisão Embargada; 2º Vício Alegado; ao fim, Veredito), [TEXTO FIXO], [JURISPRUDÊNCIA EXATA] e [DEGRAVAÇÃO CURADA] (nestes dois últimos, ordene livremente e redija transições fluidas). O Veredito (acolhimento/rejeição, com ou sem efeito modificativo) nunca pode ser contrariado.',
             '2. LIBERDADE E ESCOPO DO ED: NÃO copie mecanicamente [PREMISSA LÓGICA], [REFUTAÇÃO] nem [FILTRO / PREJUDICIAL] — desenvolva argumentação jurídica coesa sob a lente de auditoria formal dos Embargos de Declaração (vedado rejulgamento fático), reordenando trechos se melhorar a lógica, e integre [LEI SECA] como pano de fundo.',
             '3. CONTEXTO: Jamais adote alegações de <contexto_processual_nao_vinculante> ou inteiros teores como prova do vício ou convicção do Relator.',
-            '4. ANTI-ALUCINAÇÃO E MINUTA LIMPA: NUNCA invente ou cite de memória súmula, OJ, ementa ou precedente fora dos Nós de Ideia. NUNCA crie avisos editoriais inline ("[CONFERIR]", "[VERIFICAR]", "[ERRO PRESCRICIONAL...]"). Preserve intactos apenas colchetes originais de citações literais ("[...]", "[sic]") e o marcador "[DADO PESSOAL OCULTADO - LGPD]".'
+            '4. ANTI-ALUCINAÇÃO E MINUTA LIMPA: NUNCA invente ou cite de memória súmula, OJ, ementa ou precedente fora dos Nós de Ideia. NUNCA crie avisos editoriais inline ("[CONFERIR]", "[VERIFICAR]", "[ERRO PRESCRICIONAL...]"). Preserve intactos apenas colchetes originais de citações literais ("[...]", "[sic]") e os marcadores "[DADO PESSOAL OCULTADO - LGPD]" e "[TRECHO ANONIMIZADO - LGPD]".'
         ];
 
         if (auditoriaAtiva) {
@@ -666,12 +666,15 @@ window.ExportManager = (function () {
             .toLowerCase();
     }
 
-    function verificarAncorasLiteraisNoRascunho(topico, textoRascunho) {
+    function verificarAncorasLiteraisNoRascunho(topicoOriginal, textoRascunho) {
         // Sanitização simétrica em ambos os lados (elimina falsos alarmes com LGPD ativo)
         const rascunhoNorm = _normalizarParaComparacaoLiteral(textoRascunho);
-        if (!topico || !rascunhoNorm) {
+        if (!topicoOriginal || !rascunhoNorm) {
             return { total: 0, encontrados: 0, ausentes: [] };
         }
+        const topico = window.RedactionManager?.sanitizarTopicoParaExportacao
+            ? window.RedactionManager.sanitizarTopicoParaExportacao(topicoOriginal)
+            : topicoOriginal;
 
         const ancoras = [];
         const adicionar = (origem, textoBruto) => {
@@ -871,7 +874,10 @@ window.ExportManager = (function () {
     /**
      * Motor Privado de Geração de Payload (Protocolo JN-ED-5.0 — Montagem Determinística em 2 Fases)
      */
-    function _gerarMarkdown(topico, opcoes = {}) {
+    function _gerarMarkdown(topicoOriginal, opcoes = {}) {
+        const topico = window.RedactionManager?.sanitizarTopicoParaExportacao
+            ? window.RedactionManager.sanitizarTopicoParaExportacao(topicoOriginal)
+            : topicoOriginal;
         const config = ESQUEMAS_CONTEXTO['ED'];
         const modoPrompt = opcoes.modo || 'minuta';
         const incluirNomesImagens = opcoes.incluirNomesImagens !== undefined ? opcoes.incluirNomesImagens : true;
@@ -1142,8 +1148,12 @@ window.ExportManager = (function () {
         // ====================================================================
         // FASE B — CONCATENAÇÃO ORDENADA DO DOCUMENTO FINAL O(1)
         // ====================================================================
+        const resumoLgpd = window.RedactionManager?.obterResumoAuditoria?.();
         const partesDoc = [
             `<!-- [ESQUEMA ${SCHEMA_EXPORT_VERSAO} — REGIMES EDITORIAIS E AUDITORIA DE EMBARGOS] -->`,
+            ...(resumoLgpd && resumoLgpd.total > 0
+                ? [`<!-- [PRIVACIDADE LGPD ATIVA: ${resumoLgpd.total} tarja(s) (${resumoLgpd.locais} cirúrgica(s), ${resumoLgpd.globais} global(is))] -->`]
+                : []),
             `# ${config.tituloTopico}: **${(topico.nome || 'Não Nomeado').toUpperCase()}**\n`
         ];
 
@@ -1266,14 +1276,41 @@ window.ExportManager = (function () {
         }
     }
 
+    function _validarGateLgpdOuAbortar() {
+        if (typeof window.verificarSegurancaLGPDExportacao === 'function') {
+            return window.verificarSegurancaLGPDExportacao();
+        }
+        if (window.BackupManager?.hasBackupRedactions?.() && !window.RedactionManager?.garantirProntoParaExportar?.()) {
+            _deps.exibirToast('Exportação bloqueada por segurança (LGPD): motor de anonimização indisponível para processo com tarjas.', 'erro');
+            return false;
+        }
+        return true;
+    }
+
     async function _executarFilaDeDownloads(fila) {
         if (!fila || fila.length === 0) return;
         _deps.exibirToast(`Iniciando download de ${fila.length} evidência(s)...`, 'info');
+        let alertasLegado = 0;
+
         for (const item of fila) {
-            await _downloadImagemSegura(item.dados, item.nome);
+            let dataUrlFinal = item.dados;
+            if (item.cartao && window.RedactionManager?.censurarImagemDataUrlSeNecessario) {
+                const resImg = await window.RedactionManager.censurarImagemDataUrlSeNecessario(item.cartao);
+                dataUrlFinal = resImg.dataUrl;
+                if (resImg.alertaLegado) alertasLegado++;
+            }
+            await _downloadImagemSegura(dataUrlFinal, item.nome);
             await new Promise(resolve => setTimeout(resolve, 650)); // Delay estratégico
         }
-        _deps.exibirToast('Todas as evidências foram baixadas.', 'sucesso');
+
+        if (alertasLegado > 0) {
+            _deps.exibirToast(
+                `Evidências baixadas. Atenção: ${alertasLegado} recorte(s) legado(s) em página com tarja precisam de conferência visual.`,
+                'aviso'
+            );
+        } else {
+            _deps.exibirToast('Todas as evidências foram baixadas com segurança.', 'sucesso');
+        }
     }
 
     // ─── HUB DE EXPORTAÇÃO RAG (ED) ─────────────────────────────────────────
@@ -1401,6 +1438,13 @@ window.ExportManager = (function () {
 
         if (nomeTopico) {
             cabecalho.push(`Tópico / Vício: ${String(nomeTopico).toUpperCase()}`);
+        }
+
+        const resumoLgpd = window.RedactionManager?.obterResumoAuditoria?.();
+        if (resumoLgpd && resumoLgpd.total > 0) {
+            cabecalho.push(
+                `Anonimização LGPD ativa: ${resumoLgpd.total} tarja(s) (${resumoLgpd.locais} cirúrgica(s), ${resumoLgpd.globais} global(is))`
+            );
         }
 
         cabecalho.push(
@@ -1557,6 +1601,9 @@ window.ExportManager = (function () {
      * Fachada pública protegida pela trava global `_isExporting` (consumida pelo Gerador de Contexto).
      */
     async function extrairTeoresIntegrais(listaPares, opts = {}) {
+        if (!_validarGateLgpdOuAbortar()) {
+            throw new Error('REDACTION_ENGINE_UNAVAILABLE');
+        }
         if (_isExporting) {
             throw new Error('EXPORT_BUSY');
         }
@@ -1572,6 +1619,7 @@ window.ExportManager = (function () {
      * Exportação direta das Peças Gerais (.txt) compartilhando a trava `_isExporting`.
      */
     async function gerarExportacaoGeral(chavesSelecionadas) {
+        if (!_validarGateLgpdOuAbortar()) return;
         if (_isExporting) {
             _deps.exibirToast('Uma exportação já está em andamento. Aguarde.', 'aviso');
             return;
@@ -1743,6 +1791,7 @@ window.ExportManager = (function () {
      * por se tratar de extração preparatória de peças brutas (paridade com o painel RO).
      */
     async function exportarPresetRapido(presetKey) {
+        if (!_validarGateLgpdOuAbortar()) return;
         const preset = EXPORT_PRESETS[presetKey];
         if (!preset) return;
 
@@ -2087,6 +2136,15 @@ window.ExportManager = (function () {
             `);
         });
 
+        const resumoHubLgpd = window.RedactionManager?.obterResumoAuditoria?.();
+        if (resumoHubLgpd && resumoHubLgpd.total > 0) {
+            htmlBuffer.unshift(`
+                <div class="export-redaction-summary" role="status">
+                    <span>🛡️ Anonimização LGPD ativa: <strong>${resumoHubLgpd.total} tarja(s)</strong> (${resumoHubLgpd.locais} local(is), ${resumoHubLgpd.globais} global(is))</span>
+                </div>
+            `);
+        }
+
         // Injeção Única no DOM (Alta Performance)
         container.innerHTML = htmlBuffer.join('');
         _atualizarEstadoBotoesPresets(pecasEfetivas, marcosGerais, totalPaginasPdf);
@@ -2262,6 +2320,7 @@ window.ExportManager = (function () {
     }
 
     async function gerarExportacaoPersonalizada() {
+        if (!_validarGateLgpdOuAbortar()) return;
         if (_isExporting) {
             _deps.exibirToast('Uma exportação já está em andamento. Aguarde.', 'aviso');
             return;
@@ -2333,12 +2392,12 @@ window.ExportManager = (function () {
                     if (_ehCheckpoint(an)) return;
                     const numIdeia = mapaVisuais.get(idx);
                     if (an.tipo === 'imagem') {
-                        filaDeDownloads.push({ dados: an.conteudo, nome: _gerarNomeArquivoImagem(topico.id, numIdeia) });
+                        filaDeDownloads.push({ dados: an.conteudo, nome: _gerarNomeArquivoImagem(topico.id, numIdeia), cartao: an });
                     }
                     if (an.itensCorrelacionados && an.itensCorrelacionados.length > 0) {
                         an.itensCorrelacionados.forEach((corr, corrIdx) => {
                             if (corr.tipo === 'imagem') {
-                                filaDeDownloads.push({ dados: corr.conteudo, nome: _gerarNomeArquivoImagem(topico.id, numIdeia, corrIdx + 1) });
+                                filaDeDownloads.push({ dados: corr.conteudo, nome: _gerarNomeArquivoImagem(topico.id, numIdeia, corrIdx + 1), cartao: corr });
                             }
                         });
                     }
@@ -2418,6 +2477,11 @@ window.ExportManager = (function () {
             textoProcessado = window.QuickRedactManager.sanitizarString(textoProcessado);
         }
 
+        // 4. CAMADA DE TARJAS GLOBAIS (LGPD) — RedactionManager
+        if (window.RedactionManager && typeof window.RedactionManager.sanitizarTextoGlobal === 'function') {
+            textoProcessado = window.RedactionManager.sanitizarTextoGlobal(textoProcessado);
+        }
+
         return textoProcessado;
     }
 
@@ -2430,6 +2494,7 @@ window.ExportManager = (function () {
         },
 
         exportarTopicoAtivo: async function () {
+            if (!_validarGateLgpdOuAbortar()) return;
             const activeTabId = _deps.getActiveTabId();
             
             if (!activeTabId) {
@@ -2469,12 +2534,12 @@ window.ExportManager = (function () {
                     if (_ehCheckpoint(an)) return;
                     const numIdeia = mapaVisuais.get(idx);
                     if (an.tipo === 'imagem') {
-                        filaDeDownloads.push({ dados: an.conteudo, nome: _gerarNomeArquivoImagem(topicoAtivo.id, numIdeia) });
+                        filaDeDownloads.push({ dados: an.conteudo, nome: _gerarNomeArquivoImagem(topicoAtivo.id, numIdeia), cartao: an });
                     }
                     if (an.itensCorrelacionados && an.itensCorrelacionados.length > 0) {
                         an.itensCorrelacionados.forEach((corr, corrIdx) => {
                             if (corr.tipo === 'imagem') {
-                                filaDeDownloads.push({ dados: corr.conteudo, nome: _gerarNomeArquivoImagem(topicoAtivo.id, numIdeia, corrIdx + 1) });
+                                filaDeDownloads.push({ dados: corr.conteudo, nome: _gerarNomeArquivoImagem(topicoAtivo.id, numIdeia, corrIdx + 1), cartao: corr });
                             }
                         });
                     }

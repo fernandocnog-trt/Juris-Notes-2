@@ -12,8 +12,9 @@ window.BackupManager = (function () {
     let _pdfNumPaginas    = null;
     let _ultimaPaginaHash = null;
     let _historicoPdf     = [];
-    let _pendingUpdate    = null;
-    let _fileHandle       = null;
+    let _pendingUpdate       = null;
+    let _fileHandle          = null;
+    let _backupPossuiTarjas  = false; // Flag privada para segurança fail-closed (LGPD)
     let _sessaoSeq        = 0;      // Token monotônico de isolamento entre sessões
     let _gravandoAgora    = false;  // Flag de serialização da fila de escrita
     let _topicosPendentes = null;   // Último estado coalescido aguardando gravação
@@ -68,7 +69,7 @@ window.BackupManager = (function () {
                 historicoPdf:      _historicoPdf,
                 possuiAudio:       possuiAudio,
                 balancaHtml:             window.BalancaManager ? window.BalancaManager.getHtmlState() : null,
-                versaoApp:               '7.9', // Desenho Livre unificado ED (PDF + Anotações)
+                versaoApp:               '7.10', // Anonimização por Tarja Preta (LGPD — ED)
                 ultimaAtualizacao:       Date.now(),
                 atalhosPdf:              atalhosCapturados,
                 contrato:                window.ContratoManager ? window.ContratoManager.getDados() : null,
@@ -83,7 +84,8 @@ window.BackupManager = (function () {
                 desenhosPdf:             window.PdfDrawingManager ? window.PdfDrawingManager.getState() : null,
                 desenhosAnotacoes:       window.PdfDrawingManager && typeof window.PdfDrawingManager.getNotesState === 'function'
                                              ? window.PdfDrawingManager.getNotesState()
-                                             : null
+                                             : null,
+                anonimizacoesPdf:        window.RedactionManager ? window.RedactionManager.getState() : null
             },
             dados: topicos
         }, null, 2);
@@ -357,9 +359,11 @@ window.BackupManager = (function () {
             _ultimaPaginaHash = null;
         }
 
-        _historicoPdf  = [];
-        _pendingUpdate = null;
-        _fileHandle    = null;
+        _historicoPdf       = [];
+        _pendingUpdate      = null;
+        _fileHandle         = null;
+        _backupPossuiTarjas = false;
+        if (window.RedactionManager) window.RedactionManager.reset();
     }
 
     async function carregarJson(handle) {
@@ -425,6 +429,15 @@ window.BackupManager = (function () {
                 pacote.metadata.desenhosPdf || null,
                 pacote.metadata.desenhosAnotacoes || null
             );
+        }
+
+        // Restaura tarjas de anonimização LGPD (v7.10) e registra flag fail-closed
+        const tarjasBackup = pacote.metadata.anonimizacoesPdf || null;
+        _backupPossuiTarjas = Boolean(
+            tarjasBackup && Array.isArray(tarjasBackup.itens) && tarjasBackup.itens.length > 0
+        );
+        if (window.RedactionManager) {
+            window.RedactionManager.setState(tarjasBackup);
         }
 
         return pacote;
@@ -592,8 +605,10 @@ window.BackupManager = (function () {
         _pdfNumPaginas    = null;
         _ultimaPaginaHash = null;
         _historicoPdf     = [];
-        _pendingUpdate    = null;
-        _fileHandle       = null;
+        _pendingUpdate      = null;
+        _fileHandle         = null;
+        _backupPossuiTarjas = false;
+        if (window.RedactionManager) window.RedactionManager.reset();
         if (window.ContratoManager) {
             if (typeof window.ContratoManager.setDados === 'function') {
                 window.ContratoManager.setDados(null);
@@ -635,6 +650,7 @@ window.BackupManager = (function () {
         getPdfHash,
         getMetadadosPdf,
         isAtivo,
-        setFileHandle
+        setFileHandle,
+        hasBackupRedactions: () => _backupPossuiTarjas
     };
 })();

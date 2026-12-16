@@ -253,6 +253,9 @@ window.OutlineViewManager = (function() {
     }
 
     function copiarComoMarkdown() {
+        if (typeof window.verificarSegurancaLGPDExportacao === 'function' && !window.verificarSegurancaLGPDExportacao()) {
+            return;
+        }
         if (!window.ExportManager || typeof window.ExportManager.obterDadosDoTopicoAtivo !== 'function') {
             exibirToast('Módulo de exportação indisponível.', 'erro');
             return;
@@ -279,6 +282,8 @@ window.OutlineViewManager = (function() {
 
         if (window.QuickRedactManager && typeof window.QuickRedactManager.sanitizarString === 'function') {
             payload = window.QuickRedactManager.sanitizarString(payload);
+        } else if (window.RedactionManager && typeof window.RedactionManager.sanitizarTextoGlobal === 'function') {
+            payload = window.RedactionManager.sanitizarTextoGlobal(payload);
         }
 
         navigator.clipboard.writeText(payload.trim()).then(() => {
@@ -473,9 +478,16 @@ window.MinutaViewManager = (function() {
     }
 
     function copiarComoMarkdown() {
+        if (typeof window.verificarSegurancaLGPDExportacao === 'function' && !window.verificarSegurancaLGPDExportacao()) {
+            return;
+        }
         const activeId = TopicsManager.getActiveTabId();
-        const topico = topicos.find(t => t.id === activeId);
-        if (!topico) return;
+        const topicoOriginal = topicos.find(t => t.id === activeId);
+        if (!topicoOriginal) return;
+
+        const topico = window.RedactionManager?.sanitizarTopicoParaExportacao
+            ? window.RedactionManager.sanitizarTopicoParaExportacao(topicoOriginal)
+            : topicoOriginal;
 
         let md = `# Vício: ${topico.nome}\n\n`;
 
@@ -566,6 +578,8 @@ window.MinutaViewManager = (function() {
 
         if (window.QuickRedactManager && typeof window.QuickRedactManager.sanitizarString === 'function') {
             payload = window.QuickRedactManager.sanitizarString(payload);
+        } else if (window.RedactionManager && typeof window.RedactionManager.sanitizarTextoGlobal === 'function') {
+            payload = window.RedactionManager.sanitizarTextoGlobal(payload);
         }
 
         navigator.clipboard.writeText(payload).then(() => {

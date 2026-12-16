@@ -6219,3 +6219,124 @@ details.export-editorial-bar[open] .export-editorial-chevron svg {
         transition: none;
     }
 }
+
+/* ================================================
+   ANONIMIZAÇÃO POR TARJA PRETA (LGPD — CANVAS DE LUMINÂNCIA — ED)
+   ================================================ */
+
+/* 1 único canvas por página tarjada (zero backdrop-filter, zero isolamento global na página) */
+.pdf-redaction-canvas {
+    position: absolute;
+    z-index: 2;
+    pointer-events: none;
+    display: block;
+    mix-blend-mode: normal;
+}
+
+/* Contorno leve somente para feedback visual de hover e armação de remoção (sem fundo/blur) */
+.pdf-redaction-focus-ring {
+    position: absolute;
+    z-index: 3;
+    pointer-events: none;
+    border-radius: 2px;
+    box-shadow: 0 0 0 1.5px rgba(248, 250, 252, 0.92), 0 0 0 3px #0f172a;
+    display: none;
+}
+
+.pdf-redaction-focus-ring.is-visible {
+    display: block;
+}
+
+.pdf-redaction-focus-ring.is-arming {
+    box-shadow: 0 0 0 2px #ef4444;
+}
+
+/* Pílula flutuante de remoção em 2 tempos */
+.pdf-redaction-action-pill {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: var(--z-context-menu, 4000);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: #0f172a;
+    color: #ffffff;
+    font-family: var(--font-ui);
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1.2;
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.34);
+    cursor: pointer;
+    user-select: none;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateY(3px);
+    transition: opacity 0.14s ease, transform 0.14s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.pdf-redaction-action-pill.is-visible {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateY(0);
+}
+
+.pdf-redaction-action-pill:hover {
+    background: #1e293b;
+}
+
+.pdf-redaction-action-pill.is-arming {
+    background: var(--semantic-danger, #ef4444);
+    border-color: #fecaca;
+    color: #ffffff;
+}
+
+.pdf-redaction-action-pill.is-arming:hover {
+    background: #dc2626;
+}
+
+.pdf-redaction-scope-tag {
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 0.64rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    background: rgba(255, 255, 255, 0.16);
+    color: #e2e8f0;
+}
+
+.pdf-redaction-scope-tag--global {
+    background: #4f46e5;
+    color: #ffffff;
+}
+
+/* Faixa de auditoria LGPD dentro do Hub de Exportação */
+.export-redaction-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    margin-bottom: 4px;
+    border-radius: 8px;
+    background: #0f172a;
+    color: #f8fafc;
+    font-size: 0.76rem;
+    font-weight: 600;
+}
+
+.export-redaction-summary strong {
+    color: #ffffff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pdf-redaction-action-pill {
+        transition: none;
+    }
+}
