@@ -39,7 +39,7 @@
 <link rel="stylesheet" href="ed_juris-core.css?v=2.11.0">
 
 <!-- 2. Ferramentas Globais, PDF, Áudio e Modais (Ferramentas de Entrada) -->
-<link rel="stylesheet" href="ed_juris-reader-tools.css?v=4.4.0">
+<link rel="stylesheet" href="ed_juris-reader-tools.css?v=4.5.0">
 
 <!-- 3. Fichário, Timeline, Fases Metodológicas e Acervo (Síntese e Saída) -->
 <link rel="stylesheet" href="ed_juris-timeline-cards.css?v=3.4.0">
@@ -1150,7 +1150,7 @@
                 : null;
 
             try {
-                const APP_VERSION = '3.23.0'; // Reconciliação pura de peças e classificação assistida de texto (ED)
+                const APP_VERSION = '3.24.0'; // Hub contextual na Estrela, Parser v4 e classificação de favoritos (ED)
                 const SHARED_TOOLS_VERSIONS = {
                     relatorio: '1.0.0', // Versionamento independente de ../ferramentas/juris-relatorio.*
                     prompts:   '2.2.0', // Mantém a mesma URL entre módulos para reaproveitar cache HTTP
@@ -1249,6 +1249,10 @@
                     'JurisPecas.classificarPapelMarco',
                     'JurisPecas.resolverProximoSegmento',
                     'JurisPecas.formatarResumoFolhas',
+                    'JurisPecas.normalizarChaveSlug',
+                    'JurisPecas.gerarDocTipoCustom',
+                    'JurisPecas.mapearDocTipoParaClassificacao',
+                    'JurisPecas.classificarNomeLivre',
                     'GeneralPinsManager.getMarcos',
                     'GeneralPinsManager.contarVinculos',
                     'GeneralPinsManager.encerrarContinuacao',
@@ -1288,6 +1292,7 @@
                     'PecaContextManager.atualizarEstadoNavegacao',
                     'PecaContextManager.obterSugestaoExtratorParaPagina',
                     'PecaContextManager.obterIntervaloPeca',
+                    'PecaContextManager.obterContextoEstrelaAtivo',
                     'PecaContextManager.obterSugestaoClassificacaoParaPagina',
                     'FavoritosPanelManager.init',
                     'FavoritosPanelManager.getState',

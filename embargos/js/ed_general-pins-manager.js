@@ -1,5 +1,5 @@
 /* ================================================
-   ed_general-pins-manager.js — v1.5.0
+   ed_general-pins-manager.js — v1.6.0
    Repositório Geral de Peças Processuais (ED — Aba Oculta)
    Modelo Referencial ciente de Polo:
    topico.vinculosGerais[] (`docTipo|polo`) -> metadata.marcosExtracaoGerais[]
@@ -305,8 +305,9 @@ window.GeneralPinsManager = (function () {
      * @param {Array} listaTopicos
      * @param {string|null} [docTipoPagina=null] Chave de peça identificada na página clicada.
      * @param {string|null} [poloPagina=null] Polo identificado na página clicada (null se ambíguo).
+     * @param {string|null} [docLabelPagina=null] Rótulo livre/customizado associado à peça da página clicada.
      */
-    function consumirSugestaoProximaMarcacao(listaTopicos, docTipoPagina = null, poloPagina = null) {
+    function consumirSugestaoProximaMarcacao(listaTopicos, docTipoPagina = null, poloPagina = null, docLabelPagina = null) {
         const topicosValidos = Array.isArray(listaTopicos) ? listaTopicos : [];
         const existeDestino = (id) => id === GENERAL_ID || topicosValidos.some(t => t.id === id);
 
@@ -337,7 +338,7 @@ window.GeneralPinsManager = (function () {
             return {
                 destinoId: GENERAL_ID,
                 docTipo: docGeral,
-                docLabel: null,
+                docLabel: docGeral ? (docLabelPagina || null) : null,
                 polo: poloGeral,
                 fronteira: (docGeral && poloGeral) ? sugerirFronteira(GENERAL_ID, docGeral, poloGeral, topicosValidos) : 'inicio',
                 origemSugestao: (docGeral && poloGeral) ? 'pagina' : 'padrao',
@@ -373,7 +374,7 @@ window.GeneralPinsManager = (function () {
         return {
             destinoId: destinoPadrao,
             docTipo: docTipoSugerido,
-            docLabel: null,
+            docLabel: docTipoSugerido ? (docLabelPagina || null) : null,
             polo: poloSugerido,
             fronteira: (docTipoSugerido && poloSugerido) ? sugerirFronteira(destinoPadrao, docTipoSugerido, poloSugerido, topicosValidos) : 'inicio',
             origemSugestao: (docTipoSugerido && poloSugerido) ? 'pagina' : 'padrao',
