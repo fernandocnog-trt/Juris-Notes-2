@@ -1,5 +1,5 @@
 /* ================================================
-   general-pins-manager.js — v1.5.0
+   general-pins-manager.js — v1.7.0
    Repositório Geral de Peças Processuais (Aba Oculta)
    Modelo Referencial: topico.vinculosGerais[] -> metadata.marcosExtracaoGerais[]
    ================================================ */
@@ -241,8 +241,9 @@ window.GeneralPinsManager = (function () {
      * Resolve destino, peça e fronteira iniciais ao abrir o modal do Alfinete.
      * @param {Array} listaTopicos
      * @param {string|null} [docTipoPagina=null] Chave de peça identificada na página clicada.
+     * @param {string|null} [docLabelPagina=null] Rótulo livre/customizado associado à peça da página clicada.
      */
-    function consumirSugestaoProximaMarcacao(listaTopicos, docTipoPagina = null) {
+    function consumirSugestaoProximaMarcacao(listaTopicos, docTipoPagina = null, docLabelPagina = null) {
         const topicosValidos = Array.isArray(listaTopicos) ? listaTopicos : [];
         const existeDestino = (id) => id === GENERAL_ID || topicosValidos.some(t => t.id === id);
 
@@ -271,7 +272,7 @@ window.GeneralPinsManager = (function () {
             return {
                 destinoId: GENERAL_ID,
                 docTipo: docGeral,
-                docLabel: null,
+                docLabel: docGeral ? (docLabelPagina || null) : null,
                 fronteira: sugerirFronteira(GENERAL_ID, docGeral, topicosValidos),
                 origemSugestao: docGeral ? 'pagina' : 'padrao',
                 origemDestino: 'geral_forcado'
@@ -304,7 +305,7 @@ window.GeneralPinsManager = (function () {
         return {
             destinoId: destinoPadrao,
             docTipo: docTipoSugerido,
-            docLabel: null,
+            docLabel: docTipoSugerido ? (docLabelPagina || null) : null,
             fronteira: sugerirFronteira(destinoPadrao, docTipoSugerido, topicosValidos),
             origemSugestao: docTipoSugerido ? 'pagina' : 'padrao',
             origemDestino: ultimoTopico ? 'ultimo_topico' : 'geral_fallback'

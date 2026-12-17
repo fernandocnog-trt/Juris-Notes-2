@@ -1,5 +1,5 @@
 /* ================================================
-   interaction-tools.js  —  v1.9.0
+   interaction-tools.js  —  v1.13.0
    Ferramentas interativas de captura e classificação.
 
    Responsabilidades:
@@ -656,7 +656,7 @@ function processarAgrupamento(topicoId, inputId) {
 }
 
 function _renderizarEtapaPolo(conf, docLabel, context, opts = {}) {
-    const { poloSugerido = null, modoAutoDetectado = false } = opts;
+    const { poloSugerido = null, modoAutoDetectado = false, nomeManualSugerido = null } = opts;
 
     _docSelecionado = docLabel;
     _isWizardContext = (context === 'wizard');
@@ -674,7 +674,7 @@ function _renderizarEtapaPolo(conf, docLabel, context, opts = {}) {
         const rotuloVisivel = poloConf.textoBotao || poloConf.label;
         const valorPolo = poloConf.label.replace(/'/g, "\\'");
         const dicaIA = escapar(window.DocCatalog.descreverLeituraIA(conf, chave));
-        const ehSugerido = Boolean(poloSugerido && poloConf.label === poloSugerido);
+        const ehSugerido = poloSugerido !== null && poloSugerido !== undefined && poloConf.label === poloSugerido;
         const classeSugerido = ehSugerido ? ' is-polo-sugerido' : '';
         const seloSugerido = ehSugerido ? '<span class="polo-sugerido-pill">Sugerido</span>' : '';
 
@@ -757,6 +757,8 @@ function _renderizarEtapaPolo(conf, docLabel, context, opts = {}) {
         if (context === 'wizard' && _wizardNomeManualPendente) {
             manualInput.value = _wizardNomeManualPendente;
             _wizardNomeManualPendente = '';
+        } else if (context === 'popup' && nomeManualSugerido) {
+            manualInput.value = nomeManualSugerido;
         }
         manualInput.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
@@ -765,7 +767,9 @@ function _renderizarEtapaPolo(conf, docLabel, context, opts = {}) {
                 if (primeiroBotaoPolo) primeiroBotaoPolo.focus();
             }
         });
-        requestAnimationFrame(() => manualInput.focus());
+        if (!modoAutoDetectado) {
+            requestAnimationFrame(() => manualInput.focus());
+        }
     }
 
     const terceiroInput = document.getElementById(`input-terceiro-desc-${context}`);
@@ -837,12 +841,19 @@ function _atualizarBannerAutoDeteccaoPopup(sugestaoPeca) {
 
     const faixa = _formatarIntervaloSugestaoExtrator(sugestaoPeca);
     const faixaTxt = faixa ? ` (${faixa})` : '';
+    const rotuloOrigem = sugestaoPeca.origem === 'geral'
+        ? 'Peça Geral ativa'
+        : (sugestaoPeca.origem === 'favorito' ? 'Marcador ativo na página' : 'Peça detectada na página atual');
 
     if (sugestaoPeca.isPoloAmbiguo) {
-        badge.textContent = `📌 Peça detectada na página atual: ${sugestaoPeca.rotuloPeca}${faixaTxt} — escolha a parte abaixo.`;
+        const acao = sugestaoPeca.exigirTerceiroHint
+            ? 'escolha a parte ou utilize "Atos de Terceiros" abaixo.'
+            : 'escolha a parte abaixo.';
+        badge.textContent = `📌 ${rotuloOrigem}: ${sugestaoPeca.rotuloPeca}${faixaTxt} — ${acao}`;
         badge.classList.add('extrator-auto-detect-badge--ambiguous');
     } else {
-        badge.textContent = `✨ Peça detectada na página atual: ${sugestaoPeca.rotuloPeca}${faixaTxt} — confirme abaixo ou escolha outro documento.`;
+        const icone = sugestaoPeca.origem === 'favorito' ? '⭐' : '✨';
+        badge.textContent = `${icone} ${rotuloOrigem}: ${sugestaoPeca.rotuloPeca}${faixaTxt} — confirme abaixo ou escolha outro documento.`;
         badge.classList.add('extrator-auto-detect-badge--match');
     }
 
@@ -1347,7 +1358,8 @@ function exibirPopupClassificacao(tipo, conteudo) {
         const confPeca = window.DocCatalog.resolver(sugestaoPeca.docLabel);
         _renderizarEtapaPolo(confPeca, sugestaoPeca.docLabel, 'popup', {
             poloSugerido: sugestaoPeca.poloSugerido,
-            modoAutoDetectado: true
+            modoAutoDetectado: true,
+            nomeManualSugerido: sugestaoPeca.nomeManualSugerido || null
         });
         _atualizarBannerAutoDeteccaoPopup(sugestaoPeca);
     } else {
@@ -1416,16 +1428,13 @@ document.getElementById('seletor-topico').addEventListener('change', (e) => {
 
 // 1. HELPERS PUROS DE NORMALIZAÇÃO
 const _normalizarChaveComparacao = (texto) => {
+    if (window.JurisPecas && typeof JurisPecas.normalizarChaveSlug === 'function') {
+        return JurisPecas.normalizarChaveSlug(texto);
+    }
     return String(texto || '')
-        .trim()
-        .toLowerCase()
+        .trim().toLowerCase()
         .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-        .replace(/[^a-z0-9]+/g, '_')
-        .replace(/^_|_$/g, '');
-};
-
-const _gerarSlugSeguro = (texto) => {
-    return 'custom_' + _normalizarChaveComparacao(texto);
+        .replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
 };
 
 // 2. CONTROLE DE EVENTOS E ESTADO DA UI DO EXTRATOR
@@ -1434,8 +1443,10 @@ function _obterDocTipoSelecionadoExtrator() {
     if (!selectDoc) return null;
     if (selectDoc.value === 'custom') {
         const raw = document.getElementById('extrator-doc-custom')?.value.replace(/\s+/g, ' ').trim() || '';
-        const slugBase = _normalizarChaveComparacao(raw);
-        return (raw.length >= 3 && slugBase.length >= 2) ? ('custom_' + slugBase) : null;
+        if (raw.length < 3) return null;
+        return window.JurisPecas?.gerarDocTipoCustom
+            ? JurisPecas.gerarDocTipoCustom(raw)
+            : ((slug => slug.length >= 2 ? `custom_${slug}` : null)(_normalizarChaveComparacao(raw)));
     }
     return selectDoc.value;
 }
@@ -1531,18 +1542,21 @@ function _formatarIntervaloSugestaoExtrator(contextoPagina) {
 function _ehConflitoComPendencia(docTipoPendente, contextoPagina) {
     if (!docTipoPendente || !contextoPagina) return false;
     if (contextoPagina.docTipo) return contextoPagina.docTipo !== docTipoPendente;
-    if (contextoPagina.ambiguidade === 'recurso_ordinario') {
-        return !['recurso_autora', 'recurso_re', 'recurso_re2'].includes(docTipoPendente);
-    }
-    if (contextoPagina.ambiguidade === 'contestacao_extra') {
-        return !['contestacao', 'contestacao_re2'].includes(docTipoPendente);
-    }
-    return false;
+    const familias = {
+        recurso_ordinario: ['recurso_autora', 'recurso_re', 'recurso_re2'],
+        contestacao_extra: ['contestacao', 'contestacao_re2'],
+        contrarrazoes:     ['contrarrazões_autora', 'contrarrazões_re', 'contrarrazões_re2', 'contrarrazoes_autora', 'contrarrazoes_re', 'contrarrazoes_re2'],
+        impugnacao_laudo:  ['impugnacao_laudo_autora', 'impugnacao_laudo_re', 'impugnacao_laudo_re2'],
+        agravo_peticao:    ['agravo_peticao_exequente', 'agravo_peticao_executada', 'agravo_peticao_terceiro']
+    };
+    const grupo = familias[contextoPagina.ambiguidade];
+    return grupo ? !grupo.includes(docTipoPendente) : false;
 }
 
 function _limparBannerAutoDeteccaoExtrator() {
     const badge = document.getElementById('extrator-auto-detect-badge');
     const selectDoc = document.getElementById('extrator-doc-select');
+    const inputCustom = document.getElementById('extrator-doc-custom');
     const popup = document.getElementById('extrator-wizard-popup');
 
     if (badge) {
@@ -1550,9 +1564,8 @@ function _limparBannerAutoDeteccaoExtrator() {
         badge.textContent = '';
         badge.className = 'extrator-auto-detect-badge';
     }
-    if (selectDoc) {
-        selectDoc.classList.remove('is-auto-suggested', 'is-needs-selection');
-    }
+    if (selectDoc) selectDoc.classList.remove('is-auto-suggested', 'is-needs-selection');
+    if (inputCustom) inputCustom.classList.remove('is-auto-suggested');
     if (popup && popup.getAttribute('aria-describedby') === 'extrator-auto-detect-badge') {
         popup.removeAttribute('aria-describedby');
     }
@@ -1580,6 +1593,7 @@ function _atualizarBannerAutoDeteccaoExtrator(sugestao, contextoPagina) {
 
     const badge = document.getElementById('extrator-auto-detect-badge');
     const selectDoc = document.getElementById('extrator-doc-select');
+    const inputCustom = document.getElementById('extrator-doc-custom');
     const popup = document.getElementById('extrator-wizard-popup');
     if (!badge || !sugestao || !contextoPagina) return;
 
@@ -1587,16 +1601,24 @@ function _atualizarBannerAutoDeteccaoExtrator(sugestao, contextoPagina) {
     const faixaTxt = faixa ? ` (${faixa})` : '';
     let mensagem = '';
 
+    const msgsAmbiguidade = {
+        recurso_ordinario: `📌 Recurso Ordinário nesta página${faixaTxt} — selecione a parte (Autora, Ré 1 ou Ré 2).`,
+        contestacao_extra: `📌 Contestação nesta página${faixaTxt} — selecione a peça correspondente.`,
+        contrarrazoes:     `📌 Contrarrazões nesta página${faixaTxt} — selecione a parte (Autora, Ré 1 ou Ré 2).`,
+        impugnacao_laudo:  `📌 Impugnação ao Laudo nesta página${faixaTxt} — selecione a parte (Autora, Ré 1 ou Ré 2).`,
+        agravo_peticao:    `📌 Agravo de Petição nesta página${faixaTxt} — selecione a parte (Exequente, Executada ou Terceiro).`
+    };
+
     if (sugestao.origemSugestao === 'pagina' && contextoPagina.docTipo) {
-        mensagem = `✨ Peça sugerida pela página atual: ${contextoPagina.rotulo}${faixaTxt}.`;
+        const prefixo = contextoPagina.origem === 'favorito'
+            ? '⭐ Peça sugerida pelo marcador da página'
+            : (contextoPagina.origem === 'geral' ? '✨ Peça sugerida por Peças Gerais' : '✨ Peça sugerida pela página atual');
+        mensagem = `${prefixo}: ${contextoPagina.rotulo}${faixaTxt}.`;
         badge.classList.add('extrator-auto-detect-badge--match');
         if (selectDoc) selectDoc.classList.add('is-auto-suggested');
-    } else if (sugestao.origemSugestao !== 'pendencia' && contextoPagina.ambiguidade === 'recurso_ordinario') {
-        mensagem = `📌 Recurso Ordinário nesta página${faixaTxt} — selecione a parte (Autora, Ré 1 ou Ré 2).`;
-        badge.classList.add('extrator-auto-detect-badge--ambiguous');
-        if (selectDoc) selectDoc.classList.add('is-needs-selection');
-    } else if (sugestao.origemSugestao !== 'pendencia' && contextoPagina.ambiguidade === 'contestacao_extra') {
-        mensagem = `📌 Contestação nesta página${faixaTxt} — selecione a peça correspondente.`;
+        if (selectDoc?.value === 'custom' && inputCustom) inputCustom.classList.add('is-auto-suggested');
+    } else if (sugestao.origemSugestao !== 'pendencia' && msgsAmbiguidade[contextoPagina.ambiguidade]) {
+        mensagem = msgsAmbiguidade[contextoPagina.ambiguidade];
         badge.classList.add('extrator-auto-detect-badge--ambiguous');
         if (selectDoc) selectDoc.classList.add('is-needs-selection');
     } else if (sugestao.origemSugestao === 'pendencia' && _ehConflitoComPendencia(sugestao.docTipo, contextoPagina)) {
@@ -1606,7 +1628,6 @@ function _atualizarBannerAutoDeteccaoExtrator(sugestao, contextoPagina) {
     }
 
     if (!mensagem) return;
-
     badge.textContent = mensagem;
     badge.hidden = false;
     if (popup) popup.setAttribute('aria-describedby', 'extrator-auto-detect-badge');
@@ -1624,11 +1645,11 @@ function _aplicarSugestaoNoModalExtrator(paginaAlvo) {
         : null;
 
     const sugestao = window.GeneralPinsManager
-        ? GeneralPinsManager.consumirSugestaoProximaMarcacao(topicos, contextoPagina?.docTipo || null)
+        ? GeneralPinsManager.consumirSugestaoProximaMarcacao(topicos, contextoPagina?.docTipo || null, contextoPagina?.docLabel || null)
         : {
             destinoId: ultimoTopicoFallback,
             docTipo: contextoPagina?.docTipo || null,
-            docLabel: null,
+            docLabel: contextoPagina?.docLabel || null,
             fronteira: 'inicio',
             origemSugestao: contextoPagina?.docTipo ? 'pagina' : 'padrao',
             origemDestino: ultimoTopicoFallback ? 'ultimo_topico' : 'geral_fallback'
@@ -1663,8 +1684,9 @@ function _aplicarSugestaoNoModalExtrator(paginaAlvo) {
 
     if (selectDoc) {
         if (sugestao.docTipo) {
-            const existeOpcao = Array.from(selectDoc.options).some(opt => opt.value === sugestao.docTipo);
-            if (existeOpcao) {
+            const existeOpcaoPadrao = sugestao.docTipo !== 'custom' &&
+                Array.from(selectDoc.options).some(opt => opt.value === sugestao.docTipo);
+            if (existeOpcaoPadrao) {
                 selectDoc.value = sugestao.docTipo;
                 if (inputCustom) {
                     inputCustom.setAttribute('hidden', '');
@@ -1752,6 +1774,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (inputCustom) {
         inputCustom.addEventListener('input', () => {
+            inputCustom.classList.remove('is-auto-suggested');
             _recalcularFronteiraAutomaticaExtrator();
             _atualizarFeedbackTrechoExtrator();
         });
@@ -1818,11 +1841,14 @@ window.salvarMarcadorExtracao = function() {
     if (selectValue === 'custom') {
         const rawInput = document.getElementById('extrator-doc-custom')?.value.replace(/\s+/g, ' ').trim() || '';
         slugBaseCustom = _normalizarChaveComparacao(rawInput);
-        if (rawInput.length < 3 || slugBaseCustom.length < 2) {
+        const gerado = window.JurisPecas?.gerarDocTipoCustom
+            ? JurisPecas.gerarDocTipoCustom(rawInput)
+            : (slugBaseCustom.length >= 2 ? `custom_${slugBaseCustom}` : null);
+        if (rawInput.length < 3 || !gerado) {
             exibirToast('Digite um nome válido (mínimo 3 caracteres com letras ou números).', 'aviso');
             return;
         }
-        docTipo = 'custom_' + slugBaseCustom;
+        docTipo = gerado;
         docLabel = rawInput;
     }
 

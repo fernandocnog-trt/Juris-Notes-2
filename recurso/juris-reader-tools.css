@@ -1159,6 +1159,43 @@ body.modo-extrator-ativo #crop-overlay { display: block; cursor: crosshair; back
     box-shadow: 0 0 0 3px rgba(251, 192, 45, 0.55), 0 6px 18px rgba(26, 58, 92, 0.24);
 }
 
+/* Hub contextual pulsante na Estrela (Peças Gerais secundárias = Índigo | Favoritos = Âmbar).
+   Reutiliza @keyframes fab-piece-pulse-gpu de juris-core.css (compositor-only: transform + opacity). */
+.fab-btn.fab-favorito-hub.is-reading-piece {
+    --fab-pulse-color: #d97706;
+}
+
+.fab-btn.fab-favorito-hub.is-reading-piece::before {
+    content: '';
+    position: absolute;
+    inset: -3px;
+    border-radius: inherit;
+    border: 2px solid var(--fab-pulse-color, #d97706);
+    pointer-events: none;
+    will-change: transform, opacity;
+    animation: fab-piece-pulse-gpu 2.4s ease-out infinite;
+}
+
+.fab-btn.fab-favorito-hub.is-reading-piece.is-reading-geral {
+    --fab-pulse-color: #4f46e5;
+    border-color: #4f46e5;
+}
+
+.fab-btn.fab-favorito-hub.is-reading-piece.is-reading-geral:not(.has-bookmarks) {
+    color: #4338ca;
+    background-color: rgba(238, 242, 255, 0.96);
+}
+
+.fab-btn.fab-favorito-hub.is-reading-piece.is-reading-favorito {
+    --fab-pulse-color: #d97706;
+}
+
+/* Suprime o anel enquanto o painel de marcadores está aberto para evitar ruído visual */
+.fab-btn.fab-favorito-hub.is-panel-open.is-reading-piece::before {
+    animation: none;
+    opacity: 0;
+}
+
 .fab-favorito-badge {
     position: absolute;
     top: -4px;
@@ -1216,6 +1253,11 @@ body.modo-extrator-ativo #crop-overlay { display: block; cursor: crosshair; back
     visibility: hidden;
 }
 
+/* Vence o teto genérico de 260px pela ordem natural da cascata para acomodar nome da peça + intervalo */
+#fab-favorito[data-tooltip]::after {
+    max-width: min(300px, calc(100vw - 56px));
+}
+
 @media (prefers-reduced-motion: reduce) {
     .fab-btn.is-piece-inactive,
     .fab-btn.is-piece-active,
@@ -1230,6 +1272,13 @@ body.modo-extrator-ativo #crop-overlay { display: block; cursor: crosshair; back
     #btn-scroll-bottom[data-tooltip]::after,
     #fab-favorito[data-tooltip]::after {
         transform: none;
+    }
+
+    .fab-btn.fab-favorito-hub.is-reading-piece::before {
+        animation: none;
+        opacity: 0.78;
+        transform: scale(1.08);
+        will-change: auto;
     }
 }
 

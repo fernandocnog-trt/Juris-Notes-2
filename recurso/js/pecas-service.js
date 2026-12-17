@@ -1,5 +1,5 @@
 /* ================================================
-   pecas-service.js — v1.3.0
+   pecas-service.js — v1.4.0
    Serviço Puro de Domínio para Peças e Marcos de Extração (SSOT)
    Sem dependência de DOM ou Storage.
    ================================================ */
@@ -379,6 +379,253 @@ window.JurisPecas = (function () {
         return resultado;
     }
 
+    const DOC_TIPO_PARA_CLASSIFICACAO = Object.freeze({
+        inicial:                  Object.freeze({ docLabel: 'Petição Inicial',              fase: 2, poloSugerido: 'Parte Autora',    isPoloAmbiguo: false }),
+        impugnacao_contestacao:   Object.freeze({ docLabel: 'Impugnação à Contestação',     fase: 2, poloSugerido: 'Parte Autora',    isPoloAmbiguo: false }),
+        reconvencao:              Object.freeze({ docLabel: 'Reconvenção',                  fase: 2, poloSugerido: 'Parte Ré',        isPoloAmbiguo: false }),
+        defesa_reconvencao:       Object.freeze({ docLabel: 'Defesa à Reconvenção',         fase: 2, poloSugerido: 'Parte Autora',    isPoloAmbiguo: false }),
+        'contrarrazões_autora':   Object.freeze({ docLabel: 'Contrarrazões',                fase: 1, poloSugerido: 'Parte Autora',    isPoloAmbiguo: false }),
+        contrarrazoes_autora:     Object.freeze({ docLabel: 'Contrarrazões',                fase: 1, poloSugerido: 'Parte Autora',    isPoloAmbiguo: false }),
+        'contrarrazões_re':       Object.freeze({ docLabel: 'Contrarrazões',                fase: 1, poloSugerido: 'Parte Ré',        isPoloAmbiguo: false }),
+        contrarrazoes_re:         Object.freeze({ docLabel: 'Contrarrazões',                fase: 1, poloSugerido: 'Parte Ré',        isPoloAmbiguo: false }),
+        'contrarrazões_re2':      Object.freeze({ docLabel: 'Contrarrazões',                fase: 1, poloSugerido: 'Parte Ré',        isPoloAmbiguo: false }),
+        contrarrazoes_re2:        Object.freeze({ docLabel: 'Contrarrazões',                fase: 1, poloSugerido: 'Parte Ré',        isPoloAmbiguo: false }),
+        ata_audiencia:            Object.freeze({ docLabel: 'Ata de Audiência',             fase: 4, poloSugerido: null,              isPoloAmbiguo: true }),
+        laudo_pericial:           Object.freeze({ docLabel: 'Laudo Pericial',               fase: 4, poloSugerido: 'Perito',          isPoloAmbiguo: false }),
+        impugnacao_laudo_autora:  Object.freeze({ docLabel: 'Impugnação ao Laudo Pericial', fase: 4, poloSugerido: 'Parte Autora',    isPoloAmbiguo: false }),
+        impugnacao_laudo_re:      Object.freeze({ docLabel: 'Impugnação ao Laudo Pericial', fase: 4, poloSugerido: 'Parte Ré',        isPoloAmbiguo: false }),
+        impugnacao_laudo_re2:     Object.freeze({ docLabel: 'Impugnação ao Laudo Pericial', fase: 4, poloSugerido: 'Parte Ré',        isPoloAmbiguo: false }),
+        agravo_peticao_exequente: Object.freeze({ docLabel: 'Agravo de Petição',            fase: 1, poloSugerido: 'Parte Exequente', isPoloAmbiguo: false }),
+        agravo_peticao_executada: Object.freeze({ docLabel: 'Agravo de Petição',            fase: 1, poloSugerido: 'Parte Executada', isPoloAmbiguo: false }),
+        agravo_peticao_terceiro:  Object.freeze({ docLabel: 'Agravo de Petição',            fase: 1, poloSugerido: null,              isPoloAmbiguo: true, exigirTerceiroHint: true }),
+        contraminuta_agravo:      Object.freeze({ docLabel: 'Contraminuta (ao Agravo)',     fase: 1, poloSugerido: null,              isPoloAmbiguo: true })
+    });
+
+    /**
+     * SSOT de normalização de slug (preserva formato snake_case com '_' compatível com backups existentes
+     * e com JurisPecas.resolverNome()). Consumido por interaction-tools.js e pelo classificador léxico.
+     */
+    function normalizarChaveSlug(texto) {
+        return String(texto || '')
+            .trim()
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^a-z0-9]+/g, '_')
+            .replace(/^_|_$/g, '');
+    }
+
+    function gerarDocTipoCustom(texto) {
+        const slugBase = normalizarChaveSlug(texto);
+        return slugBase.length >= 2 ? `custom_${slugBase}` : null;
+    }
+
+    /**
+     * Normalização léxica para reconhecimento de texto livre: remove acentos e normaliza ordinais ª/º.
+     */
+    function _normalizarLexico(texto) {
+        return String(texto || '')
+            .replace(/ª/g, 'A')
+            .replace(/º/g, 'O')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toUpperCase()
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    function _detectarPoloLivre(norm) {
+        if (/\bEXEQUENTE\b/.test(norm)) return { chave: 'exequente', polo: 'Parte Exequente' };
+        if (/\bEXECUTAD[AO]S?\b/.test(norm)) return { chave: 'executada', polo: 'Parte Executada' };
+        if (/\bTERCEIR[AO]\b/.test(norm)) return { chave: 'terceiro', polo: null };
+        if (/\b(2A?\s*RE|RE\s*2|SEGUNDA\s*RE|2A?\s*RECLAMAD[AO]|RECLAMAD[AO]\s*2|2A?\s*RECORRENTE)\b/.test(norm)) {
+            return { chave: 're2', polo: 'Parte Ré' };
+        }
+        if (/\b(AUTOR[A]?|RECLAMANTE|PARTE\s+AUTORA|OBREIR[AO])\b/.test(norm)) {
+            return { chave: 'autora', polo: 'Parte Autora' };
+        }
+        if (/\b(1A?\s*RE|RE\s*1|PRIMEIRA\s*RE|RE|REU|RECLAMAD[AO]S?|PARTE\s+RE|EMPREGADOR[A]?|EMPRESA)\b/.test(norm)) {
+            return { chave: 're', polo: 'Parte Ré' };
+        }
+        return null;
+    }
+
+    function mapearDocTipoParaClassificacao(docTipo, docLabel = null) {
+        if (!docTipo) return null;
+        const chave = String(docTipo).trim();
+        if (DOC_TIPO_PARA_CLASSIFICACAO[chave]) {
+            return { ...DOC_TIPO_PARA_CLASSIFICACAO[chave], nomeManualSugerido: null };
+        }
+        if (chave.startsWith('custom_')) {
+            return {
+                docLabel: 'Documento (Prova Pré-constituída)',
+                fase: 4,
+                poloSugerido: null,
+                isPoloAmbiguo: false,
+                nomeManualSugerido: resolverNome(chave, docLabel)
+            };
+        }
+        return null;
+    }
+
+    const REGEX_ATO_PARTE_SOBRE_LAUDO = /\b(MANIFESTACAO|CIENCIA|CONCORDANCIA|DISCORDANCIA|QUESITOS|HONORARIOS)\b/;
+    const REGEX_AGRAVO_NAO_PETICAO    = /\b(INSTRUMENTO|REGIMENTAL|INTERNO|RETIDO)\b/;
+    const REGEX_NAO_DECISAO_JUDICIAL  = /\b(MANIFESTACAO|CIENCIA|RECURSO|CONTRARRAZOES|IMPUGNACAO|PETICAO)\b/;
+
+    /**
+     * Classificador léxico leve para nomes livres de Marcadores Favoritos.
+     * Blindado contra falsos positivos (Manifestação sobre Laudo, Agravo de Instrumento,
+     * Ata de Audiência Inicial) e com cobertura para peças primárias (evita rebaixamento Tier 3 > Tier 4).
+     */
+    function classificarNomeLivre(nomeOriginal) {
+        const textoOriginal = String(nomeOriginal || '').replace(/\s+/g, ' ').trim();
+        if (!textoOriginal) return null;
+
+        const norm = _normalizarLexico(textoOriginal);
+        const slugCustom = gerarDocTipoCustom(textoOriginal) || 'custom';
+        const res = (
+            docLabel, fase, poloSugerido, isPoloAmbiguo,
+            extratorDocTipo, extratorDocLabel = null, extratorAmbiguidade = null,
+            nomeManualSugerido = null, exigirTerceiroHint = false
+        ) => ({
+            docLabel, fase, poloSugerido, isPoloAmbiguo, nomeManualSugerido,
+            exigirTerceiroHint, extratorDocTipo, extratorDocLabel, extratorAmbiguidade
+        });
+
+        // 1. Impugnação ao Laudo (sempre antes de Impugnação genérica e de Laudo Pericial)
+        if (/\bIMPUGNACAO\b/.test(norm) && /\b(LAUDO|PERICI|PERICIAL)\b/.test(norm)) {
+            const p = _detectarPoloLivre(norm);
+            const mapa = { autora: 'impugnacao_laudo_autora', re: 'impugnacao_laudo_re', re2: 'impugnacao_laudo_re2' };
+            const dt = p && mapa[p.chave] ? mapa[p.chave] : null;
+            return res('Impugnação ao Laudo Pericial', 4, dt ? p.polo : null, !dt, dt, null, dt ? null : 'impugnacao_laudo');
+        }
+
+        // 2. Impugnação aos Cálculos (antes de Impugnação genérica)
+        if (/\bIMPUGNACAO\b/.test(norm) && /\bCALCULOS?\b/.test(norm)) {
+            return res('Impugnação aos Cálculos', 2, 'Parte Exequente', false, slugCustom, textoOriginal);
+        }
+
+        // 3. Defesa à Reconvenção (antes de Reconvenção)
+        if (/\b(DEFESA|CONTESTACAO|IMPUGNACAO|RESPOSTA)\b/.test(norm) && /\bRECONVENCAO\b/.test(norm)) {
+            return res('Defesa à Reconvenção', 2, 'Parte Autora', false, 'defesa_reconvencao');
+        }
+
+        // 4. Reconvenção
+        if (/\bRECONVENCAO\b/.test(norm)) {
+            return res('Reconvenção', 2, 'Parte Ré', false, 'reconvencao');
+        }
+
+        // 5. Impugnação à Contestação / Réplica
+        if (/\bREPLICA\b/.test(norm) || (/\bIMPUGNACAO\b/.test(norm) && /\b(CONTESTACAO|DEFESA|DOCUMENTOS)\b/.test(norm)) || /^IMPUGNACAO$/.test(norm)) {
+            return res('Impugnação à Contestação', 2, 'Parte Autora', false, 'impugnacao_contestacao');
+        }
+
+        // 6. Ata de Audiência (antes de Petição Inicial para blindar "Ata de Audiência Inicial")
+        if (/\bATA\b.*\bAUDIENCIA\b|\bAUDIENCIA\b.*\bATA\b|\bTERMO\s+DE\s+AUDIENCIA\b|\bATA\s+(DE\s+INSTRUCAO|UNA|INICIAL)\b/.test(norm)) {
+            return res('Ata de Audiência', 4, null, true, 'ata_audiencia');
+        }
+
+        // 7. Petição Inicial
+        if (/\b(PETICAO\s+INICIAL|EXORDIAL|PECA\s+DE\s+INGRESSO|INICIAL)\b/.test(norm) && !/\bAUDIENCIA\b/.test(norm)) {
+            return res('Petição Inicial', 2, 'Parte Autora', false, 'inicial');
+        }
+
+        // 8. Contrarrazões
+        if (/\bCONTRARRAZOES\b|\bCONTRA[\s-]*RAZOES\b/.test(norm)) {
+            const p = _detectarPoloLivre(norm);
+            const mapa = { autora: 'contrarrazões_autora', re: 'contrarrazões_re', re2: 'contrarrazões_re2' };
+            const dt = p && mapa[p.chave] ? mapa[p.chave] : null;
+            return res('Contrarrazões', 1, dt ? p.polo : null, !dt, dt, null, dt ? null : 'contrarrazoes');
+        }
+
+        // 9. Contraminuta (antes de Agravo para blindar "Contraminuta ao Agravo")
+        if (/\bCONTRAMINUTA\b|\bCONTRA[\s-]*MINUTA\b/.test(norm)) {
+            const p = _detectarPoloLivre(norm);
+            const poloExec = p && (p.chave === 'exequente' || p.chave === 'executada') ? p.polo : null;
+            return res('Contraminuta (ao Agravo)', 1, poloExec, !poloExec, 'contraminuta_agravo');
+        }
+
+        // 10. Agravo de Petição / Agravo (exclui Instrumento, Regimental, Interno e Retido)
+        if (/\bAGRAVO\b/.test(norm) && !REGEX_AGRAVO_NAO_PETICAO.test(norm)) {
+            const p = _detectarPoloLivre(norm);
+            let dt = null, polo = null, exigirTerc = false;
+            if (p && (p.chave === 'exequente' || p.chave === 'autora')) { dt = 'agravo_peticao_exequente'; polo = 'Parte Exequente'; }
+            else if (p && (p.chave === 'executada' || p.chave === 're' || p.chave === 're2')) { dt = 'agravo_peticao_executada'; polo = 'Parte Executada'; }
+            else if (p && p.chave === 'terceiro') { dt = 'agravo_peticao_terceiro'; exigirTerc = true; }
+            return res('Agravo de Petição', 1, polo, !polo, dt, null, dt ? null : 'agravo_peticao', null, exigirTerc);
+        }
+
+        // 11. Recurso Ordinário (neutraliza rebaixamento sobre Tier 4 e cobre PDFs sem sumário)
+        if (/\b(RECURSO\s+ORDINARIO|RO)\b/.test(norm)) {
+            const p = _detectarPoloLivre(norm);
+            const mapa = { autora: 'recurso_autora', re: 'recurso_re', re2: 'recurso_re2' };
+            const dt = p && mapa[p.chave] ? mapa[p.chave] : null;
+            return res('Recurso Ordinário', 1, dt ? p.polo : null, !dt, dt, null, dt ? null : 'recurso_ordinario');
+        }
+
+        // 12. Contestação (já após Impugnação à Contestação e Defesa à Reconvenção)
+        if (/\bCONTESTACAO\b/.test(norm)) {
+            const p = _detectarPoloLivre(norm);
+            const dt = p?.chave === 're2'
+                ? 'contestacao_re2'
+                : (/\b(1A?\s*RE|RE\s*1|PRIMEIRA\s*RE)\b/.test(norm) ? 'contestacao' : null);
+            return res('Contestação', 2, 'Parte Ré', false, dt, null, dt ? null : 'contestacao_extra');
+        }
+
+        // 13. Decisões Judiciais (Sentença, Acórdão, ED — blindado contra manifestações/recursos)
+        if (!REGEX_NAO_DECISAO_JUDICIAL.test(norm)) {
+            if (/\bDECISAO\b.*\bEMBARGOS\s+A\s+EXECUCAO\b/.test(norm)) {
+                return res('Decisão de Embargos à Execução', 3, 'Juízo', false, 'sentenca');
+            }
+            if (/\bSENTENCA\b.*\bLIQUIDACAO\b/.test(norm)) {
+                return res('Sentença de Liquidação', 3, 'Juízo', false, 'sentenca');
+            }
+            if (/\b(SENTENCA|DECISAO)\b.*\bEMBARGOS\b/.test(norm)) {
+                return res('Sentença de Embargos de Declaração', 3, 'Juízo', false, 'sentenca');
+            }
+            if (/\bACORDAO\b/.test(norm)) {
+                return res('Acórdão / Decisão TRT', 3, 'Juízo', false, 'sentenca');
+            }
+            if (/\bSENTENCA\b/.test(norm)) {
+                return res('Sentença', 3, 'Juízo', false, 'sentenca');
+            }
+        }
+
+        // 14. Laudo Complementar (antes de Laudo Pericial; exclui manifestações/ciência de parte)
+        if (!REGEX_ATO_PARTE_SOBRE_LAUDO.test(norm)
+            && ((/\bLAUDO\b/.test(norm) && /\b(COMPLEMENTAR|ESCLARECIMENT|ADITIVO|RETIFICADOR)\b/.test(norm))
+                || /\bESCLARECIMENTOS\s+(DO\s+)?PERIT/.test(norm))) {
+            return res('Laudo Complementar', 4, 'Perito', false, slugCustom, textoOriginal);
+        }
+
+        // 15. Laudo Pericial (exclui manifestações/ciência/quesitos/honorários)
+        if (!REGEX_ATO_PARTE_SOBRE_LAUDO.test(norm) && /\b(LAUDO|PERICIA)\b/.test(norm)) {
+            return res('Laudo Pericial', 4, 'Perito', false, 'laudo_pericial');
+        }
+
+        // 16. Documentos Frequentes (Fase 4 — neutros com sugestão destacada em "Sem indicar parte")
+        if (/\b(CCT|ACT|CONVENCAO\s+COLETIVA|ACORDO\s+COLETIVO|NORMA\s+COLETIVA)\b/.test(norm)) {
+            return res('CCT/ACT', 4, '', false, slugCustom, textoOriginal);
+        }
+        if (/\b(TRCT|TERMO\s+DE\s+RESCISAO|RESCISAO\s+CONTRATUAL)\b/.test(norm)) {
+            return res('TRCT', 4, '', false, slugCustom, textoOriginal);
+        }
+        if (/\b(CTPS|CARTEIRA\s+DE\s+TRABALHO)\b/.test(norm)) {
+            return res('CTPS', 4, '', false, slugCustom, textoOriginal);
+        }
+        if (/\b(HOLERITES?|CONTRACHEQUES?|CONTRA[\s-]*CHEQUES?|RECIBOS?\s+DE\s+PAGAMENTO|RECIBOS?\s+SALARIA|FICHAS?\s+FINANCEIRA)\b/.test(norm)) {
+            return res('Holerite', 4, '', false, slugCustom, textoOriginal);
+        }
+
+        // 17. Manifestações e atos de parte genéricos (ex.: "Manifestação sobre o Laudo", "Ciência do Laudo")
+        if (REGEX_ATO_PARTE_SOBRE_LAUDO.test(norm)) {
+            return res('Documento / Manifestação', 4, null, false, slugCustom, textoOriginal, null, textoOriginal);
+        }
+
+        // 18. Fallback para nomes livres (ex.: "Cartões de Ponto", "PPP", "Atestado Médico", "Agravo de Instrumento")
+        return res('Documento (Prova Pré-constituída)', 4, null, false, slugCustom, textoOriginal, null, textoOriginal);
+    }
+
     return {
         DOC_NOMES,
         resolverNome,
@@ -388,6 +635,10 @@ window.JurisPecas = (function () {
         obterMarcosEfetivos,
         classificarPapelMarco,
         resolverProximoSegmento,
-        formatarResumoFolhas
+        formatarResumoFolhas,
+        normalizarChaveSlug,
+        gerarDocTipoCustom,
+        mapearDocTipoParaClassificacao,
+        classificarNomeLivre
     };
 })();
