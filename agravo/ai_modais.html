@@ -1,8 +1,11 @@
 <!-- POPUP DE CLASSIFICAÇÃO -->
 <div id="classification-backdrop" class="juris-backdrop juris-backdrop--classification" aria-hidden="true"></div>
-<div id="classification-popup" role="dialog" aria-modal="true" aria-label="Classificar Anotação">
+<div id="classification-popup" role="dialog" aria-modal="true" aria-label="Classificar Anotação" tabindex="-1">
     <div id="popup-topic-color-feedback" style="height: 0; border-radius: 4px 4px 0 0; transition: height 0.2s, background-color 0.2s;"></div>
-    <p class="popup-label" style="margin-top: 8px;">Tópico de Destino:</p>
+    <p class="popup-label extrator-destino-label-row" style="margin-top: 8px;">
+        <span>Tópico de Destino:</span>
+        <span id="popup-destino-hint" class="extrator-label-hint" hidden></span>
+    </p>
     <select id="seletor-topico" class="topic-select">
         <option value="">Selecione o Tópico...</option>
     </select>
@@ -52,6 +55,11 @@
             <option value="adequacao">Adequação</option>
         </select>
         <input type="number" id="input-ideia-popup" class="topic-select" style="display:none; margin-top:6px;" placeholder="Nº da Ideia (ex: 1)" min="1">
+    </div>
+
+    <!-- Zona unificada de feedback da peça detectada (colapsa automaticamente quando oculta) -->
+    <div class="extrator-feedback-zone">
+        <div id="popup-auto-detect-badge" class="extrator-auto-detect-badge" role="note" hidden></div>
     </div>
 
     <div id="popup-step-doc">

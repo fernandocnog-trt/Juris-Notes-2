@@ -557,12 +557,134 @@ function processarAgrupamento(topicoId, inputId) {
     return null;
 }
 
+function _renderizarEtapaPolo(conf, docLabel, context, opts = {}) {
+    const { polo = null, poloSugerido = null, modoAutoDetectado = false } = opts;
+
+    _docSelecionado = docLabel;
+    _isWizardContext = (context === 'wizard');
+
+    const targetDocText = context === 'popup' ? 'popup-doc-selecionado' : 'wizard-doc-selecionado';
+    const targetContainer = context === 'popup' ? 'popup-polo-buttons-container' : 'wizard-polo-buttons-container';
+
+    document.getElementById(targetDocText).innerText = docLabel;
+
+    const escapar = (s) => (window.TopicsManager?.escaparHTML ? TopicsManager.escaparHTML(s) : String(s || ''));
+
+    const montarBotaoPolo = (chave) => {
+        const poloConf = window.DocCatalog.POLO_CONFIG[chave];
+        if (!poloConf) return '';
+        const rotuloVisivel = poloConf.textoBotao || poloConf.label;
+        const valorPolo = poloConf.label.replace(/'/g, "\\'");
+        const dicaIA = escapar(window.DocCatalog.descreverLeituraIA(conf, chave));
+        const ehSugerido = Boolean(poloSugerido && poloConf.label === poloSugerido);
+        const classeSugerido = ehSugerido ? ' is-polo-sugerido' : '';
+        const seloSugerido = ehSugerido ? '<span class="polo-sugerido-pill">Sugerido</span>' : '';
+
+        return `<button type="button" class="chip-btn ${poloConf.classeChip}${classeSugerido}" title="${dicaIA}" onclick="confirmarPolo('${valorPolo}', event)">${poloConf.icone} ${escapar(rotuloVisivel)}${seloSugerido}</button>`;
+    };
+
+    let chavesPolo;
+    if (Array.isArray(conf?.polosDisponiveis) && conf.polosDisponiveis.length > 0) {
+        chavesPolo = conf.polosDisponiveis;
+    } else if (conf && conf.tipo === 'auto' && conf.polo) {
+        // Suporta abertura assistida para peças de polo único no AI (Agravo, Trancado, Denegatória, Acórdão)
+        const poloAuto = window.DocCatalog.resolverPolo(conf.polo);
+        chavesPolo = poloAuto ? [poloAuto.chave] : ['autoraAgravante', 'reAgravada'];
+    } else if (polo === 'FLEX') {
+        chavesPolo = ['autoraAgravante', 'reAgravada', 'exequente', 'executada', 'secretaria', 'neutro'];
+    } else if (conf && conf.isExecucao) {
+        chavesPolo = ['exequente', 'executada', 'juizoTribunal', 'auxiliar'];
+    } else {
+        chavesPolo = ['autoraAgravante', 'reAgravada'];
+    }
+
+    let htmlBotoes = '';
+
+    // 1. Campo opcional de nome manual inline (substitui window.prompt bloqueante)
+    if (conf && conf.permiteNomeManual) {
+        _atualizarDatalistDocsManuais();
+        const labelSeguro = escapar(docLabel);
+        htmlBotoes += `
+            <div class="custom-doc-name-box">
+                <label class="popup-label" for="input-doc-manual-${context}">Documento específico (opcional):</label>
+                <input type="text"
+                       id="input-doc-manual-${context}"
+                       class="topic-select"
+                       list="datalist-docs-manuais"
+                       maxlength="60"
+                       placeholder="Ex: Apólice de Seguro Garantia, Certidão de Indisponibilidade, Comprovante PIX...">
+                <span class="custom-doc-name-hint">Deixe vazio para manter "${labelSeguro}". Depois, escolha a origem abaixo.</span>
+            </div>`;
+    }
+
+    // 2. Grade responsiva de botões rápidos de origem/parte
+    const botoesGridHtml = chavesPolo.map(montarBotaoPolo).filter(Boolean).join('');
+    htmlBotoes += `<div class="polo-buttons-grid">${botoesGridHtml}</div>`;
+
+    // 3. Bloco de Atos de Terceiros (omitido em decisões oficiais para manter o fluxo limpo)
+    const exibirAtosTerceiros = !(modoAutoDetectado && conf?.natureza === 'decisao_recorrida');
+    if (exibirAtosTerceiros) {
+        htmlBotoes += `
+            <div style="display:flex; flex-direction:column; gap:6px; margin-top:4px; padding-top:8px; border-top:1px dashed #cbd5e1;">
+                <p class="popup-label" style="margin:0;">Atos de Terceiros (Opcional):</p>
+                <div style="display:flex; gap:6px;">
+                    <input type="text" id="input-terceiro-desc-${context}" class="topic-select" placeholder="Ex: Cartório, Banco, Seguradora, Leiloeiro..." style="flex:1;">
+                    <button type="button" class="chip-btn" onclick="confirmarTerceiro('${context}', event)" style="width:auto; padding:0 12px; background:#f1f5f9; color:#475569; border:1px solid #cbd5e1;">✔ Salvar</button>
+                </div>
+            </div>`;
+    }
+
+    // 4. Rodapé de navegação
+    if (context === 'popup') {
+        const labelVoltar = modoAutoDetectado ? '← Outro documento' : '← Voltar';
+        htmlBotoes += `
+            <div class="popup-polo-footer-actions">
+                <button type="button" class="chip-btn chip-cancelar" onclick="voltarParaDocumentos('popup', event)">${labelVoltar}</button>
+                <button type="button" class="chip-btn chip-cancelar" onclick="fecharPopupClassificacao()">✕ Cancelar</button>
+            </div>`;
+    } else {
+        htmlBotoes += `<div class="wizard-actions" style="margin-top: 4px;"><button type="button" class="chip-btn chip-cancelar" onclick="voltarParaDocumentos('wizard', event)">← Voltar</button></div>`;
+    }
+
+    const containerEl = document.getElementById(targetContainer);
+    containerEl.innerHTML = htmlBotoes;
+
+    const manualInput = document.getElementById(`input-doc-manual-${context}`);
+    if (manualInput) {
+        if (context === 'wizard' && _wizardNomeManualPendente) {
+            manualInput.value = _wizardNomeManualPendente;
+            _wizardNomeManualPendente = '';
+        }
+        manualInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                const primeiroBotaoPolo = containerEl.querySelector('.chip-btn:not(.chip-cancelar)');
+                if (primeiroBotaoPolo) primeiroBotaoPolo.focus();
+            }
+        });
+        requestAnimationFrame(() => manualInput.focus());
+    }
+
+    const terceiroInput = document.getElementById(`input-terceiro-desc-${context}`);
+    if (terceiroInput) {
+        terceiroInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                confirmarTerceiro(context, e);
+            }
+        });
+    }
+
+    document.getElementById(`${context}-step-doc`).style.display = 'none';
+    document.getElementById(`${context}-step-polo`).style.display = 'block';
+}
+
 function selecionarDocumento(docLabel, polo, context) {
     const topicoId = context === 'popup' ? document.getElementById('seletor-topico').value : _wizardTopicoSelecionado;
     if (!topicoId) { exibirToast('Selecione o tópico de destino primeiro.', 'aviso'); return; }
 
     const inputId = context === 'popup' ? 'input-ideia-popup' : 'input-ideia-wizard';
-    
+
     // Validação preventiva (fail-fast): bloqueia avanço se "Agrupar" já estiver marcado com valor inválido.
     // O valor NÃO é salvo em cache para permitir alterações de modo na etapa seguinte (polo).
     const validacaoPrevia = processarAgrupamento(topicoId, inputId);
@@ -577,6 +699,7 @@ function selecionarDocumento(docLabel, polo, context) {
         const vicio = vicioEl ? vicioEl.value : '';
         if (!vicio) {
             exibirToast('Por favor, classifique o Vício Alegado antes de prosseguir.', 'erro');
+            if (vicioEl) vicioEl.focus();
             return; // Bloqueia fluxo
         }
         _wizardVicioSelecionado = vicio;
@@ -586,110 +709,59 @@ function selecionarDocumento(docLabel, polo, context) {
     const abrirEtapaPolo = (polo === 'DUAL' || polo === 'FLEX' || (conf && conf.tipo === 'dual'));
 
     if (abrirEtapaPolo) {
-        _docSelecionado = docLabel;
-        _isWizardContext = (context === 'wizard');
-
-        const targetDocText = context === 'popup' ? 'popup-doc-selecionado' : 'wizard-doc-selecionado';
-        const targetContainer = context === 'popup' ? 'popup-polo-buttons-container' : 'wizard-polo-buttons-container';
-
-        document.getElementById(targetDocText).innerText = docLabel;
-
-        const escapar = (s) => (window.TopicsManager?.escaparHTML ? TopicsManager.escaparHTML(s) : String(s || ''));
-
-        const montarBotaoPolo = (chave) => {
-            const poloConf = window.DocCatalog.POLO_CONFIG[chave];
-            if (!poloConf) return '';
-            const rotuloVisivel = poloConf.textoBotao || poloConf.label;
-            const valorPolo = poloConf.label.replace(/'/g, "\\'");
-            const dicaIA = escapar(window.DocCatalog.descreverLeituraIA(conf, chave));
-            return `<button type="button" class="chip-btn ${poloConf.classeChip}" title="${dicaIA}" onclick="confirmarPolo('${valorPolo}', event)">${poloConf.icone} ${escapar(rotuloVisivel)}</button>`;
-        };
-
-        let chavesPolo;
-        if (Array.isArray(conf?.polosDisponiveis) && conf.polosDisponiveis.length > 0) {
-            chavesPolo = conf.polosDisponiveis;
-        } else if (polo === 'FLEX') {
-            chavesPolo = ['autoraAgravante', 'reAgravada', 'exequente', 'executada', 'secretaria', 'neutro'];
-        } else if (conf && conf.isExecucao) {
-            chavesPolo = ['exequente', 'executada', 'juizoTribunal', 'auxiliar'];
-        } else {
-            chavesPolo = ['autoraAgravante', 'reAgravada'];
-        }
-
-        let htmlBotoes = '';
-
-        // 1. Campo opcional de nome manual inline (substitui window.prompt bloqueante)
-        if (conf && conf.permiteNomeManual) {
-            _atualizarDatalistDocsManuais();
-            const labelSeguro = escapar(docLabel);
-            htmlBotoes += `
-                <div class="custom-doc-name-box">
-                    <label class="popup-label" for="input-doc-manual-${context}">Documento específico (opcional):</label>
-                    <input type="text"
-                           id="input-doc-manual-${context}"
-                           class="topic-select"
-                           list="datalist-docs-manuais"
-                           maxlength="60"
-                           placeholder="Ex: Apólice de Seguro Garantia, Certidão de Indisponibilidade, Comprovante PIX...">
-                    <span class="custom-doc-name-hint">Deixe vazio para manter "${labelSeguro}". Depois, escolha a origem abaixo.</span>
-                </div>`;
-        }
-
-        // 2. Grade responsiva de botões rápidos de origem/parte
-        const botoesGridHtml = chavesPolo.map(montarBotaoPolo).filter(Boolean).join('');
-        htmlBotoes += `<div class="polo-buttons-grid">${botoesGridHtml}</div>`;
-
-        // 3. Bloco de Atos de Terceiros (Opcional)
-        htmlBotoes += `
-            <div style="display:flex; flex-direction:column; gap:6px; margin-top:4px; padding-top:8px; border-top:1px dashed #cbd5e1;">
-                <p class="popup-label" style="margin:0;">Atos de Terceiros (Opcional):</p>
-                <div style="display:flex; gap:6px;">
-                    <input type="text" id="input-terceiro-desc-${context}" class="topic-select" placeholder="Ex: Cartório, Banco, Seguradora, Leiloeiro..." style="flex:1;">
-                    <button type="button" class="chip-btn" onclick="confirmarTerceiro('${context}', event)" style="width:auto; padding:0 12px; background:#f1f5f9; color:#475569; border:1px solid #cbd5e1;">✔ Salvar</button>
-                </div>
-            </div>`;
-
-        // 4. Botão Voltar (preservado para ambos os contextos)
-        if (context === 'popup') {
-            htmlBotoes += `<button type="button" class="chip-btn chip-cancelar" onclick="voltarParaDocumentos('popup', event)" style="margin-top: 4px;">← Voltar</button>`;
-        } else {
-            htmlBotoes += `<div class="wizard-actions" style="margin-top: 4px;"><button type="button" class="chip-btn chip-cancelar" onclick="voltarParaDocumentos('wizard', event)">← Voltar</button></div>`;
-        }
-
-        const containerEl = document.getElementById(targetContainer);
-        containerEl.innerHTML = htmlBotoes;
-
-        const manualInput = document.getElementById(`input-doc-manual-${context}`);
-        if (manualInput) {
-            if (context === 'wizard' && _wizardNomeManualPendente) {
-                manualInput.value = _wizardNomeManualPendente;
-                _wizardNomeManualPendente = '';
-            }
-            manualInput.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    const primeiroBotaoPolo = containerEl.querySelector('.chip-btn:not(.chip-cancelar)');
-                    if (primeiroBotaoPolo) primeiroBotaoPolo.focus();
-                }
-            });
-            requestAnimationFrame(() => manualInput.focus());
-        }
-
-        const terceiroInput = document.getElementById(`input-terceiro-desc-${context}`);
-        if (terceiroInput) {
-            terceiroInput.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    confirmarTerceiro(context, e);
-                }
-            });
-        }
-
-        document.getElementById(`${context}-step-doc`).style.display = 'none';
-        document.getElementById(`${context}-step-polo`).style.display = 'block';
+        if (context === 'popup') _limparBannerAutoDeteccaoPopup();
+        _renderizarEtapaPolo(conf, docLabel, context, { polo, poloSugerido: null, modoAutoDetectado: false });
     } else {
         executarSalvamento(docLabel, polo, topicoId, context);
     }
+}
+
+function _sincronizarVicioPopupPorTopico(topicoId) {
+    const vicioSelect = document.getElementById('vicio-popup-select');
+    if (!vicioSelect) return;
+    const topico = topicos.find(t => t.id === topicoId);
+    const obicePadrao = topico ? (topico.tipoObice || topico.vicio || '') : '';
+    const existeOpcao = Boolean(obicePadrao) && Array.from(vicioSelect.options).some(opt => opt.value === obicePadrao);
+    vicioSelect.value = existeOpcao ? obicePadrao : '';
+}
+
+function _limparBannerAutoDeteccaoPopup() {
+    const badge = document.getElementById('popup-auto-detect-badge');
+    const popup = document.getElementById('classification-popup');
+
+    if (badge) {
+        badge.hidden = true;
+        badge.textContent = '';
+        badge.className = 'extrator-auto-detect-badge';
+    }
+    if (popup && popup.getAttribute('aria-describedby') === 'popup-auto-detect-badge') {
+        popup.removeAttribute('aria-describedby');
+    }
+}
+
+function _atualizarBannerAutoDeteccaoPopup(sugestaoPeca) {
+    _limparBannerAutoDeteccaoPopup();
+
+    const badge = document.getElementById('popup-auto-detect-badge');
+    const popup = document.getElementById('classification-popup');
+    if (!badge || !sugestaoPeca) return;
+
+    const faixa = _formatarIntervaloSugestaoExtrator(sugestaoPeca);
+    const faixaTxt = faixa ? ` (${faixa})` : '';
+
+    if (sugestaoPeca.abrirEtapaPolo === false) {
+        badge.textContent = `📌 Peça detectada na página atual: ${sugestaoPeca.rotuloPeca}${faixaTxt} — selecione o tipo de decisão abaixo.`;
+        badge.classList.add('extrator-auto-detect-badge--ambiguous');
+    } else if (sugestaoPeca.isPoloAmbiguo) {
+        badge.textContent = `📌 Peça detectada na página atual: ${sugestaoPeca.rotuloPeca}${faixaTxt} — escolha a parte abaixo.`;
+        badge.classList.add('extrator-auto-detect-badge--ambiguous');
+    } else {
+        badge.textContent = `✨ Peça detectada na página atual: ${sugestaoPeca.rotuloPeca}${faixaTxt} — confirme abaixo ou escolha outro documento.`;
+        badge.classList.add('extrator-auto-detect-badge--match');
+    }
+
+    badge.hidden = false;
+    if (popup) popup.setAttribute('aria-describedby', 'popup-auto-detect-badge');
 }
 
 function confirmarPolo(polo, event) {
@@ -714,10 +786,13 @@ function confirmarTerceiro(context, event) {
 
 function voltarParaDocumentos(context, event) {
     if (event) event.stopPropagation();
+    const manualInput = document.getElementById(`input-doc-manual-${context}`);
+    if (manualInput) manualInput.value = '';
+    if (context === 'wizard') _wizardNomeManualPendente = '';
+    if (context === 'popup') _limparBannerAutoDeteccaoPopup();
     document.getElementById(`${context}-step-polo`).style.display = 'none';
     document.getElementById(`${context}-step-doc`).style.display = 'block';
     _docSelecionado = null;
-    if (context === 'wizard') _wizardNomeManualPendente = '';
 }
 
 function executarSalvamento(docLabel, polo, topicoId, context) {
@@ -741,6 +816,7 @@ function executarSalvamento(docLabel, polo, topicoId, context) {
         const vicio = vicioEl ? vicioEl.value : '';
         if (!vicio) {
             exibirToast('Por favor, classifique o Vício Alegado antes de prosseguir.', 'erro');
+            if (vicioEl) vicioEl.focus();
             return;
         }
         _wizardVicioSelecionado = vicio;
@@ -1104,7 +1180,7 @@ function fecharPopupClassificacao(ctx = {}) {
     const stepDoc = document.getElementById('popup-step-doc');
     if (stepPolo) stepPolo.style.display = 'none';
     if (stepDoc) stepDoc.style.display = 'block';
-    
+
     // LIMPEZA DE ESTADO DE COMPONENTES (incondicional, incluindo campo de Óbice exclusivo do AI)
     const inputIdeia = document.getElementById('input-ideia-popup');
     if (inputIdeia) inputIdeia.value = '';
@@ -1114,6 +1190,13 @@ function fecharPopupClassificacao(ctx = {}) {
     const poloBoxPopup = document.getElementById('popup-polo-buttons-container');
     if (poloBoxPopup) poloBoxPopup.innerHTML = '';
     _docSelecionado = null;
+
+    _limparBannerAutoDeteccaoPopup();
+    const destinoHint = document.getElementById('popup-destino-hint');
+    if (destinoHint) {
+        destinoHint.textContent = '';
+        destinoHint.hidden = true;
+    }
 
     const previewBox = document.getElementById('popup-text-preview-box');
     const previewEditor = document.getElementById('popup-texto-capturado-input');
@@ -1132,15 +1215,15 @@ function fecharPopupClassificacao(ctx = {}) {
     }
     pendingTipo = null;
     pendingConteudo = null;
-    
+
     // Limpa o estado global geométrico com segurança
     if (typeof _tempHighlightState !== 'undefined') {
         _tempHighlightState.rects = null;
         _tempHighlightState.paginaFisica = null;
     }
-    
+
     if (window.getSelection) window.getSelection().removeAllRanges();
-    
+
     const header = document.getElementById('popup-topic-color-feedback');
     if (header) header.style.height = '0';
 
@@ -1193,23 +1276,70 @@ function exibirPopupClassificacao(tipo, conteudo) {
         }
     }
 
-    const ultimoTopicoValido = topicos.some(t => t.id === _ultimoTopicoUsadoId) ? _ultimoTopicoUsadoId : null;
+    // Contrato alinhado ao Alfinete: sugere sempre a aba mais à esquerda (topicos[length - 1]).
+    // Nota: _ultimoTopicoUsadoId segue preservado para o Wizard de Recorte de Imagem.
+    const topicoMaisAEsquerdaId = topicos[topicos.length - 1]?.id || null;
+    const destinoHint = document.getElementById('popup-destino-hint');
+    if (destinoHint) {
+        if (topicoMaisAEsquerdaId) {
+            destinoHint.textContent = '(aba mais à esquerda)';
+            destinoHint.hidden = false;
+        } else {
+            destinoHint.textContent = '';
+            destinoHint.hidden = true;
+        }
+    }
 
     document.getElementById('agrupamento-popup-box').style.display = 'none';
     document.querySelector('input[name="modo_agrupar_popup"][value="nova"]').checked = true;
     toggleAgruparPopup();
 
-    DropdownManager.renderizar('seletor-topico', topicos, ultimoTopicoValido);
+    DropdownManager.renderizar('seletor-topico', topicos, topicoMaisAEsquerdaId, () => {
+        if (destinoHint) {
+            destinoHint.textContent = '';
+            destinoHint.hidden = true;
+        }
+    });
 
-    // Dispara 'change' explicitamente para sincronizar #agrupamento-popup-box e #popup-topic-color-feedback
+    // Dispara 'change' explicitamente para sincronizar agrupamento, cor e #vicio-popup-select
     const selectTopico = document.getElementById('seletor-topico');
     if (selectTopico) {
         selectTopico.dispatchEvent(new Event('change'));
     }
 
+    // Usa a página real da seleção (inclusive Captura Composta), com fallback para página visível
+    const paginaAlvo = (typeof _tempHighlightState !== 'undefined' && Number.isInteger(_tempHighlightState.paginaFisica))
+        ? _tempHighlightState.paginaFisica
+        : (window.PdfEngine ? PdfEngine.getCurrentPage() : null);
+
+    const sugestaoPeca = (tipo === 'texto' && window.PecaContextManager && typeof PecaContextManager.obterSugestaoClassificacaoParaPagina === 'function')
+        ? PecaContextManager.obterSugestaoClassificacaoParaPagina(paginaAlvo)
+        : null;
+
+    // Renderiza as fases deixando pré-ativada a fase correspondente (facilita o "← Outro documento")
     renderizarFasesModais('popup');
     const tabsPopup = document.getElementById('popup-phase-tabs');
-    if (tabsPopup && tabsPopup.firstElementChild) tabsPopup.firstElementChild.click();
+    const faseInicial = sugestaoPeca ? sugestaoPeca.fase : 1;
+    const tabAlvo = tabsPopup?.children?.[faseInicial - 1] || tabsPopup?.firstElementChild;
+    if (tabAlvo) tabAlvo.click();
+
+    if (sugestaoPeca && sugestaoPeca.abrirEtapaPolo !== false && sugestaoPeca.docLabel) {
+        const confPeca = window.DocCatalog.resolver(sugestaoPeca.docLabel);
+        _renderizarEtapaPolo(confPeca, sugestaoPeca.docLabel, 'popup', {
+            polo: sugestaoPeca.poloSugerido,
+            poloSugerido: sugestaoPeca.poloSugerido,
+            modoAutoDetectado: true
+        });
+        _atualizarBannerAutoDeteccaoPopup(sugestaoPeca);
+    } else if (sugestaoPeca) {
+        document.getElementById('popup-step-polo').style.display = 'none';
+        document.getElementById('popup-step-doc').style.display = 'block';
+        _atualizarBannerAutoDeteccaoPopup(sugestaoPeca);
+    } else {
+        _limparBannerAutoDeteccaoPopup();
+        document.getElementById('popup-step-polo').style.display = 'none';
+        document.getElementById('popup-step-doc').style.display = 'block';
+    }
 
     const popup = document.getElementById('classification-popup');
     popup.style.display = 'flex';
@@ -1227,7 +1357,8 @@ function exibirPopupClassificacao(tipo, conteudo) {
             backdropEl: '#classification-backdrop',
             modalEl: popup,
             displayMode: 'class',
-            initialFocus: () => (tipo === 'imagem' ? txtArea : (popup.querySelector('.jcs-trigger') || popup)),
+            // Foco no contêiner do diálogo (compatível com ai_juris-backdrop.js) evita salvamento acidental por Enter
+            initialFocus: () => (tipo === 'imagem' ? txtArea : popup),
             onClose: (ctx) => fecharPopupClassificacao(ctx)
         });
     } else if (tipo === 'imagem') {
@@ -1236,14 +1367,23 @@ function exibirPopupClassificacao(tipo, conteudo) {
 }
 
 document.getElementById('seletor-topico').addEventListener('change', (e) => {
-    // 1. Controla exibição do agrupamento
+    if (e.isTrusted) {
+        const destinoHint = document.getElementById('popup-destino-hint');
+        if (destinoHint) {
+            destinoHint.textContent = '';
+            destinoHint.hidden = true;
+        }
+    }
+
+    // 1. Controla exibição do agrupamento e sincroniza o Óbice/Pressuposto padrão do tópico AI
     const box = document.getElementById('agrupamento-popup-box');
     box.style.display = e.target.value ? 'flex' : 'none';
-    
+    _sincronizarVicioPopupPorTopico(e.target.value);
+
     // 2. Controla o feedback visual de cor desacoplado (lê data-cor injetado na option)
     const header = document.getElementById('popup-topic-color-feedback');
     const selectedOpt = e.target.options[e.target.selectedIndex];
-    
+
     if (e.target.value && selectedOpt.dataset.cor) {
         header.style.backgroundColor = selectedOpt.dataset.cor;
         header.style.height = '6px';
