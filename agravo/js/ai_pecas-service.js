@@ -1,5 +1,5 @@
 /* ================================================
-   ai_pecas-service.js — v1.3.0 (Agravo de Instrumento)
+   ai_pecas-service.js — v1.4.0 (Agravo de Instrumento)
    Serviço Puro de Domínio para Peças e Marcos de Extração (SSOT)
    Sem dependência de DOM ou Storage.
    ================================================ */
@@ -384,6 +384,244 @@ window.JurisPecas = (function () {
         return resultado;
     }
 
+    const DOC_TIPO_PARA_CLASSIFICACAO = Object.freeze({
+        decisao_originaria:       Object.freeze({ docLabel: null,                                   fase: 3, poloSugerido: null,                  isPoloAmbiguo: true,  abrirEtapaPolo: false }),
+        'contrarrazões_autora':   Object.freeze({ docLabel: 'Contraminuta ao Agravo',               fase: 1, poloSugerido: 'Agravado',            isPoloAmbiguo: false, abrirEtapaPolo: true }),
+        contrarrazoes_autora:     Object.freeze({ docLabel: 'Contraminuta ao Agravo',               fase: 1, poloSugerido: 'Agravado',            isPoloAmbiguo: false, abrirEtapaPolo: true }),
+        'contrarrazões_re':       Object.freeze({ docLabel: 'Contraminuta ao Agravo',               fase: 1, poloSugerido: 'Agravado',            isPoloAmbiguo: false, abrirEtapaPolo: true }),
+        contrarrazoes_re:         Object.freeze({ docLabel: 'Contraminuta ao Agravo',               fase: 1, poloSugerido: 'Agravado',            isPoloAmbiguo: false, abrirEtapaPolo: true }),
+        'contrarrazões_re2':      Object.freeze({ docLabel: 'Contraminuta ao Agravo',               fase: 1, poloSugerido: 'Agravado',            isPoloAmbiguo: false, abrirEtapaPolo: true }),
+        contrarrazoes_re2:        Object.freeze({ docLabel: 'Contraminuta ao Agravo',               fase: 1, poloSugerido: 'Agravado',            isPoloAmbiguo: false, abrirEtapaPolo: true }),
+        contraminuta_agravo:      Object.freeze({ docLabel: 'Contraminuta ao Agravo',               fase: 1, poloSugerido: 'Agravado',            isPoloAmbiguo: false, abrirEtapaPolo: true }),
+        inicial:                  Object.freeze({ docLabel: 'Recurso Ordinário (Trancado)',         fase: 2, poloSugerido: 'Agravante',           isPoloAmbiguo: false, abrirEtapaPolo: true }),
+        agravo_peticao_trancado:  Object.freeze({ docLabel: 'Agravo de Petição (Trancado)',         fase: 2, poloSugerido: 'Agravante',           isPoloAmbiguo: false, abrirEtapaPolo: true }),
+        agravo_peticao_exequente: Object.freeze({ docLabel: 'Agravo de Petição (Trancado)',         fase: 2, poloSugerido: 'Agravante',           isPoloAmbiguo: false, abrirEtapaPolo: true }),
+        agravo_peticao_executada: Object.freeze({ docLabel: 'Agravo de Petição (Trancado)',         fase: 2, poloSugerido: 'Agravante',           isPoloAmbiguo: false, abrirEtapaPolo: true }),
+        agravo_peticao_terceiro:  Object.freeze({ docLabel: 'Agravo de Petição (Trancado)',         fase: 2, poloSugerido: null,                  isPoloAmbiguo: true,  abrirEtapaPolo: true, exigirTerceiroHint: true }),
+        embargos_declaracao:      Object.freeze({ docLabel: 'Prova Documental Genérica',            fase: 4, poloSugerido: null,                  isPoloAmbiguo: true,  abrirEtapaPolo: true, nomeManualSugerido: 'Embargos de Declaração' }),
+        certidao_intimacao:       Object.freeze({ docLabel: 'Certidão de Intimação/Prazo',          fase: 4, poloSugerido: 'Secretaria',          isPoloAmbiguo: false, abrirEtapaPolo: true }),
+        guia_preparo:             Object.freeze({ docLabel: 'Guia de Recolhimento (Custas/GFIP)',   fase: 4, poloSugerido: 'Agravante',           isPoloAmbiguo: false, abrirEtapaPolo: true }),
+        comprovante_bancario:     Object.freeze({ docLabel: 'Comprovante Bancário',                 fase: 4, poloSugerido: 'Agravante',           isPoloAmbiguo: false, abrirEtapaPolo: true }),
+        procuracao_mandato:       Object.freeze({ docLabel: 'Procuração / Substabelecimento',       fase: 4, poloSugerido: null,                  isPoloAmbiguo: true,  abrirEtapaPolo: true }),
+        manifestacao_parte:       Object.freeze({ docLabel: 'Manifestações das Partes',             fase: 4, poloSugerido: null,                  isPoloAmbiguo: true,  abrirEtapaPolo: true }),
+        contestacao:              Object.freeze({ docLabel: 'Prova Documental Genérica',            fase: 4, poloSugerido: 'Parte Ré / Agravada', isPoloAmbiguo: false, abrirEtapaPolo: true, nomeManualSugerido: 'Contestação' }),
+        contestacao_re2:          Object.freeze({ docLabel: 'Prova Documental Genérica',            fase: 4, poloSugerido: 'Parte Ré / Agravada', isPoloAmbiguo: false, abrirEtapaPolo: true, nomeManualSugerido: 'Contestação' })
+    });
+
+    /**
+     * SSOT de normalização de slug (preserva formato snake_case com '_' compatível com backups existentes
+     * e com JurisPecas.resolverNome()). Consumido por ai_interaction-tools.js e pelo classificador léxico.
+     */
+    function normalizarChaveSlug(texto) {
+        return String(texto || '')
+            .trim()
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^a-z0-9]+/g, '_')
+            .replace(/^_|_$/g, '');
+    }
+
+    function gerarDocTipoCustom(texto) {
+        const slugBase = normalizarChaveSlug(texto);
+        return slugBase.length >= 2 ? `custom_${slugBase}` : null;
+    }
+
+    /**
+     * Normalização léxica para reconhecimento de texto livre: remove acentos e normaliza ordinais ª/º.
+     */
+    function _normalizarLexico(texto) {
+        return String(texto || '')
+            .replace(/ª/g, 'A')
+            .replace(/º/g, 'O')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toUpperCase()
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    function _detectarPoloLivre(norm) {
+        if (/\bEXEQUENTE\b/.test(norm)) return { chave: 'exequente', poloFlex: 'Parte Exequente' };
+        if (/\bEXECUTAD[AO]S?\b/.test(norm)) return { chave: 'executada', poloFlex: 'Parte Executada' };
+        if (/\bTERCEIR[AO]\b/.test(norm)) return { chave: 'terceiro', poloFlex: null };
+        if (/\b(2A?\s*RE|RE\s*2|SEGUNDA\s*RE|2A?\s*RECLAMAD[AO]|RECLAMAD[AO]\s*2|2A?\s*AGRAVANTE|2A?\s*AGRAVAD[AO]|2A?\s*RECORRENTE)\b/.test(norm)) {
+            return { chave: 're2', poloFlex: 'Parte Ré / Agravada' };
+        }
+        if (/\b(AUTOR[A]?|RECLAMANTE|PARTE\s+AUTORA|OBREIR[AO])\b/.test(norm)) {
+            return { chave: 'autora', poloFlex: 'Parte Autora / Agravante' };
+        }
+        if (/\b(1A?\s*RE|RE\s*1|PRIMEIRA\s*RE|RE|REU|RECLAMAD[AO]S?|PARTE\s+RE|EMPREGADOR[A]?|EMPRESA)\b/.test(norm)) {
+            return { chave: 're', poloFlex: 'Parte Ré / Agravada' };
+        }
+        if (/\bAGRAVANTE\b/.test(norm)) return { chave: 'agravante', poloFlex: 'Parte Autora / Agravante' };
+        if (/\bAGRAVAD[AO]\b/.test(norm)) return { chave: 'agravado', poloFlex: 'Parte Ré / Agravada' };
+        if (/\b(SECRETARIA|ESCRIV|DIRETOR[A]?\s+DE\s+SECRETARIA)\b/.test(norm)) return { chave: 'secretaria', poloFlex: 'Secretaria' };
+        if (/\b(JUIZ[AO]?|TRIBUNAL|TRT|RELATOR[A]?|MAGISTRAD[AO])\b/.test(norm)) return { chave: 'juizo', poloFlex: 'Juízo / Tribunal' };
+        if (/\bPERIT[AO]\b/.test(norm)) return { chave: 'perito', poloFlex: 'Perito' };
+        return null;
+    }
+
+    function mapearDocTipoParaClassificacao(docTipo, docLabel = null) {
+        if (!docTipo) return null;
+        const chave = String(docTipo).trim();
+        if (DOC_TIPO_PARA_CLASSIFICACAO[chave]) {
+            const base = DOC_TIPO_PARA_CLASSIFICACAO[chave];
+            return {
+                nomeManualSugerido: null,
+                exigirTerceiroHint: false,
+                ...base
+            };
+        }
+        if (chave.startsWith('custom_')) {
+            return {
+                docLabel: 'Prova Documental Genérica',
+                fase: 4,
+                poloSugerido: null,
+                isPoloAmbiguo: false,
+                abrirEtapaPolo: true,
+                nomeManualSugerido: resolverNome(chave, docLabel),
+                exigirTerceiroHint: false
+            };
+        }
+        return null;
+    }
+
+    const REGEX_ATO_PARTE_MANIFESTACAO = /\b(MANIFESTACAO|CIENCIA|CONCORDANCIA|DISCORDANCIA)\b/;
+    const REGEX_NAO_DECISAO_AI         = /\b(MANIFESTACAO|CIENCIA|CONCORDANCIA|DISCORDANCIA|CONTRAMINUTA|CONTRARRAZOES|CERTIDAO|GUIA|COMPROVANTE|PROCURACAO)\b/;
+    const REGEX_NAO_RECURSO_AI         = /\b(MANIFESTACAO|CIENCIA|CONCORDANCIA|DISCORDANCIA|CERTIDAO|GUIA|COMPROVANTE|PROCURACAO)\b/;
+    const POLOS_VALIDOS_PROCURACAO     = new Set(['autora', 're', 're2', 'agravante', 'agravado', 'exequente', 'executada']);
+    const POLOS_VALIDOS_MANIFESTACAO   = new Set(['autora', 're', 're2', 'agravante', 'agravado', 'exequente', 'executada', 'juizo', 'secretaria']);
+
+    /**
+     * Classificador léxico sob medida para Marcadores Favoritos no Módulo AI (Agravo de Instrumento).
+     * Respeita os 18 rótulos exatos de DOC_CONFIG do AI, a flag abrirEtapaPolo e o isolamento
+     * do alias herdado 'inicial' (= Recurso Ordinário Trancado, nunca Petição Inicial).
+     */
+    function classificarNomeLivre(nomeOriginal) {
+        const textoOriginal = String(nomeOriginal || '').replace(/\s+/g, ' ').trim();
+        if (!textoOriginal) return null;
+
+        const norm = _normalizarLexico(textoOriginal);
+        const slugCustom = gerarDocTipoCustom(textoOriginal) || 'custom';
+        const res = (
+            docLabel, fase, poloSugerido, isPoloAmbiguo,
+            extratorDocTipo, extratorDocLabel = null, extratorAmbiguidade = null,
+            nomeManualSugerido = null, abrirEtapaPolo = true, exigirTerceiroHint = false
+        ) => ({
+            docLabel, fase, poloSugerido, isPoloAmbiguo, abrirEtapaPolo,
+            nomeManualSugerido, exigirTerceiroHint,
+            extratorDocTipo, extratorDocLabel, extratorAmbiguidade
+        });
+
+        // 1. Contraminuta / Contrarrazões (sempre antes de Agravo e Recurso)
+        if (/\bCONTRAMINUTA\b|\bCONTRA[\s-]*MINUTA\b|\bCONTRARRAZOES\b|\bCONTRA[\s-]*RAZOES\b/.test(norm)) {
+            const p = _detectarPoloLivre(norm);
+            const mapa = { autora: 'contrarrazões_autora', re: 'contrarrazões_re', re2: 'contrarrazões_re2' };
+            const dt = p && mapa[p.chave] ? mapa[p.chave] : null;
+            return res('Contraminuta ao Agravo', 1, 'Agravado', false, dt, null, dt ? null : 'contraminuta');
+        }
+
+        // 2. Decisões de Admissibilidade, Denegatória, Monocrática e Acórdão (antes de RO/AP para blindar "Despacho Denegatório de RO")
+        if (!REGEX_NAO_DECISAO_AI.test(norm)) {
+            if (/\bDENEGATORI[AO]\b/.test(norm) || (/\b(DESPACHO|DECISAO|JUIZO)\b/.test(norm) && /\b(DENEGAT|TRANCAD|INADMISSIB|NEG[AO]\w*\s+SEGUIMENTO|NAO\s+RECEB)\b/.test(norm))) {
+                return res('Despacho Denegatório (1ª Instância)', 3, 'Juízo', false, 'sentenca');
+            }
+            if (/\bADMISSIBILIDADE\b/.test(norm) && /\b(DESPACHO|DECISAO|JUIZO)\b/.test(norm)) {
+                return res('Despacho de Admissibilidade', 3, 'Juízo', false, 'sentenca');
+            }
+            if (/\bMONOCRATICA\b/.test(norm)) {
+                return res('Decisão Monocrática do Relator', 3, 'Tribunal', false, 'decisao_originaria');
+            }
+            if (/\bACORDAO\b/.test(norm) && !/\b(RECURSO|AGRAVO)\b/.test(norm)) {
+                return res('Acórdão do Colegiado (TRT)', 3, 'Tribunal', false, 'decisao_originaria');
+            }
+        }
+
+        // 3. Agravo de Instrumento (Fase 1)
+        if (!REGEX_NAO_RECURSO_AI.test(norm) && /\b(AGRAVO\s+DE\s+INSTRUMENTO|AIRR|AI)\b/.test(norm)) {
+            const p = _detectarPoloLivre(norm);
+            const mapa = { autora: 'recurso_autora', re: 'recurso_re', re2: 'recurso_re2' };
+            const dt = p && mapa[p.chave] ? mapa[p.chave] : null;
+            return res('Agravo de Instrumento', 1, 'Agravante', false, dt, null, dt ? null : 'agravo_instrumento');
+        }
+
+        // 4. Agravo de Petição Trancado (Fase 2 — antes de Agravo genérico)
+        if (!REGEX_NAO_RECURSO_AI.test(norm) && /\b(AGRAVO\s+DE\s+PETICAO|AP\s+TRANCAD)\b/.test(norm)) {
+            return res('Agravo de Petição (Trancado)', 2, 'Agravante', false, 'agravo_peticao_trancado');
+        }
+
+        // 5. Recurso Ordinário Trancado (Fase 2 — chave 'inicial' no AI; jamais captura "Petição Inicial")
+        if (!REGEX_NAO_RECURSO_AI.test(norm) && /\b(RECURSO\s+ORDINARIO|RO|RECURSO\s+TRANCAD)\b/.test(norm)) {
+            return res('Recurso Ordinário (Trancado)', 2, 'Agravante', false, 'inicial');
+        }
+
+        // 6. Agravo genérico (exclui Regimental, Interno e Retido)
+        if (!REGEX_NAO_RECURSO_AI.test(norm) && /\bAGRAVO\b/.test(norm) && !/\b(REGIMENTAL|INTERNO|RETIDO)\b/.test(norm)) {
+            const p = _detectarPoloLivre(norm);
+            const mapa = { autora: 'recurso_autora', re: 'recurso_re', re2: 'recurso_re2' };
+            const dt = p && mapa[p.chave] ? mapa[p.chave] : null;
+            return res('Agravo de Instrumento', 1, 'Agravante', false, dt, null, dt ? null : 'agravo_instrumento');
+        }
+
+        // 7. Embargos de Declaração (Decisão de ED -> Fase 3 abrirEtapaPolo: false | Petição de ED -> Fase 4)
+        if (!REGEX_ATO_PARTE_MANIFESTACAO.test(norm) && /\b(EMBARGOS\s+DE\s+DECLARACAO|EMBARGOS\s+DECLARATORIOS|ED)\b/.test(norm)) {
+            if (/\b(DECISAO|SENTENCA)\b/.test(norm)) {
+                return res(null, 3, null, true, 'decisao_originaria', null, null, null, false);
+            }
+            const p = _detectarPoloLivre(norm);
+            return res('Prova Documental Genérica', 4, p?.poloFlex || null, !p?.poloFlex, 'embargos_declaracao', null, null, textoOriginal);
+        }
+
+        // 8. Decisões Originárias / Interlocutórias / Sentença (Fase 3)
+        if (!REGEX_NAO_DECISAO_AI.test(norm)) {
+            if (/\bINTERLOCUTORI[AO]\b/.test(norm)) {
+                return res('Outras Decisões Interlocutórias', 3, 'Tribunal', false, 'decisao_originaria');
+            }
+            if (/\b(SENTENCA|DECISAO\s+ORIGINARIA|DECISAO)\b/.test(norm)) {
+                return res(null, 3, null, true, 'decisao_originaria', null, null, null, false);
+            }
+        }
+
+        // 9. Provas de Pressupostos — Fase 4 (blindadas contra Manifestação/Ciência sobre preparo ou intimação)
+        if (!REGEX_ATO_PARTE_MANIFESTACAO.test(norm)) {
+            if (/\b(COMPROVANTE|RECIBO\s+BANCARI|PIX|BOLETO\s+PAGO|SEGURO\s+GARANTIA|APOLICE|FIANCA\s+BANCARIA)\b/.test(norm) && !/\b(GUIA|GRU|GFIP)\b/.test(norm)) {
+                return res('Comprovante Bancário', 4, 'Agravante', false, 'comprovante_bancario');
+            }
+            if (/\b(GUIA|GRU|GFIP|CUSTAS|DEPOSITO\s+RECURSAL|PREPARO|DARF)\b/.test(norm)) {
+                return res('Guia de Recolhimento (Custas/GFIP)', 4, 'Agravante', false, 'guia_preparo');
+            }
+            if (/\bCERTIDAO\b.*\bPUBLICACAO\b|\bPUBLICACAO\b.*\b(DEJT|DIARIO|CERTIDAO)\b|\bDEJT\b/.test(norm)) {
+                return res('Certidão de Publicação', 4, 'Secretaria', false, 'certidao_intimacao');
+            }
+            if (/\b(CERTIDAO\s+DE\s+INTIMACAO|INTIMACAO|CERTIDAO\s+DE\s+PRAZO|CERTIDAO\s+DE\s+TEMPESTIVIDADE|EXPEDIENTE\s+DE\s+INTIMACAO)\b/.test(norm)) {
+                return res('Certidão de Intimação/Prazo', 4, 'Secretaria', false, 'certidao_intimacao');
+            }
+            if (/\b(PROCURACAO|SUBSTABELECIMENTO|MANDATO|CARTA\s+DE\s+PREPOSICAO)\b/.test(norm)) {
+                const p = _detectarPoloLivre(norm);
+                const poloValido = (p && POLOS_VALIDOS_PROCURACAO.has(p.chave)) ? p.poloFlex : null;
+                return res('Procuração / Substabelecimento', 4, poloValido, !poloValido, 'procuracao_mandato');
+            }
+            if (/\b(ATO\s+ORDINATORIO|ATOS?\s+DA\s+SECRETARIA|TERMO\s+DE|CERTIDAO)\b/.test(norm)) {
+                return res('Atos da Secretaria / Termos', 4, 'Secretaria', false, slugCustom, textoOriginal);
+            }
+            if (/\b(DOCUMENTOS?\s+DO\s+JUIZO|OFICIO\s+DO\s+JUIZO|ALVARA|MANDADO)\b/.test(norm)) {
+                return res('Documentos do Juízo', 4, 'Juízo', false, slugCustom, textoOriginal);
+            }
+        }
+
+        // 10. Manifestações e atos de parte genéricos (inclui "Manifestação sobre Preparo/Intimação/Decisão")
+        if (REGEX_ATO_PARTE_MANIFESTACAO.test(norm) || /\b(PETICAO\s+DE|ESCLARECIMENTOS)\b/.test(norm)) {
+            const p = _detectarPoloLivre(norm);
+            const poloValido = (p && POLOS_VALIDOS_MANIFESTACAO.has(p.chave)) ? p.poloFlex : null;
+            return res('Manifestações das Partes', 4, poloValido, !poloValido, 'manifestacao_parte');
+        }
+
+        // 11. Fallback para nomes livres (ex.: "Petição Inicial", "Contestação", "Justiça Gratuita", "Holerite")
+        const pLivre = _detectarPoloLivre(norm);
+        return res('Prova Documental Genérica', 4, pLivre?.poloFlex || null, false, slugCustom, textoOriginal, null, textoOriginal);
+    }
+
     return {
         DOC_NOMES,
         resolverNome,
@@ -393,6 +631,10 @@ window.JurisPecas = (function () {
         obterMarcosEfetivos,
         classificarPapelMarco,
         resolverProximoSegmento,
-        formatarResumoFolhas
+        formatarResumoFolhas,
+        normalizarChaveSlug,
+        gerarDocTipoCustom,
+        mapearDocTipoParaClassificacao,
+        classificarNomeLivre
     };
 })();

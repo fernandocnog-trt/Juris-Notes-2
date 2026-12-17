@@ -1,5 +1,5 @@
 /* ================================================
-   pje-parser.js
+   ai_pje-parser.js — v4.0.0
    Módulo de Inteligência para Leitura do Sumário PJe
    Arquitetura Refatorada: Resiliência Vetorial e Heurística Reversa
    ================================================ */
@@ -12,7 +12,8 @@ window.PjeParser = (function () {
         return str.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
     };
 
-    const PARSER_VERSION = 3;
+    const PARSER_VERSION = 4;
+    const BATCH_RESOLUCAO_DESTINOS = 32;
     const MAX_BUSCA_CAUDA_SUMARIO = 5;
     const MAX_PAGINAS_SUMARIO = 150;
     const MAX_LOOKAHEAD_PROXIMO_DOC = 8;
@@ -250,7 +251,7 @@ window.PjeParser = (function () {
     // =========================================================================
     // CAMADA 2: Resolução lazy de destinos PDF.js com cache
     // =========================================================================
-    async function resolverPaginaDestino(pdfDoc, dest, destCache) {
+    async function resolverPaginaDestino(pdfDoc, dest, destCache, inFlightCache = null) {
         if (!dest) return null;
 
         let cacheKey = null;
@@ -268,39 +269,54 @@ window.PjeParser = (function () {
         if (cacheKey && destCache.has(cacheKey)) {
             return destCache.get(cacheKey);
         }
+        if (cacheKey && inFlightCache && inFlightCache.has(cacheKey)) {
+            return inFlightCache.get(cacheKey);
+        }
 
-        let numPaginaTarget = null;
-        try {
-            let destino = dest;
-            if (typeof destino === 'string') {
-                destino = await pdfDoc.getDestination(destino);
-            }
-
-            if (Array.isArray(destino) && destino.length > 0) {
-                const pageRef = destino[0];
-                if (typeof pageRef === 'object' && pageRef !== null) {
-                    const refKey = ('num' in pageRef) ? `ref:${pageRef.num}_${pageRef.gen ?? 0}` : null;
-                    if (refKey && destCache.has(refKey)) {
-                        numPaginaTarget = destCache.get(refKey);
-                    } else {
-                        const pageIndex = await pdfDoc.getPageIndex(pageRef);
-                        if (Number.isInteger(pageIndex) && pageIndex >= 0) {
-                            numPaginaTarget = pageIndex + 1;
-                        }
-                        if (refKey) destCache.set(refKey, numPaginaTarget);
-                    }
-                } else if (Number.isInteger(pageRef) && pageRef >= 0) {
-                    numPaginaTarget = pageRef + 1;
+        const executar = (async () => {
+            let numPaginaTarget = null;
+            try {
+                let destino = dest;
+                if (typeof destino === 'string') {
+                    destino = await pdfDoc.getDestination(destino);
                 }
-            }
-        } catch (err) {
-            numPaginaTarget = null;
-        }
 
-        if (cacheKey) {
-            destCache.set(cacheKey, numPaginaTarget);
+                if (Array.isArray(destino) && destino.length > 0) {
+                    const pageRef = destino[0];
+                    if (typeof pageRef === 'object' && pageRef !== null) {
+                        const refKey = ('num' in pageRef) ? `ref:${pageRef.num}_${pageRef.gen ?? 0}` : null;
+                        if (refKey && destCache.has(refKey)) {
+                            numPaginaTarget = destCache.get(refKey);
+                        } else {
+                            const pageIndex = await pdfDoc.getPageIndex(pageRef);
+                            if (Number.isInteger(pageIndex) && pageIndex >= 0) {
+                                numPaginaTarget = pageIndex + 1;
+                            }
+                            if (refKey) destCache.set(refKey, numPaginaTarget);
+                        }
+                    } else if (Number.isInteger(pageRef) && pageRef >= 0) {
+                        numPaginaTarget = pageRef + 1;
+                    }
+                }
+            } catch (err) {
+                numPaginaTarget = null;
+            }
+
+            if (cacheKey) {
+                destCache.set(cacheKey, numPaginaTarget);
+            }
+            return numPaginaTarget;
+        })();
+
+        if (cacheKey && inFlightCache && !destCache.has(cacheKey)) {
+            inFlightCache.set(cacheKey, executar);
+            executar.finally(() => {
+                if (inFlightCache.get(cacheKey) === executar) {
+                    inFlightCache.delete(cacheKey);
+                }
+            });
         }
-        return numPaginaTarget;
+        return executar;
     }
 
     // =========================================================================
@@ -313,6 +329,7 @@ window.PjeParser = (function () {
             modoColunaTipo: false,
             primeiraPaginaSumario: null,
             totalPaginasPdf: total,
+            fronteirasSumario: [],
             atalhos: { acordao: null, sentenca: null },
             intervalos: { acordao: null },
             decisoes: [],
@@ -480,19 +497,50 @@ window.PjeParser = (function () {
         });
 
         const destCache = new Map();
+        const inFlightCache = new Map();
+        const paginasEntradas = new Array(entradasCronologicas.length).fill(null);
 
-        // Normaliza sumários em ordem decrescente de páginas (2 resoluções apenas)
+        // Resolução cooperativa em lotes com compartilhamento de Promises in-flight
+        for (let base = 0; base < entradasCronologicas.length; base += BATCH_RESOLUCAO_DESTINOS) {
+            const fimLote = Math.min(entradasCronologicas.length, base + BATCH_RESOLUCAO_DESTINOS);
+            const promessas = [];
+            for (let idx = base; idx < fimLote; idx++) {
+                promessas.push(
+                    resolverPaginaDestino(pdfDoc, entradasCronologicas[idx].dest, destCache, inFlightCache)
+                        .then(pag => { paginasEntradas[idx] = pag; })
+                );
+            }
+            await Promise.all(promessas);
+            if (fimLote < entradasCronologicas.length) await cederThreadPrincipal();
+        }
+
+        // Normaliza sumários em ordem decrescente usando primeira e última página válidas
         if (entradasCronologicas.length >= 2) {
-            const firstPage = await resolverPaginaDestino(pdfDoc, entradasCronologicas[0].dest, destCache);
-            const lastPage = await resolverPaginaDestino(
-                pdfDoc,
-                entradasCronologicas[entradasCronologicas.length - 1].dest,
-                destCache
-            );
+            const firstPage = paginasEntradas.find(p => Number.isInteger(p) && p >= 1 && p <= totalPaginasPdf) || null;
+            let lastPage = null;
+            for (let i = paginasEntradas.length - 1; i >= 0; i--) {
+                const p = paginasEntradas[i];
+                if (Number.isInteger(p) && p >= 1 && p <= totalPaginasPdf) {
+                    lastPage = p;
+                    break;
+                }
+            }
             if (firstPage && lastPage && firstPage > lastPage) {
                 entradasCronologicas.reverse();
+                paginasEntradas.reverse();
             }
         }
+
+        // Índice leve: páginas iniciais únicas e ordenadas de todos os atos anteriores ao sumário
+        const limiteAntesSumario = (Number.isInteger(primeiraPaginaSumario) && primeiraPaginaSumario > 1)
+            ? primeiraPaginaSumario - 1
+            : totalPaginasPdf;
+        const fronteirasSet = new Set();
+        for (let i = 0; i < paginasEntradas.length; i++) {
+            const p = paginasEntradas[i];
+            if (Number.isInteger(p) && p >= 1 && p <= limiteAntesSumario) fronteirasSet.add(p);
+        }
+        const fronteirasSumario = Array.from(fronteirasSet).sort((a, b) => a - b);
 
         const decisoesPorInicio = new Map();
         const decisoesCandidatasPorInicio = new Map();
@@ -504,7 +552,7 @@ window.PjeParser = (function () {
             const classificacao = classificarEntradaSumario(entrada, entrada.xTipo, entrada.xDocumento);
             if (!classificacao) continue;
 
-            const inicio = await resolverPaginaDestino(pdfDoc, entrada.dest, destCache);
+            const inicio = paginasEntradas[idx];
             if (!inicio || inicio < 1 || inicio > totalPaginasPdf) continue;
 
             let fim = null;
@@ -514,9 +562,8 @@ window.PjeParser = (function () {
             const maxLookahead = Math.min(entradasCronologicas.length, idx + 1 + MAX_LOOKAHEAD_PROXIMO_DOC);
 
             for (let k = idx + 1; k < maxLookahead; k++) {
-                const proximaPagina = await resolverPaginaDestino(pdfDoc, entradasCronologicas[k].dest, destCache);
+                const proximaPagina = paginasEntradas[k];
                 if (!proximaPagina) {
-                    // Interrompe imediatamente para não invadir documento intermediário não resolvido
                     houveFalhaResolucao = true;
                     break;
                 }
@@ -530,7 +577,6 @@ window.PjeParser = (function () {
                 }
             }
 
-            // Fallback de fim só vale no fim real do sumário sem links quebrados nem inversão de páginas
             if (fim === null && !houveFalhaResolucao && !houvePaginaMenor && maxLookahead === entradasCronologicas.length) {
                 const limiteFallback = (primeiraPaginaSumario || totalPaginasPdf) - 1;
                 fim = Math.min(totalPaginasPdf, Math.max(inicio, limiteFallback));
@@ -635,6 +681,7 @@ window.PjeParser = (function () {
             modoColunaTipo: xTipoGlobal !== null,
             primeiraPaginaSumario,
             totalPaginasPdf,
+            fronteirasSumario,
             atalhos,
             intervalos,
             decisoes,
