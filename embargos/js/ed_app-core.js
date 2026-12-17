@@ -1049,16 +1049,38 @@ window.ShortcutManager = (function() {
     }
 
     async function _commitShortcut(type, payload) {
-        state[type] = payload;
-        updateUI();
-        if (
+        const isEmbargo = Boolean(
             window.PecaContextManager &&
             Object.values(PecaContextManager.POLO_EMBARGOS_PARA_ATALHO || {}).includes(type)
-        ) {
-            PecaContextManager.reconciliarEmbargosComAlfinete({ preencherAtalhos: false });
+        );
+        const payloadComOrigem = payload
+            ? { ...payload, origem: 'manual' }
+            : null;
+
+        state[type] = payloadComOrigem;
+
+        // Para botões de embargos, reconcilia antes de finalizar feedback para refletir o vínculo real
+        if (window.PecaContextManager && isEmbargo) {
+            window.PecaContextManager.reconciliarEmbargosComAlfinete({
+                preencherAtalhos: false
+            });
         }
-        const msg = !payload ? 'Atalho revertido para o padrão.' : `Atalho configurado para fl. ${payload.page}!`;
-        exibirToast(msg, 'sucesso');
+
+        updateUI();
+
+        if (!payloadComOrigem) {
+            exibirToast('Atalho revertido para o padrão.', 'sucesso');
+        } else if (isEmbargo && !payloadComOrigem.isCustom && window.PecaContextManager) {
+            const ivAtivo = window.PecaContextManager.obterIntervaloPeca?.(type);
+            if (ivAtivo) {
+                exibirToast(`Atalho configurado para fl. ${payloadComOrigem.page}! Peça vinculada ao reconhecimento automático.`, 'sucesso');
+            } else {
+                exibirToast(`Atalho salvo na fl. ${payloadComOrigem.page}. Para ativar o pulsar e a detecção automática desta peça, marque Início e Fim em Peças Gerais.`, 'info');
+            }
+        } else {
+            exibirToast(`Atalho configurado para fl. ${payloadComOrigem.page}!`, 'sucesso');
+        }
+
         if (typeof salvarBackupAutomatico === 'function') await salvarBackupAutomatico();
     }
 
@@ -1067,6 +1089,11 @@ window.ShortcutManager = (function() {
         let tooltip = isEmpty ? `${prefix}${rotulo} — sem página` : `${prefix}${rotulo} (fl. ${page})`;
         if (['fav1', 'fav2'].includes(type)) {
             tooltip += isEmpty ? `\n[Ctrl+Clique] Capturar página\n[Botão direito] Customizar` : `\n[Shift+Clique] Editar\n[Botão direito] Customizar`;
+        } else if (!isEmpty && !isCustom && ['embargosAutora', 'embargosReu', 'embargosReu2'].includes(type)) {
+            const temIntervalo = Boolean(window.PecaContextManager?.obterIntervaloPeca?.(type));
+            if (!temIntervalo) {
+                tooltip += `\nSem intervalo mapeado — marque Início e Fim em Peças Gerais`;
+            }
         }
         return tooltip;
     }
@@ -1291,7 +1318,8 @@ window.ShortcutManager = (function() {
             const paginaAtual = (typeof atual === 'number') ? atual : atual?.page;
             if (paginaAtual || atual?.isCustom) return;
 
-            state[type] = { page };
+            // Procedência explícita 'auto': impede ciclo de autoalimentação caso os marcos sejam excluídos
+            state[type] = { page, origem: 'auto' };
             preenchidos.push(type);
         });
 
@@ -2464,11 +2492,236 @@ window.PecaContextManager = (function () {
     function _intervalosIguais(a, b) {
         if (a === b) return true;
         if (!a || !b) return false;
-        return a.inicio === b.inicio && a.fim === b.fim && (a.origem || null) === (b.origem || null);
+        return a.inicio === b.inicio
+            && a.fim === b.fim
+            && Boolean(a.fimEstimado) === Boolean(b.fimEstimado)
+            && (a.subtipo || null) === (b.subtipo || null)
+            && (a.origem || null) === (b.origem || null);
     }
 
     function _temAlgumIntervalo() {
         return PECAS_PRINCIPAIS.some(k => Boolean(_intervalos[k]));
+    }
+
+    const _criarIntervalosSumarioVazios = () => ({
+        acordao: null
+    });
+
+    let _intervalosSumario = _criarIntervalosSumarioVazios();
+    let _emReconciliacao = false;
+
+    /**
+     * Reconstrói _intervalosSumario a partir das fontes puras do sumário (_decisoes).
+     * Preserva subtipo da decisão embargada e impede que intervalos de Peças Gerais vazem ao sumário.
+     */
+    function _derivarIntervalosSumarioDasListas(fallbackIntervalos = null, dadosBrutos = null) {
+        const ivFallbackAcordao = fallbackIntervalos && typeof fallbackIntervalos === 'object'
+            ? fallbackIntervalos.acordao
+            : null;
+        const ehFallbackSumario = Boolean(ivFallbackAcordao && ivFallbackAcordao.origem !== 'alfinete');
+
+        if (ehFallbackSumario) {
+            const matchDecisao = _decisoes.find(
+                d => d.inicio === Number(ivFallbackAcordao.inicio) && d.fim === Number(ivFallbackAcordao.fim)
+            );
+            if (matchDecisao) {
+                return {
+                    acordao: _sanitizarIntervalo({ ...matchDecisao, origem: 'sumario' }, true)
+                };
+            }
+            if (_encontrado && !Array.isArray(dadosBrutos?.decisoes)) {
+                return {
+                    acordao: _sanitizarIntervalo(ivFallbackAcordao, Boolean(ivFallbackAcordao.subtipo))
+                };
+            }
+        }
+
+        const decisaoPrincipal =
+            [..._decisoes].reverse().find(d => d.subtipo === 'acordao')
+            || [..._decisoes].reverse().find(d => d.subtipo !== 'embargos')
+            || _decisoes[_decisoes.length - 1]
+            || null;
+
+        return {
+            acordao: decisaoPrincipal
+                ? _sanitizarIntervalo({ ...decisaoPrincipal, origem: 'sumario' }, true)
+                : null
+        };
+    }
+
+    /**
+     * Extrai [min, max] considerando todos os trechos de uma peça multi-trecho.
+     */
+    function _extrairExtremosPeca(p) {
+        const pags = (Array.isArray(p?.trechos) && p.trechos.length > 0)
+            ? p.trechos.flatMap(t => [Number(t.inicio?.pagina), Number(t.fim?.pagina)])
+            : [Number(p?.inicio?.pagina), Number(p?.fim?.pagina)];
+        const validas = pags.filter(n => Number.isInteger(n) && n > 0);
+        if (validas.length === 0) return null;
+        return { min: Math.min(...validas), max: Math.max(...validas) };
+    }
+
+    /**
+     * FUNÇÃO PURA: computa os 4 intervalos efetivos do ED do zero a partir das 3 fontes independentes.
+     * Sem efeitos colaterais, sem mutação externa, 100% determinística e testável.
+     */
+    function _computarIntervalosEfetivos({
+        intervalosSumario,
+        embargosDeclaracao,
+        pecasGerais,
+        shortcutState,
+        totalPaginasPdf = 0,
+        poloFoco = null
+    }) {
+        const proximosIntervalos = _criarIntervalosVazios();
+        const paginasAutoAtalho = {};
+        const atribuicoesEmbargos = new Map();
+        const iniciosSumarioUsados = new Set();
+
+        const chavesEmbargos = Object.values(POLO_EMBARGOS_PARA_ATALHO);
+        const listaPecasGerais = Array.isArray(pecasGerais) ? pecasGerais : [];
+        const listaEmbSumario = Array.isArray(embargosDeclaracao) ? embargosDeclaracao : [];
+
+        // ── A) EMBARGOS DE DECLARAÇÃO (embargosAutora, embargosReu, embargosReu2) ──
+        const paresEmbargos = listaPecasGerais.filter(p =>
+            p &&
+            p.completa &&
+            !p.invalida &&
+            p.docTipo === 'embargos' &&
+            Object.prototype.hasOwnProperty.call(POLO_EMBARGOS_PARA_ATALHO, p.polo)
+        );
+
+        // Prioridade 1: Peças Gerais (Alfinete) x Sumário PJe por sobreposição (suporta multi-trecho)
+        if (listaEmbSumario.length > 0 && paresEmbargos.length > 0) {
+            const candidatos = [];
+            paresEmbargos.forEach(p => {
+                const ext = _extrairExtremosPeca(p);
+                if (!ext) return;
+                const atalhoKey = POLO_EMBARGOS_PARA_ATALHO[p.polo];
+
+                listaEmbSumario.forEach(emb => {
+                    const embFim = (Number.isInteger(emb.fim) && emb.fim >= emb.inicio) ? emb.fim : emb.inicio;
+                    const overlap = Math.min(ext.max, embFim) - Math.max(ext.min, emb.inicio) + 1;
+                    if (overlap > 0) {
+                        candidatos.push({
+                            polo: p.polo,
+                            atalhoKey,
+                            emb,
+                            overlap,
+                            distInicio: Math.abs(emb.inicio - ext.min)
+                        });
+                    }
+                });
+            });
+
+            candidatos.sort((a, b) => {
+                if (b.overlap !== a.overlap) return b.overlap - a.overlap;
+                if (a.distInicio !== b.distInicio) return a.distInicio - b.distInicio;
+                if (poloFoco) {
+                    const aFoco = a.polo === poloFoco ? 0 : 1;
+                    const bFoco = b.polo === poloFoco ? 0 : 1;
+                    if (aFoco !== bFoco) return aFoco - bFoco;
+                }
+                return a.emb.inicio - b.emb.inicio;
+            });
+
+            candidatos.forEach(c => {
+                if (atribuicoesEmbargos.has(c.atalhoKey)) return;
+                if (iniciosSumarioUsados.has(c.emb.inicio)) return;
+                atribuicoesEmbargos.set(c.atalhoKey, { ...c.emb, origem: 'sumario' });
+                iniciosSumarioUsados.add(c.emb.inicio);
+                paginasAutoAtalho[c.atalhoKey] = c.emb.inicio;
+            });
+        }
+
+        // Prioridade 2: Peças Gerais de Embargos sem correspondência no Sumário PJe (extremos diretos)
+        paresEmbargos.forEach(p => {
+            const atalhoKey = POLO_EMBARGOS_PARA_ATALHO[p.polo];
+            if (atribuicoesEmbargos.has(atalhoKey)) return;
+            const ext = _extrairExtremosPeca(p);
+            if (!ext) return;
+            if (totalPaginasPdf > 0 && ext.max > totalPaginasPdf) return;
+            atribuicoesEmbargos.set(atalhoKey, {
+                inicio: ext.min,
+                fim: ext.max,
+                fimEstimado: false,
+                origem: 'alfinete'
+            });
+            paginasAutoAtalho[atalhoKey] = ext.min;
+        });
+
+        // Prioridade 3: Atalho explicitamente MANUAL no ShortcutManager pareado 1-para-1 com Sumário PJe
+        if (listaEmbSumario.length > 0 && shortcutState && typeof shortcutState === 'object') {
+            const candidatosPorEmbargo = new Map();
+
+            chavesEmbargos.forEach(atalhoKey => {
+                if (atribuicoesEmbargos.has(atalhoKey)) return;
+                const cfg = shortcutState[atalhoKey];
+                // Somente atalhos com origem === 'manual' e não customizados servem como âncora
+                if (!cfg || typeof cfg !== 'object' || cfg.isCustom || cfg.origem !== 'manual') return;
+                const page = cfg.page;
+                if (!Number.isInteger(page) || page <= 0) return;
+
+                const matches = listaEmbSumario.filter(emb =>
+                    !iniciosSumarioUsados.has(emb.inicio) &&
+                    Number.isInteger(emb.fim) &&
+                    page >= emb.inicio &&
+                    page <= emb.fim
+                );
+                if (matches.length !== 1) return;
+
+                const emb = matches[0];
+                if (!candidatosPorEmbargo.has(emb.inicio)) {
+                    candidatosPorEmbargo.set(emb.inicio, []);
+                }
+                candidatosPorEmbargo.get(emb.inicio).push({ atalhoKey, emb });
+            });
+
+            candidatosPorEmbargo.forEach((lista, embInicio) => {
+                if (lista.length !== 1) return; // Rejeita ambiguidade se 2 polos apontarem ao mesmo embargo
+                const { atalhoKey, emb } = lista[0];
+                atribuicoesEmbargos.set(atalhoKey, { ...emb, origem: 'atalho' });
+                iniciosSumarioUsados.add(embInicio);
+            });
+        }
+
+        chavesEmbargos.forEach(atalhoKey => {
+            const iv = atribuicoesEmbargos.get(atalhoKey) || null;
+            proximosIntervalos[atalhoKey] = _sanitizarIntervalo(iv);
+        });
+
+        // ── B) DECISÃO EMBARGADA (acordao) ──
+        // Prioridade: Peças Gerais completa (docTipo === 'decisao') > Sumário PJe
+        const paresDecisao = listaPecasGerais.filter(p => p && p.docTipo === 'decisao' && p.completa && !p.invalida);
+        const parDecisao = paresDecisao.find(p => !p.polo || p.polo === 'Comum') || paresDecisao[0] || null;
+        const extDecisao = parDecisao ? _extrairExtremosPeca(parDecisao) : null;
+
+        if (extDecisao && !(totalPaginasPdf > 0 && extDecisao.max > totalPaginasPdf)) {
+            const sumAcordao = intervalosSumario?.acordao || null;
+            const sobrepoeSumario = Boolean(
+                sumAcordao &&
+                Math.min(extDecisao.max, sumAcordao.fim) >= Math.max(extDecisao.min, sumAcordao.inicio)
+            );
+            const subtipoPreservado = (sobrepoeSumario && sumAcordao?.subtipo) ? sumAcordao.subtipo : null;
+            const ivDecisaoGeral = {
+                inicio: extDecisao.min,
+                fim: extDecisao.max,
+                fimEstimado: false,
+                origem: 'alfinete',
+                ...(subtipoPreservado ? { subtipo: subtipoPreservado } : {})
+            };
+            proximosIntervalos.acordao = _sanitizarIntervalo(ivDecisaoGeral, Boolean(subtipoPreservado));
+            paginasAutoAtalho.acordao = extDecisao.min;
+        } else {
+            const ivSumAcordao = intervalosSumario?.acordao || null;
+            proximosIntervalos.acordao = _sanitizarIntervalo(ivSumAcordao, Boolean(ivSumAcordao?.subtipo));
+        }
+
+        return {
+            intervalos: proximosIntervalos,
+            paginasAutoAtalho,
+            vinculadosSumario: iniciosSumarioUsados.size
+        };
     }
 
     function isModoLegado() {
@@ -2572,9 +2825,15 @@ window.PecaContextManager = (function () {
                 _temAlgumIntervalo()
             );
 
+        // Reconstrói as fontes puras do sumário sem promover intervalos de Peças Gerais
+        _intervalosSumario = _derivarIntervalosSumarioDasListas(dados.intervalos, dados);
+
         _ultimaPecaAtivaFabKey = null;
         _ultimoCacheUI = null;
         atualizarEstadoNavegacao(null, true);
+        if (window.ShortcutManager && typeof ShortcutManager.updateUI === 'function') {
+            ShortcutManager.updateUI();
+        }
     }
 
     function reset() {
@@ -2589,10 +2848,14 @@ window.PecaContextManager = (function () {
         _embargosDeclaracao = [];
         _contestacoes = [];
         _recursosOrdinarios = [];
+        _intervalosSumario = _criarIntervalosSumarioVazios();
         _intervalos = _criarIntervalosVazios();
         _ultimaPecaAtivaFabKey = null;
         _ultimoCacheUI = null;
         atualizarEstadoNavegacao(null, true);
+        if (window.ShortcutManager && typeof ShortcutManager.updateUI === 'function') {
+            ShortcutManager.updateUI();
+        }
     }
 
     function marcarFalhaAnalise(totalPaginas) {
@@ -2605,11 +2868,16 @@ window.PecaContextManager = (function () {
         _embargosDeclaracao = [];
         _contestacoes = [];
         _recursosOrdinarios = [];
+        _intervalosSumario = _criarIntervalosSumarioVazios();
         _intervalos = _criarIntervalosVazios();
         _totalPaginasPdf = (Number.isInteger(totalPaginas) && totalPaginas > 0) ? totalPaginas : 0;
         _ultimaPecaAtivaFabKey = null;
         _ultimoCacheUI = null;
+        reconciliarEmbargosComAlfinete({ preencherAtalhos: false, atualizarUI: false });
         atualizarEstadoNavegacao(null, true);
+        if (window.ShortcutManager && typeof ShortcutManager.updateUI === 'function') {
+            ShortcutManager.updateUI();
+        }
     }
 
     function precisaReanalisar(pdfHashAtual, totalPaginasAtual) {
@@ -2669,7 +2937,11 @@ window.PecaContextManager = (function () {
 
         const ivRes = resultado.intervalos || {};
         const ivAcordao = ivRes.acordao || ivRes.sentenca || null;
-        _intervalos.acordao = _sanitizarIntervalo(ivAcordao, Boolean(ivAcordao?.subtipo));
+        _intervalosSumario = {
+            acordao: ivAcordao
+                ? _sanitizarIntervalo({ ...ivAcordao, origem: 'sumario' }, Boolean(ivAcordao.subtipo))
+                : null
+        };
 
         const preenchidos = [];
         const paginaAcordao = resultado.atalhos?.acordao ?? resultado.atalhos?.sentenca ?? null;
@@ -2684,6 +2956,7 @@ window.PecaContextManager = (function () {
             });
         }
 
+        // Reconciliação única combinando Sumário + Peças Gerais + Atalhos Manuais
         const resEmbargos = reconciliarEmbargosComAlfinete({ atualizarUI: false });
         if (resEmbargos && Array.isArray(resEmbargos.preenchidos)) {
             resEmbargos.preenchidos.forEach(item => preenchidos.push(item));
@@ -2693,169 +2966,152 @@ window.PecaContextManager = (function () {
         const embargosSemVinculo = Math.max(0, _embargosDeclaracao.length - vinculadosSumario);
 
         atualizarEstadoNavegacao(null, true);
+        if (window.ShortcutManager && typeof ShortcutManager.updateUI === 'function') {
+            ShortcutManager.updateUI();
+        }
         return { preenchidos, embargosSemVinculo };
     }
 
     function reconciliarEmbargosComAlfinete(opts = {}) {
-        const chavesEmbargos = Object.values(POLO_EMBARGOS_PARA_ATALHO);
-        const permitirAutoPreencher = opts.preencherAtalhos !== false;
-        const totalPagsAtual = (window.PdfEngine && PdfEngine.getPdfDoc()?.numPages) || _totalPaginasPdf || 0;
+        if (_emReconciliacao) {
+            return { preenchidos: [], atualizouIntervalo: false, vinculadosSumario: 0 };
+        }
+        _emReconciliacao = true;
 
-        const pecasAgrupadas = (window.GeneralPinsManager && typeof GeneralPinsManager.obterPecasAgrupadas === 'function')
-            ? (GeneralPinsManager.obterPecasAgrupadas() || [])
-            : [];
+        try {
+            const permitirAutoPreencher = opts.preencherAtalhos !== false && opts.permitirPreencherAtalho !== false;
+            const totalPagsAtual = (window.PdfEngine && PdfEngine.getPdfDoc()?.numPages) || _totalPaginasPdf || 0;
+            const pecasGerais = (window.GeneralPinsManager && typeof GeneralPinsManager.obterPecasAgrupadas === 'function')
+                ? (GeneralPinsManager.obterPecasAgrupadas() || [])
+                : [];
+            const shortcutState = (window.ShortcutManager && typeof ShortcutManager.getState === 'function')
+                ? ShortcutManager.getState()
+                : null;
 
-        const paresEmbargos = pecasAgrupadas.filter(p =>
-            p &&
-            p.completa &&
-            !p.invalida &&
-            p.inicio &&
-            p.fim &&
-            p.docTipo === 'embargos' &&
-            Object.prototype.hasOwnProperty.call(POLO_EMBARGOS_PARA_ATALHO, p.polo)
-        );
-
-        const atribuicoes = new Map();
-        const iniciosUsados = new Set();
-
-        // CAMADA 1: Peças Gerais (Alfinete) x Sumário PJe por sobreposição (prioridade máxima)
-        if (_embargosDeclaracao.length > 0 && paresEmbargos.length > 0) {
-            const candidatos = [];
-            paresEmbargos.forEach(p => {
-                const pagIni = Number(p.inicio.pagina);
-                const pagFim = Number(p.fim.pagina);
-                if (!Number.isInteger(pagIni) || !Number.isInteger(pagFim) || pagIni <= 0 || pagFim <= 0) return;
-
-                const pinMin = Math.min(pagIni, pagFim);
-                const pinMax = Math.max(pagIni, pagFim);
-                const atalhoKey = POLO_EMBARGOS_PARA_ATALHO[p.polo];
-
-                _embargosDeclaracao.forEach(emb => {
-                    const embFim = (Number.isInteger(emb.fim) && emb.fim >= emb.inicio) ? emb.fim : emb.inicio;
-                    const overlap = Math.min(pinMax, embFim) - Math.max(pinMin, emb.inicio) + 1;
-                    if (overlap > 0) {
-                        candidatos.push({
-                            docTipo: p.docTipo,
-                            polo: p.polo,
-                            atalhoKey,
-                            emb,
-                            overlap,
-                            distInicio: Math.abs(emb.inicio - pinMin)
-                        });
-                    }
-                });
+            const resultado = _computarIntervalosEfetivos({
+                intervalosSumario: _intervalosSumario,
+                embargosDeclaracao: _embargosDeclaracao,
+                pecasGerais,
+                shortcutState,
+                totalPaginasPdf: totalPagsAtual,
+                poloFoco: opts.poloFoco || null
             });
 
-            candidatos.sort((a, b) => {
-                if (b.overlap !== a.overlap) return b.overlap - a.overlap;
-                if (a.distInicio !== b.distInicio) return a.distInicio - b.distInicio;
-                if (opts && opts.poloFoco) {
-                    const aFoco = a.polo === opts.poloFoco ? 0 : 1;
-                    const bFoco = b.polo === opts.poloFoco ? 0 : 1;
-                    if (aFoco !== bFoco) return aFoco - bFoco;
+            let atualizouIntervalo = false;
+            PECAS_PRINCIPAIS.forEach(k => {
+                if (!_intervalosIguais(_intervalos[k], resultado.intervalos[k])) {
+                    _intervalos[k] = resultado.intervalos[k];
+                    atualizouIntervalo = true;
                 }
-                return a.emb.inicio - b.emb.inicio;
             });
 
-            candidatos.forEach(c => {
-                if (atribuicoes.has(c.atalhoKey)) return;
-                if (iniciosUsados.has(c.emb.inicio)) return;
-                atribuicoes.set(c.atalhoKey, { ...c.emb, origem: 'sumario' });
-                iniciosUsados.add(c.emb.inicio);
-            });
-        }
-
-        // CAMADA 2: Cruzamento 1-para-1 com atalho não-customizado do ShortcutManager (sem Alfinete)
-        if (_embargosDeclaracao.length > 0 && window.ShortcutManager && typeof ShortcutManager.getState === 'function') {
-            const shortcutState = ShortcutManager.getState() || {};
-            const candidatosPorEmbargo = new Map();
-
-            chavesEmbargos.forEach(atalhoKey => {
-                if (atribuicoes.has(atalhoKey)) return;
-                const cfg = shortcutState[atalhoKey];
-                if (!cfg || (typeof cfg === 'object' && cfg.isCustom)) return;
-
-                const page = (typeof cfg === 'number') ? cfg : cfg.page;
-                if (!Number.isInteger(page) || page <= 0) return;
-
-                const matches = _embargosDeclaracao.filter(emb =>
-                    !iniciosUsados.has(emb.inicio) &&
-                    Number.isInteger(emb.fim) &&
-                    page >= emb.inicio &&
-                    page <= emb.fim
-                );
-                if (matches.length !== 1) return;
-
-                const emb = matches[0];
-                if (!candidatosPorEmbargo.has(emb.inicio)) {
-                    candidatosPorEmbargo.set(emb.inicio, []);
-                }
-                candidatosPorEmbargo.get(emb.inicio).push({ atalhoKey, emb });
-            });
-
-            candidatosPorEmbargo.forEach((lista, embInicio) => {
-                if (lista.length !== 1) return; // Rejeita ambiguidade se 2 polos apontarem ao mesmo embargo
-                const { atalhoKey, emb } = lista[0];
-                atribuicoes.set(atalhoKey, { ...emb, origem: 'atalho' });
-                iniciosUsados.add(embInicio);
-            });
-        }
-
-        // CAMADA 3: Fallback direto para o par completo de Peças Gerais (quando o sumário não classificou)
-        paresEmbargos.forEach(p => {
-            const atalhoKey = POLO_EMBARGOS_PARA_ATALHO[p.polo];
-            if (atribuicoes.has(atalhoKey)) return;
-
-            const todasPags = (Array.isArray(p.trechos) && p.trechos.length > 0)
-                ? p.trechos.flatMap(t => [Number(t.inicio?.pagina), Number(t.fim?.pagina)])
-                : [Number(p.inicio.pagina), Number(p.fim.pagina)];
-            const pagsValidas = todasPags.filter(n => Number.isInteger(n) && n > 0);
-            if (pagsValidas.length < 2) return;
-
-            const pagIni = Math.min(...pagsValidas);
-            const pagFim = Math.max(...pagsValidas);
-            if (totalPagsAtual > 0 && pagFim > totalPagsAtual) return;
-
-            atribuicoes.set(atalhoKey, {
-                inicio: pagIni,
-                fim: pagFim,
-                fimEstimado: false,
-                origem: 'alfinete'
-            });
-        });
-
-        let atualizouIntervalo = false;
-        const paraPreencher = {};
-
-        chavesEmbargos.forEach(atalhoKey => {
-            const iv = atribuicoes.get(atalhoKey) || null;
-            const novoIv = iv ? _sanitizarIntervalo(iv) : null;
-            if (!_intervalosIguais(_intervalos[atalhoKey], novoIv)) {
-                _intervalos[atalhoKey] = novoIv;
-                atualizouIntervalo = true;
-            }
-            if (novoIv && permitirAutoPreencher) {
-                paraPreencher[atalhoKey] = novoIv.inicio;
-            }
-        });
-
-        const preenchidos = [];
-        if (permitirAutoPreencher && window.ShortcutManager && Object.keys(paraPreencher).length > 0) {
-            const tiposPreenchidos = ShortcutManager.preencherSeVazio(paraPreencher);
-            tiposPreenchidos.forEach(type => {
-                preenchidos.push({
-                    type,
-                    rotulo: ShortcutManager.getBaseRotulo(type),
-                    page: paraPreencher[type]
+            const preenchidos = [];
+            if (permitirAutoPreencher && window.ShortcutManager && Object.keys(resultado.paginasAutoAtalho).length > 0) {
+                const tiposPreenchidos = ShortcutManager.preencherSeVazio(resultado.paginasAutoAtalho);
+                tiposPreenchidos.forEach(type => {
+                    preenchidos.push({
+                        type,
+                        rotulo: ShortcutManager.getBaseRotulo(type),
+                        page: resultado.paginasAutoAtalho[type]
+                    });
                 });
-            });
+            }
+
+            if ((atualizouIntervalo || preenchidos.length > 0) && opts.atualizarUI !== false) {
+                atualizarEstadoNavegacao(null, true);
+                if (window.ShortcutManager && typeof ShortcutManager.updateUI === 'function') {
+                    ShortcutManager.updateUI();
+                }
+            }
+
+            return {
+                preenchidos,
+                atualizouIntervalo,
+                vinculadosSumario: resultado.vinculadosSumario
+            };
+        } finally {
+            _emReconciliacao = false;
+        }
+    }
+
+    function obterIntervaloPeca(type) {
+        const iv = _intervalos[type];
+        return iv ? { ...iv } : null;
+    }
+
+    function obterSugestaoClassificacaoParaPagina(pageNum) {
+        if (!Number.isInteger(pageNum) || pageNum <= 0) return null;
+
+        const peca = obterPecaAtiva(pageNum);
+        if (!peca) return null;
+
+        const base = {
+            rotuloPeca: peca.rotulo,
+            inicio: peca.inicio,
+            fim: peca.fim,
+            fimEstimado: Boolean(peca.fimEstimado)
+        };
+
+        // 1. Fase 1 (Escopo): Embargos de Declaração (com parte conhecida ou ainda ambígua)
+        if (peca.fabKey === 'embargosAutora') {
+            return { ...base, docLabel: 'Embargos de Declaração', fase: 1, poloSugerido: 'Parte Autora', isPoloAmbiguo: false };
+        }
+        if (peca.fabKey === 'embargosReu' || peca.fabKey === 'embargosReu2') {
+            return { ...base, docLabel: 'Embargos de Declaração', fase: 1, poloSugerido: 'Parte Ré', isPoloAmbiguo: false };
+        }
+        if (peca.type === 'embargosDeclaracao') {
+            return { ...base, docLabel: 'Embargos de Declaração', fase: 1, poloSugerido: null, isPoloAmbiguo: true };
         }
 
-        if ((atualizouIntervalo || preenchidos.length > 0) && opts.atualizarUI !== false) {
-            atualizarEstadoNavegacao(null, true);
+        // 2. Fase 3 (A Decisão): Decisão Embargada (Acórdão, Sentença ou ED) e Decisões de Origem
+        if (peca.fabKey === 'acordao') {
+            let subtipo = _intervalos.acordao?.subtipo || null;
+            if (!subtipo) {
+                const decMatch = _decisoes.find(d => d.inicio === peca.inicio && d.fim === peca.fim);
+                subtipo = decMatch ? decMatch.subtipo : 'acordao';
+            }
+
+            const mapaEmbargada = {
+                sentenca: 'Sentença Embargada',
+                embargos: 'Sentença de Embargos de Declaração',
+                acordao: 'Acórdão Embargado'
+            };
+
+            return {
+                ...base,
+                docLabel: mapaEmbargada[subtipo] || 'Acórdão Embargado',
+                fase: 3,
+                poloSugerido: 'Juízo',
+                isPoloAmbiguo: false
+            };
         }
 
-        return { preenchidos, atualizouIntervalo, vinculadosSumario: iniciosUsados.size };
+        if (String(peca.type).startsWith('decisao:')) {
+            const subtipo = String(peca.type).slice('decisao:'.length);
+            const mapaSecundaria = {
+                embargos: 'Sentença de Embargos de Declaração',
+                sentenca: 'Sentença de 1º Grau (Origem)',
+                acordao: 'Acórdão Embargado'
+            };
+
+            return {
+                ...base,
+                docLabel: mapaSecundaria[subtipo] || 'Acórdão Embargado',
+                fase: 3,
+                poloSugerido: 'Juízo',
+                isPoloAmbiguo: false
+            };
+        }
+
+        // 3. Fase 2 (Provocação Original): Recurso Ordinário e Contestação
+        if (peca.type === 'recursoOrdinario') {
+            return { ...base, docLabel: 'Recurso Ordinário', fase: 2, poloSugerido: null, isPoloAmbiguo: true };
+        }
+        if (peca.type === 'contestacaoExtra') {
+            return { ...base, docLabel: 'Contestação', fase: 2, poloSugerido: 'Parte Ré', isPoloAmbiguo: false };
+        }
+
+        return null;
     }
 
     function obterPecaAtiva(pageNum) {
@@ -3165,14 +3421,40 @@ window.PecaContextManager = (function () {
         }
 
         if (!_encontrado) {
+            const pecaFallback = _temAlgumIntervalo() ? obterPecaAtiva(paginaAtual) : null;
+
+            // Coerência total no modo legado: dentro de uma peça de Peças Gerais, pulso + Alt+PgUp/PgDn respeitam a peça
+            if (pecaFallback) {
+                const cacheKey = `leitura:legado-peca:${pecaFallback.type}:${pecaFallback.fabKey || 'none'}:${pecaFallback.inicio}-${pecaFallback.fim}`;
+                if (!forcar && _ultimoCacheUI === cacheKey) return;
+                _ultimoCacheUI = cacheKey;
+                _ultimaPecaAtivaFabKey = pecaFallback.fabKey;
+
+                const labelIni = typeof PdfEngine.getDisplayLabel === 'function'
+                    ? PdfEngine.getDisplayLabel(pecaFallback.inicio)
+                    : pecaFallback.inicio;
+                const labelFim = typeof PdfEngine.getDisplayLabel === 'function'
+                    ? PdfEngine.getDisplayLabel(pecaFallback.fim)
+                    : pecaFallback.fim;
+
+                [btnTop, btnBot].forEach(btn => {
+                    btn.classList.remove('is-hidden', 'is-piece-inactive');
+                    btn.removeAttribute('aria-disabled');
+                    btn.classList.add('is-piece-active');
+                    btn.title = '';
+                });
+                btnTop.setAttribute('data-tooltip', `Início: ${pecaFallback.rotulo} (fl. ${labelIni})\n[Alt+PgUp]`);
+                btnBot.setAttribute('data-tooltip', `Fim: ${pecaFallback.rotulo} (fl. ${labelFim})\n[Alt+PgDn]`);
+                sincronizarPulsoAtivo();
+                return;
+            }
+
             const noTopo = paginaAtual <= 1;
             const noFim = totalPags <= 1 || paginaAtual >= totalPags;
-            const pecaFallback = obterPecaAtiva(paginaAtual);
-            const fabFallback = pecaFallback ? pecaFallback.fabKey : null;
-            const cacheKey = `leitura:legado:${noTopo ? 1 : 0}:${noFim ? 1 : 0}:${fabFallback || 'none'}`;
+            const cacheKey = `leitura:legado:${noTopo ? 1 : 0}:${noFim ? 1 : 0}`;
             if (!forcar && _ultimoCacheUI === cacheKey) return;
             _ultimoCacheUI = cacheKey;
-            _ultimaPecaAtivaFabKey = fabFallback;
+            _ultimaPecaAtivaFabKey = null;
 
             [btnTop, btnBot].forEach(btn => {
                 btn.classList.remove('is-piece-inactive');
@@ -3241,15 +3523,17 @@ window.PecaContextManager = (function () {
         const pdfDoc = window.PdfEngine ? PdfEngine.getPdfDoc() : null;
         if (!pdfDoc) return false;
 
+        const peca = obterPecaAtiva(PdfEngine.getCurrentPage());
+        if (peca) {
+            PdfEngine.goToPage(peca.inicio);
+            return true;
+        }
+
         if (isModoLegado()) {
             PdfEngine.goToPage(1);
             return true;
         }
-
-        const peca = obterPecaAtiva(PdfEngine.getCurrentPage());
-        if (!peca) return false;
-        PdfEngine.goToPage(peca.inicio);
-        return true;
+        return false;
     }
 
     function irParaFimPeca() {
@@ -3257,15 +3541,17 @@ window.PecaContextManager = (function () {
         const pdfDoc = window.PdfEngine ? PdfEngine.getPdfDoc() : null;
         if (!pdfDoc) return false;
 
+        const peca = obterPecaAtiva(PdfEngine.getCurrentPage());
+        if (peca) {
+            PdfEngine.goToPage(peca.fim);
+            return true;
+        }
+
         if (isModoLegado()) {
             PdfEngine.goToPage(pdfDoc.numPages);
             return true;
         }
-
-        const peca = obterPecaAtiva(PdfEngine.getCurrentPage());
-        if (!peca) return false;
-        PdfEngine.goToPage(peca.fim);
-        return true;
+        return false;
     }
 
     return {
@@ -3281,12 +3567,15 @@ window.PecaContextManager = (function () {
         isTokenValido,
         aplicarResultadoSumario,
         reconciliarEmbargosComAlfinete,
+        obterIntervaloPeca,
         obterPecaAtiva,
         obterSugestaoExtratorParaPagina,
+        obterSugestaoClassificacaoParaPagina,
         sincronizarPulsoAtivo,
         atualizarEstadoNavegacao,
         irParaInicioPeca,
-        irParaFimPeca
+        irParaFimPeca,
+        _internals: { computarIntervalosEfetivos: _computarIntervalosEfetivos }
     };
 })();
 

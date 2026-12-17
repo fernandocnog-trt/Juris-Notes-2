@@ -672,6 +672,133 @@ function processarAgrupamento(topicoId, inputId) {
     return null;
 }
 
+function _renderizarEtapaPolo(conf, docLabel, context, opts = {}) {
+    const { poloSugerido = null, modoAutoDetectado = false } = opts;
+
+    _docSelecionado = docLabel;
+    _isWizardContext = (context === 'wizard');
+
+    const targetDocText = context === 'popup' ? 'popup-doc-selecionado' : 'wizard-doc-selecionado';
+    const targetContainer = context === 'popup' ? 'popup-polo-buttons-container' : 'wizard-polo-buttons-container';
+
+    document.getElementById(targetDocText).innerText = docLabel;
+
+    const escapar = (s) => (window.TopicsManager?.escaparHTML ? TopicsManager.escaparHTML(s) : String(s || ''));
+
+    const montarBotaoPolo = (chave) => {
+        const poloConf = window.DocCatalog.POLO_CONFIG[chave];
+        if (!poloConf) return '';
+        const rotuloVisivel = poloConf.textoBotao || poloConf.label;
+        const valorPolo = poloConf.label.replace(/'/g, "\\'");
+        const dicaIA = escapar(window.DocCatalog.descreverLeituraIA(conf, chave));
+        const ehSugerido = Boolean(poloSugerido && poloConf.label === poloSugerido);
+        const classeSugerido = ehSugerido ? ' is-polo-sugerido' : '';
+        const seloSugerido = ehSugerido ? '<span class="polo-sugerido-pill">Sugerido</span>' : '';
+
+        return `<button type="button" class="chip-btn ${poloConf.classeChip}${classeSugerido}" title="${dicaIA}" onclick="confirmarPolo('${valorPolo}', event)">${poloConf.icone} ${escapar(rotuloVisivel)}${seloSugerido}</button>`;
+    };
+
+    let chavesPolo;
+    if (Array.isArray(conf?.polosDisponiveis) && conf.polosDisponiveis.length > 0) {
+        chavesPolo = conf.polosDisponiveis;
+    } else if (conf && conf.tipo === 'auto' && conf.polo) {
+        // Suporta abertura assistida para peças de polo único (Contestação, Acórdão/Sentença Embargada, ED)
+        const poloAuto = window.DocCatalog.resolverPolo(conf.polo);
+        chavesPolo = poloAuto ? [poloAuto.chave] : ['autora', 're'];
+    } else if (conf && conf.isExecucao && conf.polosExecucao === 'partes') {
+        chavesPolo = ['exequente', 'executada'];
+    } else if (conf && conf.isHibrido) {
+        chavesPolo = ['autora', 're', 'exequente', 'executada', 'juizo', 'auxiliar', 'perito', 'neutro'];
+    } else if (conf && conf.isExecucao) {
+        chavesPolo = ['exequente', 'executada', 'juizo', 'auxiliar', 'perito'];
+    } else {
+        chavesPolo = ['autora', 're'];
+        if (conf && (conf.permiteNomeManual || conf.tipo === 'neutro')) {
+            chavesPolo.push('neutro');
+        }
+    }
+
+    let htmlBotoes = '';
+
+    // 1. Campo opcional de nome manual (quando aplicável)
+    if (conf && conf.permiteNomeManual) {
+        _atualizarDatalistDocsManuais();
+        const labelSeguro = escapar(docLabel);
+        htmlBotoes += `
+            <div class="custom-doc-name-box">
+                <label class="popup-label" for="input-doc-manual-${context}">Documento específico (opcional):</label>
+                <input type="text"
+                       id="input-doc-manual-${context}"
+                       class="topic-select"
+                       list="datalist-docs-manuais"
+                       maxlength="60"
+                       placeholder="Ex: Cartão de Ponto, PPP, Atestado Médico...">
+                <span class="custom-doc-name-hint">Deixe vazio para manter "${labelSeguro}". Depois, escolha a origem abaixo.</span>
+            </div>`;
+    }
+
+    // 2. Grade de botões rápidos de origem/parte
+    const botoesGridHtml = chavesPolo.map(montarBotaoPolo).filter(Boolean).join('');
+    htmlBotoes += `<div class="polo-buttons-grid">${botoesGridHtml}</div>`;
+
+    // 3. Bloco de Atos de Terceiros (omitido em decisões oficiais do Juízo para manter o fluxo limpo)
+    const exibirAtosTerceiros = !(modoAutoDetectado && conf?.natureza === 'decisao_recorrida');
+    if (exibirAtosTerceiros) {
+        htmlBotoes += `
+            <div style="display:flex; flex-direction:column; gap:6px; margin-top:4px; padding-top:8px; border-top:1px dashed #cbd5e1;">
+                <p class="popup-label" style="margin:0;">Atos de Terceiros (Opcional):</p>
+                <div style="display:flex; gap:6px;">
+                    <input type="text" id="input-terceiro-desc-${context}" class="topic-select" placeholder="Ex: Leiloeiro, Testemunha, MPT, INSS..." style="flex:1;">
+                    <button type="button" class="chip-btn" onclick="confirmarTerceiro('${context}', event)" style="width:auto; padding:0 12px; background:#f1f5f9; color:#475569; border:1px solid #cbd5e1;">✔ Salvar</button>
+                </div>
+            </div>`;
+    }
+
+    // 4. Rodapé de navegação
+    if (context === 'popup') {
+        const labelVoltar = modoAutoDetectado ? '← Outro documento' : '← Voltar';
+        htmlBotoes += `
+            <div class="popup-polo-footer-actions">
+                <button type="button" class="chip-btn chip-cancelar" onclick="voltarParaDocumentos('popup', event)">${labelVoltar}</button>
+                <button type="button" class="chip-btn chip-cancelar" onclick="fecharPopupClassificacao()">✕ Cancelar</button>
+            </div>`;
+    } else {
+        htmlBotoes += `<div class="wizard-actions" style="margin-top: 4px;"><button type="button" class="chip-btn chip-cancelar" onclick="voltarParaDocumentos('wizard', event)">← Voltar</button></div>`;
+    }
+
+    const containerEl = document.getElementById(targetContainer);
+    containerEl.innerHTML = htmlBotoes;
+
+    const manualInput = document.getElementById(`input-doc-manual-${context}`);
+    if (manualInput) {
+        if (context === 'wizard' && _wizardNomeManualPendente) {
+            manualInput.value = _wizardNomeManualPendente;
+            _wizardNomeManualPendente = '';
+        }
+        manualInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                const primeiroBotaoPolo = containerEl.querySelector('.chip-btn:not(.chip-cancelar)');
+                if (primeiroBotaoPolo) primeiroBotaoPolo.focus();
+            }
+        });
+        requestAnimationFrame(() => manualInput.focus());
+    }
+
+    const terceiroInput = document.getElementById(`input-terceiro-desc-${context}`);
+    if (terceiroInput) {
+        terceiroInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                confirmarTerceiro(context, e);
+            }
+        });
+    }
+
+    document.getElementById(`${context}-step-doc`).style.display = 'none';
+    document.getElementById(`${context}-step-polo`).style.display = 'block';
+}
+
 function selecionarDocumento(docOrLabel, context, event = null) {
     const topicoId = context === 'popup'
         ? document.getElementById('seletor-topico').value
@@ -697,117 +824,49 @@ function selecionarDocumento(docOrLabel, context, event = null) {
     const abrirEtapaPolo = (tipoDoc === 'dual') || (tipoDoc === 'neutro' && Boolean(event && event.shiftKey));
 
     if (abrirEtapaPolo) {
-        _docSelecionado = docLabel;
-        _isWizardContext = (context === 'wizard');
-
-        const targetDocText = context === 'popup' ? 'popup-doc-selecionado' : 'wizard-doc-selecionado';
-        const targetContainer = context === 'popup' ? 'popup-polo-buttons-container' : 'wizard-polo-buttons-container';
-
-        document.getElementById(targetDocText).innerText = docLabel;
-
-        const escapar = (s) => (window.TopicsManager?.escaparHTML ? TopicsManager.escaparHTML(s) : String(s || ''));
-
-        const montarBotaoPolo = (chave) => {
-            const poloConf = window.DocCatalog.POLO_CONFIG[chave];
-            if (!poloConf) return '';
-            const rotuloVisivel = poloConf.textoBotao || poloConf.label;
-            const valorPolo = poloConf.label.replace(/'/g, "\\'");
-            const dicaIA = escapar(window.DocCatalog.descreverLeituraIA(conf, chave));
-            return `<button type="button" class="chip-btn ${poloConf.classeChip}" title="${dicaIA}" onclick="confirmarPolo('${valorPolo}', event)">${poloConf.icone} ${escapar(rotuloVisivel)}</button>`;
-        };
-
-        let chavesPolo;
-        if (Array.isArray(conf?.polosDisponiveis) && conf.polosDisponiveis.length > 0) {
-            chavesPolo = conf.polosDisponiveis;
-        } else if (conf && conf.isExecucao && conf.polosExecucao === 'partes') {
-            chavesPolo = ['exequente', 'executada'];
-        } else if (conf && conf.isHibrido) {
-            chavesPolo = ['autora', 're', 'exequente', 'executada', 'juizo', 'auxiliar', 'perito', 'neutro'];
-        } else if (conf && conf.isExecucao) {
-            chavesPolo = ['exequente', 'executada', 'juizo', 'auxiliar', 'perito'];
-        } else {
-            chavesPolo = ['autora', 're'];
-            if (conf && (conf.permiteNomeManual || conf.tipo === 'neutro')) {
-                chavesPolo.push('neutro');
-            }
-        }
-
-        let htmlBotoes = '';
-
-        // 1. Campo opcional de nome manual (quando aplicável)
-        if (conf && conf.permiteNomeManual) {
-            _atualizarDatalistDocsManuais();
-            const labelSeguro = escapar(docLabel);
-            htmlBotoes += `
-                <div class="custom-doc-name-box">
-                    <label class="popup-label" for="input-doc-manual-${context}">Documento específico (opcional):</label>
-                    <input type="text"
-                           id="input-doc-manual-${context}"
-                           class="topic-select"
-                           list="datalist-docs-manuais"
-                           maxlength="60"
-                           placeholder="Ex: Cartão de Ponto, PPP, Atestado Médico...">
-                    <span class="custom-doc-name-hint">Deixe vazio para manter "${labelSeguro}". Depois, escolha a origem abaixo.</span>
-                </div>`;
-        }
-
-        // 2. Grade de botões rápidos de origem/parte
-        const botoesGridHtml = chavesPolo.map(montarBotaoPolo).filter(Boolean).join('');
-        htmlBotoes += `<div class="polo-buttons-grid">${botoesGridHtml}</div>`;
-
-        // 3. Bloco de Atos de Terceiros
-        htmlBotoes += `
-            <div style="display:flex; flex-direction:column; gap:6px; margin-top:4px; padding-top:8px; border-top:1px dashed #cbd5e1;">
-                <p class="popup-label" style="margin:0;">Atos de Terceiros (Opcional):</p>
-                <div style="display:flex; gap:6px;">
-                    <input type="text" id="input-terceiro-desc-${context}" class="topic-select" placeholder="Ex: Leiloeiro, Testemunha, MPT, INSS..." style="flex:1;">
-                    <button type="button" class="chip-btn" onclick="confirmarTerceiro('${context}', event)" style="width:auto; padding:0 12px; background:#f1f5f9; color:#475569; border:1px solid #cbd5e1;">✔ Salvar</button>
-                </div>
-            </div>`;
-
-        // 4. Botão Voltar (preservado para ambos os contextos)
-        if (context === 'popup') {
-            htmlBotoes += `<button type="button" class="chip-btn chip-cancelar" onclick="voltarParaDocumentos('popup', event)" style="margin-top: 4px;">← Voltar</button>`;
-        } else {
-            htmlBotoes += `<div class="wizard-actions" style="margin-top: 4px;"><button type="button" class="chip-btn chip-cancelar" onclick="voltarParaDocumentos('wizard', event)">← Voltar</button></div>`;
-        }
-
-        const containerEl = document.getElementById(targetContainer);
-        containerEl.innerHTML = htmlBotoes;
-
-        const manualInput = document.getElementById(`input-doc-manual-${context}`);
-        if (manualInput) {
-            if (context === 'wizard' && _wizardNomeManualPendente) {
-                manualInput.value = _wizardNomeManualPendente;
-                _wizardNomeManualPendente = '';
-            }
-            manualInput.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    const primeiroBotaoPolo = containerEl.querySelector('.chip-btn:not(.chip-cancelar)');
-                    if (primeiroBotaoPolo) primeiroBotaoPolo.focus();
-                }
-            });
-            requestAnimationFrame(() => manualInput.focus());
-        }
-
-        const terceiroInput = document.getElementById(`input-terceiro-desc-${context}`);
-        if (terceiroInput) {
-            terceiroInput.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    confirmarTerceiro(context, e);
-                }
-            });
-        }
-
-        document.getElementById(`${context}-step-doc`).style.display = 'none';
-        document.getElementById(`${context}-step-polo`).style.display = 'block';
+        if (context === 'popup') _limparBannerAutoDeteccaoPopup();
+        _renderizarEtapaPolo(conf, docLabel, context, { poloSugerido: null, modoAutoDetectado: false });
     } else {
         // Decisão explícita pelo tipo (elimina o curto-circuito doc.polo || 'DUAL')
         const poloDireto = (tipoDoc === 'neutro') ? '' : (conf ? conf.polo : '');
         executarSalvamento(docLabel, poloDireto, topicoId, context);
     }
+}
+
+function _limparBannerAutoDeteccaoPopup() {
+    const badge = document.getElementById('popup-auto-detect-badge');
+    const popup = document.getElementById('classification-popup');
+
+    if (badge) {
+        badge.hidden = true;
+        badge.textContent = '';
+        badge.className = 'extrator-auto-detect-badge';
+    }
+    if (popup && popup.getAttribute('aria-describedby') === 'popup-auto-detect-badge') {
+        popup.removeAttribute('aria-describedby');
+    }
+}
+
+function _atualizarBannerAutoDeteccaoPopup(sugestaoPeca) {
+    _limparBannerAutoDeteccaoPopup();
+
+    const badge = document.getElementById('popup-auto-detect-badge');
+    const popup = document.getElementById('classification-popup');
+    if (!badge || !sugestaoPeca) return;
+
+    const faixa = _formatarIntervaloSugestaoExtrator(sugestaoPeca);
+    const faixaTxt = faixa ? ` (${faixa})` : '';
+
+    if (sugestaoPeca.isPoloAmbiguo) {
+        badge.textContent = `📌 Peça detectada na página atual: ${sugestaoPeca.rotuloPeca}${faixaTxt} — escolha a parte abaixo.`;
+        badge.classList.add('extrator-auto-detect-badge--ambiguous');
+    } else {
+        badge.textContent = `✨ Peça detectada na página atual: ${sugestaoPeca.rotuloPeca}${faixaTxt} — confirme abaixo ou escolha outro documento.`;
+        badge.classList.add('extrator-auto-detect-badge--match');
+    }
+
+    badge.hidden = false;
+    if (popup) popup.setAttribute('aria-describedby', 'popup-auto-detect-badge');
 }
 
 function confirmarPolo(polo, event) {
@@ -835,6 +894,7 @@ function voltarParaDocumentos(context, event) {
     const manualInput = document.getElementById(`input-doc-manual-${context}`);
     if (manualInput) manualInput.value = '';
     if (context === 'wizard') _wizardNomeManualPendente = '';
+    if (context === 'popup') _limparBannerAutoDeteccaoPopup();
     document.getElementById(`${context}-step-polo`).style.display = 'none';
     document.getElementById(`${context}-step-doc`).style.display = 'block';
     _docSelecionado = null;
@@ -1199,6 +1259,13 @@ function fecharPopupClassificacao() {
     if (poloBoxPopup) poloBoxPopup.innerHTML = '';
     _docSelecionado = null;
 
+    _limparBannerAutoDeteccaoPopup();
+    const destinoHint = document.getElementById('popup-destino-hint');
+    if (destinoHint) {
+        destinoHint.textContent = '';
+        destinoHint.hidden = true;
+    }
+
     // LIMPEZA DE ESTADO DE COMPONENTES
     const inputIdeia = document.getElementById('input-ideia-popup');
     if (inputIdeia) inputIdeia.value = '';
@@ -1279,13 +1346,30 @@ function exibirPopupClassificacao(tipo, conteudo) {
         }
     }
 
-    const ultimoTopicoValido = topicos.some(t => t.id === _ultimoTopicoUsadoId) ? _ultimoTopicoUsadoId : null;
+    // Contrato alinhado ao Alfinete: sugere sempre a aba mais à esquerda (topicos[length - 1]).
+    // Nota: _ultimoTopicoUsadoId segue preservado para o Wizard de Recorte de Imagem.
+    const topicoMaisAEsquerdaId = topicos[topicos.length - 1]?.id || null;
+    const destinoHint = document.getElementById('popup-destino-hint');
+    if (destinoHint) {
+        if (topicoMaisAEsquerdaId) {
+            destinoHint.textContent = '(aba mais à esquerda)';
+            destinoHint.hidden = false;
+        } else {
+            destinoHint.textContent = '';
+            destinoHint.hidden = true;
+        }
+    }
 
     document.getElementById('agrupamento-popup-box').style.display = 'none';
     document.querySelector('input[name="modo_agrupar_popup"][value="nova"]').checked = true;
     toggleAgruparPopup();
 
-    DropdownManager.renderizar('seletor-topico', topicos, ultimoTopicoValido);
+    DropdownManager.renderizar('seletor-topico', topicos, topicoMaisAEsquerdaId, () => {
+        if (destinoHint) {
+            destinoHint.textContent = '';
+            destinoHint.hidden = true;
+        }
+    });
 
     // Dispara 'change' explicitamente para sincronizar #agrupamento-popup-box e #popup-topic-color-feedback
     const selectTopico = document.getElementById('seletor-topico');
@@ -1293,9 +1377,34 @@ function exibirPopupClassificacao(tipo, conteudo) {
         selectTopico.dispatchEvent(new Event('change'));
     }
 
+    // Usa a página real da seleção (inclusive Captura Composta), com fallback para página visível
+    const paginaAlvo = (typeof _tempHighlightState !== 'undefined' && Number.isInteger(_tempHighlightState.paginaFisica))
+        ? _tempHighlightState.paginaFisica
+        : (window.PdfEngine ? PdfEngine.getCurrentPage() : null);
+
+    const sugestaoPeca = (tipo === 'texto' && window.PecaContextManager && typeof PecaContextManager.obterSugestaoClassificacaoParaPagina === 'function')
+        ? PecaContextManager.obterSugestaoClassificacaoParaPagina(paginaAlvo)
+        : null;
+
+    // Renderiza as fases deixando pré-ativada a fase correspondente (facilita o "← Outro documento")
     renderizarFasesModais('popup');
     const tabsPopup = document.getElementById('popup-phase-tabs');
-    if (tabsPopup && tabsPopup.firstElementChild) tabsPopup.firstElementChild.click();
+    const faseInicial = sugestaoPeca ? sugestaoPeca.fase : 1;
+    const tabAlvo = tabsPopup?.children?.[faseInicial - 1] || tabsPopup?.firstElementChild;
+    if (tabAlvo) tabAlvo.click();
+
+    if (sugestaoPeca) {
+        const confPeca = window.DocCatalog.resolver(sugestaoPeca.docLabel);
+        _renderizarEtapaPolo(confPeca, sugestaoPeca.docLabel, 'popup', {
+            poloSugerido: sugestaoPeca.poloSugerido,
+            modoAutoDetectado: true
+        });
+        _atualizarBannerAutoDeteccaoPopup(sugestaoPeca);
+    } else {
+        _limparBannerAutoDeteccaoPopup();
+        document.getElementById('popup-step-polo').style.display = 'none';
+        document.getElementById('popup-step-doc').style.display = 'block';
+    }
 
     const popup = document.getElementById('classification-popup');
     popup.style.display = 'flex';
@@ -1309,6 +1418,8 @@ function exibirPopupClassificacao(tipo, conteudo) {
             backdropEl: '#classification-backdrop',
             modalEl: popup,
             displayMode: 'class',
+            // Foco no contêiner do diálogo evita salvamento acidental por Enter involuntário
+            initialFocus: 'modal',
             onClose: () => fecharPopupClassificacao()
         });
     }
@@ -1324,6 +1435,14 @@ function exibirPopupClassificacao(tipo, conteudo) {
 }
 
 document.getElementById('seletor-topico').addEventListener('change', (e) => {
+    if (e.isTrusted) {
+        const destinoHint = document.getElementById('popup-destino-hint');
+        if (destinoHint) {
+            destinoHint.textContent = '';
+            destinoHint.hidden = true;
+        }
+    }
+
     // 1. Controla exibição do agrupamento
     const box = document.getElementById('agrupamento-popup-box');
     box.style.display = e.target.value ? 'flex' : 'none';
