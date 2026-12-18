@@ -84,6 +84,8 @@
     /* Camadas dedicadas para Juris Relatório e Juris Prompts (abaixo do JurisPrompt 5000) */
     --z-shared-tools-backdrop: 4060;
     --z-shared-tools-modal: 4061;
+    --z-shared-tools-sub-backdrop: 4062;
+    --z-shared-tools-sub-modal: 4063;
     /* Hierarquia Elevada:
        Nota: --z-backup-backdrop (5000) compartilha o teto com --z-juris-prompt (5000),
        comportamento herdado seguro pois o gate de backup inicial bloqueia antes de
@@ -1768,15 +1770,28 @@ body.theme-processo-jasmine {
 body:has(
     .juris-prompt-backdrop.is-active,
     .safe-cut-backdrop.is-active,
-    .jp-elevated-backdrop:is(.is-visible, .active)
+    .jp-elevated-backdrop:is(.is-visible, .active, .is-active),
+    #backdrop-jp-form:is(.is-visible, .active, .is-active),
+    #backdrop-jp-gen:is(.is-visible, .active, .is-active)
 ) :is(
-    .juris-backdrop:not(.safe-cut-backdrop):not(.jp-elevated-backdrop),
-    .backdrop-seguro:not(#reading-mode-backdrop),
-    .modal-backdrop-modern:not(.jp-elevated-backdrop),
+    .juris-backdrop:not(.safe-cut-backdrop):not(.jp-elevated-backdrop):not(#backdrop-jp-form):not(#backdrop-jp-gen),
+    .backdrop-seguro:not(#reading-mode-backdrop):not(.jp-elevated-backdrop):not(#backdrop-jp-form):not(#backdrop-jp-gen),
+    .modal-backdrop-modern:not(.jp-elevated-backdrop):not(#backdrop-jp-form):not(#backdrop-jp-gen),
     #wizard-backdrop,
     .mini-audio-backdrop,
     .favoritos-panel-backdrop
 ) {
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+/* Neutraliza o backdrop da 2ª camada do Juris Prompts quando uma camada superior (5000+)
+   abrir sobre ele, evitando duplo escurecimento e duplo blur de GPU. */
+body:has(
+    .juris-prompt-backdrop.is-active,
+    .safe-cut-backdrop.is-active
+) :is(#backdrop-jp-form, #backdrop-jp-gen) {
     background: transparent;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;

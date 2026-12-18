@@ -1991,23 +1991,43 @@ body.fab-layout-vertical .scroll-fab-container {
     transition: background-color 0.25s ease;
 }
 
-/* Backdrop translúcido dedicado ao Juris Relatório e Juris Prompts (Camada 4060) */
-#shared-tools-backdrop {
+/* Camada 1 — Backdrop translúcido dedicado ao Juris Relatório e Juris Prompts (4060) */
+#shared-tools-backdrop,
+#backdrop-juris-prompts {
     z-index: var(--z-shared-tools-backdrop, 4060) !important;
 }
 
-/* Elevação forçada dos painéis acima do backdrop (4061) para vencer estilos inline dos templates */
+/* Camada 1 — Painéis principais acima do backdrop base (4061) */
 #modal-juris-relatorio,
 #modal-juris-prompts,
-#modal-jp-form,
-#modal-jp-gen,
 #modais-dinamicos-container > #modal-juris-relatorio,
 #modais-dinamicos-container > #modal-juris-prompts,
-#modais-dinamicos-container > #modal-jp-form,
-#modais-dinamicos-container > #modal-jp-gen,
 #modal-juris-relatorio .crop-wizard-popup,
 #modal-juris-prompts .crop-wizard-popup {
     z-index: var(--z-shared-tools-modal, 4061) !important;
+}
+
+/* Camada 2 — Backdrop dos submodais do Juris Prompts (Editar e Preenchimento — 4062)
+   Fica acima do painel principal (4061) e abaixo do submodal (4063) e do JurisPrompt (5000). */
+#backdrop-jp-form,
+#backdrop-jp-gen,
+#modais-dinamicos-container > #backdrop-jp-form,
+#modais-dinamicos-container > #backdrop-jp-gen {
+    z-index: var(--z-shared-tools-sub-backdrop, 4062) !important;
+}
+
+/* Camada 2 — Submodais do Juris Prompts (Editar e Preenchimento — 4063)
+   Garante sobreposição limpa sobre o próprio backdrop (4062) e preserva prioridade
+   de JurisPrompt (5000) e Toast (9000). */
+#modal-jp-form,
+#modal-jp-gen,
+#modais-dinamicos-container > #modal-jp-form,
+#modais-dinamicos-container > #modal-jp-gen,
+#modal-jp-form .crop-wizard-popup,
+#modal-jp-form .doc-modal,
+#modal-jp-gen .crop-wizard-popup,
+#modal-jp-gen .doc-modal {
+    z-index: var(--z-shared-tools-sub-modal, 4063) !important;
 }
 
 /* Modificador Estrutural do Modal (1. BLINDAGEM DO MODAL PAI) */

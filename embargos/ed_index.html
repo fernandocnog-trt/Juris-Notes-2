@@ -36,10 +36,10 @@
 </script>
     
     <!-- 1. Estilos Base, Variáveis Globais e Estrutura Principal (Core) -->
-<link rel="stylesheet" href="ed_juris-core.css?v=2.11.0">
+<link rel="stylesheet" href="ed_juris-core.css?v=2.11.1">
 
 <!-- 2. Ferramentas Globais, PDF, Áudio e Modais (Ferramentas de Entrada) -->
-<link rel="stylesheet" href="ed_juris-reader-tools.css?v=4.5.0">
+<link rel="stylesheet" href="ed_juris-reader-tools.css?v=4.5.1">
 
 <!-- 3. Fichário, Timeline, Fases Metodológicas e Acervo (Síntese e Saída) -->
 <link rel="stylesheet" href="ed_juris-timeline-cards.css?v=3.4.0">
@@ -1336,27 +1336,45 @@
                 (function initSharedToolsBackdropController() {
                     'use strict';
 
+                    const STACKED_UNDER_CLASS = 'juris-backdrop--stacked-under';
+                    const LAYER_Z = {
+                        BASE_BACKDROP: '4060',
+                        BASE_MODAL: '4061',
+                        SUB_BACKDROP: '4062',
+                        SUB_MODAL: '4063',
+                        TOAST: '9000'
+                    };
+
+                    // Ordem LIFO: Camada 2 (submodais) sempre antes da Camada 1 (painéis principais)
                     const TOOL_MODAL_CONFIGS = [
                         {
-                            id: 'modal-juris-relatorio',
-                            getController: () => window.JurisRelatorioManager,
-                            closeOnBackdrop: true
-                        },
-                        {
                             id: 'modal-jp-gen',
+                            backdropId: 'backdrop-jp-gen',
+                            layer: 2,
                             getController: () => window.PromptUIController,
                             close: (ctrl) => ctrl.closeGenModal(),
                             closeOnBackdrop: true
                         },
                         {
                             id: 'modal-jp-form',
+                            backdropId: 'backdrop-jp-form',
+                            layer: 2,
                             getController: () => window.PromptUIController,
                             close: (ctrl) => ctrl.closeAddModal(),
                             // Impede perda acidental do rascunho caso o usuário clique fora do formulário
                             closeOnBackdrop: false
                         },
                         {
+                            id: 'modal-juris-relatorio',
+                            backdropId: null,
+                            layer: 1,
+                            getController: () => window.JurisRelatorioManager,
+                            closeOnBackdrop: true
+                        },
+                        {
                             id: 'modal-juris-prompts',
+                            backdropId: 'backdrop-juris-prompts',
+                            layer: 1,
                             getController: () => window.PromptUIController,
                             close: (ctrl) => ctrl.fecharModalPrincipal(),
                             closeOnBackdrop: true
@@ -1367,6 +1385,25 @@
                     if (!backdrop) return;
 
                     let rafId = null;
+
+                    // Helpers idempotentes: evitam mutações redundantes no MutationObserver
+                    const setImportantZIndex = (el, value) => {
+                        if (!el) return;
+                        const target = String(value);
+                        if (
+                            el.style.getPropertyValue('z-index') !== target ||
+                            el.style.getPropertyPriority('z-index') !== 'important'
+                        ) {
+                            el.style.setProperty('z-index', target, 'important');
+                        }
+                    };
+
+                    const setClass = (el, className, shouldHave) => {
+                        if (!el) return;
+                        const has = el.classList.contains(className);
+                        if (shouldHave && !has) el.classList.add(className);
+                        else if (!shouldHave && has) el.classList.remove(className);
+                    };
 
                     /**
                      * Verifica de forma determinística se o modal está aberto,
@@ -1385,59 +1422,148 @@
                     };
 
                     /**
-                     * Garante que a hierarquia de camadas (z-index) prevaleça sobre estilos inline:
-                     * Backdrop (4060) < Painel da Ferramenta (4061) < JurisPrompt (5000) < Toast (9000)
+                     * Verifica se um backdrop nativo está ativo (ignora aria-hidden="true",
+                     * pois backdrops decorativos podem manter aria-hidden permanentemente).
                      */
-                    const enforceLayerHierarchy = (modalEl) => {
-                        backdrop.style.setProperty('z-index', '4060', 'important');
+                    const isBackdropActive = (el) => {
+                        if (!el || !el.isConnected || el.hidden) return false;
+                        if (el.style.display === 'none') return false;
+                        if (
+                            el.classList.contains('is-visible') ||
+                            el.classList.contains('active') ||
+                            el.classList.contains('is-active')
+                        ) {
+                            return true;
+                        }
+                        const computed = window.getComputedStyle(el);
+                        return (
+                            computed.display !== 'none' &&
+                            computed.visibility !== 'hidden' &&
+                            parseFloat(computed.opacity) > 0
+                        );
+                    };
+
+                    /**
+                     * Garante hierarquia em 2 níveis sobre estilos inline dos templates:
+                     * Camada 1: Backdrop (4060) < Painel Principal (4061)
+                     * Camada 2: Sub-Backdrop (4062) < Submodal Editar/Preencher (4063)
+                     * Acima de tudo: JurisPrompt (5000) < Toast (9000)
+                     */
+                    const enforceLayerHierarchy = (config, modalEl) => {
+                        const isSubLayer = config.layer === 2;
+                        const modalZ = isSubLayer ? LAYER_Z.SUB_MODAL : LAYER_Z.BASE_MODAL;
+                        const ownBackdropZ = isSubLayer ? LAYER_Z.SUB_BACKDROP : LAYER_Z.BASE_BACKDROP;
 
                         if (modalEl) {
-                            modalEl.style.setProperty('z-index', '4061', 'important');
+                            setImportantZIndex(modalEl, modalZ);
                             const innerPopup = modalEl.querySelector('.crop-wizard-popup, .doc-modal, [role="dialog"]');
                             if (innerPopup) {
-                                innerPopup.style.setProperty('z-index', '4061', 'important');
+                                setImportantZIndex(innerPopup, modalZ);
+                            }
+                        }
+
+                        if (config.backdropId) {
+                            const ownBackdrop = document.getElementById(config.backdropId);
+                            if (ownBackdrop) {
+                                setImportantZIndex(ownBackdrop, ownBackdropZ);
                             }
                         }
 
                         const toastEl = document.getElementById('toast-feedback');
                         if (toastEl) {
-                            toastEl.style.setProperty('z-index', '9000', 'important');
+                            setImportantZIndex(toastEl, LAYER_Z.TOAST);
                         }
                     };
 
                     /**
-                     * Sincroniza a visibilidade do backdrop agrupando leituras de layout no próximo frame.
+                     * Sincroniza visibilidade, empilhamento visual (evitando duplo blur)
+                     * e trava de foco (inert) do painel principal quando um submodal está aberto.
                      */
                     const syncBackdropState = () => {
                         if (rafId !== null) cancelAnimationFrame(rafId);
                         rafId = requestAnimationFrame(() => {
                             rafId = null;
-                            let hasOpenTool = false;
 
-                            TOOL_MODAL_CONFIGS.forEach(({ id }) => {
-                                const el = document.getElementById(id);
-                                if (isModalOpen(el)) {
-                                    hasOpenTool = true;
-                                    enforceLayerHierarchy(el);
+                            let hasOpenTool = false;
+                            let hasOpenSubLayer = false;
+                            let activeSubBackdropEl = null;
+
+                            TOOL_MODAL_CONFIGS.forEach((config) => {
+                                const el = document.getElementById(config.id);
+                                if (!isModalOpen(el)) return;
+
+                                hasOpenTool = true;
+                                enforceLayerHierarchy(config, el);
+
+                                if (config.layer === 2) {
+                                    hasOpenSubLayer = true;
+                                    if (!activeSubBackdropEl && config.backdropId) {
+                                        const ownBk = document.getElementById(config.backdropId);
+                                        if (isBackdropActive(ownBk)) {
+                                            activeSubBackdropEl = ownBk;
+                                        }
+                                    }
                                 }
                             });
 
-                            backdrop.style.display = hasOpenTool ? 'block' : 'none';
+                            const basePromptsBackdrop = document.getElementById('backdrop-juris-prompts');
+                            const subBackdrops = ['backdrop-jp-form', 'backdrop-jp-gen']
+                                .map((id) => document.getElementById(id))
+                                .filter(Boolean);
+
+                            if (!hasOpenTool) {
+                                if (backdrop.style.display !== 'none') backdrop.style.display = 'none';
+                                setClass(backdrop, STACKED_UNDER_CLASS, false);
+                                setImportantZIndex(backdrop, LAYER_Z.BASE_BACKDROP);
+                                setClass(basePromptsBackdrop, STACKED_UNDER_CLASS, false);
+                                subBackdrops.forEach((el) => setClass(el, STACKED_UNDER_CLASS, false));
+                            } else {
+                                if (backdrop.style.display !== 'block') backdrop.style.display = 'block';
+
+                                if (hasOpenSubLayer && activeSubBackdropEl) {
+                                    // Camada 2 possui backdrop próprio visível em 4062:
+                                    // neutraliza backdrops inferiores para manter 1 efeito translúcido limpo.
+                                    setImportantZIndex(backdrop, LAYER_Z.BASE_BACKDROP);
+                                    setClass(backdrop, STACKED_UNDER_CLASS, true);
+                                    setClass(basePromptsBackdrop, STACKED_UNDER_CLASS, true);
+                                    subBackdrops.forEach((el) => {
+                                        setClass(el, STACKED_UNDER_CLASS, el !== activeSubBackdropEl);
+                                    });
+                                } else if (hasOpenSubLayer) {
+                                    // Fallback defensivo: caso o submodal abra sem backdrop próprio ativo,
+                                    // eleva #shared-tools-backdrop para 4062 (entre 4061 e 4063).
+                                    setImportantZIndex(backdrop, LAYER_Z.SUB_BACKDROP);
+                                    setClass(backdrop, STACKED_UNDER_CLASS, false);
+                                    setClass(basePromptsBackdrop, STACKED_UNDER_CLASS, true);
+                                } else {
+                                    // Apenas Camada 1 ativa: #shared-tools-backdrop (4060) atua como fundo único.
+                                    setImportantZIndex(backdrop, LAYER_Z.BASE_BACKDROP);
+                                    setClass(backdrop, STACKED_UNDER_CLASS, false);
+                                    setClass(basePromptsBackdrop, STACKED_UNDER_CLASS, true);
+                                    subBackdrops.forEach((el) => setClass(el, STACKED_UNDER_CLASS, false));
+                                }
+                            }
+
+                            // Bloqueia navegação por teclado no painel da Camada 1 enquanto Camada 2 está ativa
+                            TOOL_MODAL_CONFIGS.forEach((config) => {
+                                if (config.layer !== 1) return;
+                                const el = document.getElementById(config.id);
+                                if (!el) return;
+                                const shouldInert = hasOpenSubLayer && isModalOpen(el);
+                                if (el.inert !== shouldInert) el.inert = shouldInert;
+                            });
                         });
                     };
 
                     /**
                      * Fecha de forma segura um modal ativo delegando ao próprio controller
                      * ou acionando seu botão interno de fechamento, sem corromper estados internos.
-                     * @param {Object} config - Configuração do modal em TOOL_MODAL_CONFIGS
-                     * @param {'backdrop'|'escape'} [source='escape'] - Origem do acionamento
                      */
                     const closeToolSafely = (config, source = 'escape') => {
                         const { id, getController, close, closeOnBackdrop = true } = config;
                         const el = document.getElementById(id);
                         if (!isModalOpen(el)) return false;
 
-                        // Se o acionamento veio de clique no fundo e o modal bloqueia isso (ex: formulário), ignora
                         if (source === 'backdrop' && !closeOnBackdrop) {
                             return false;
                         }
@@ -1459,7 +1585,6 @@
                             }
                         }
 
-                        // Fallback seguro: aciona o botão nativo de fechar dentro do próprio modal
                         const closeBtn = el.querySelector(
                             '[data-action="close"], [data-action="cancel"], .wizard-header__close-btn, .doc-modal__close-btn, [aria-label="Fechar"], button[onclick*="fechar"]'
                         );
@@ -1472,25 +1597,26 @@
                         return false;
                     };
 
-                    // 1. Observa mutações de estilo/classe apenas nos nós-alvo já injetados
+                    // 1. Observa mutações de estilo/classe nos modais e em seus respectivos backdrops
                     const modalObserver = new MutationObserver(syncBackdropState);
 
                     const attachObservers = () => {
-                        TOOL_MODAL_CONFIGS.forEach(({ id }) => {
-                            const el = document.getElementById(id);
-                            if (el && !el.dataset.backdropObserved) {
-                                el.dataset.backdropObserved = 'true';
-                                modalObserver.observe(el, {
-                                    attributes: true,
-                                    attributeFilter: ['style', 'class', 'hidden', 'aria-hidden']
-                                });
-                            }
+                        TOOL_MODAL_CONFIGS.forEach(({ id, backdropId }) => {
+                            [id, backdropId].filter(Boolean).forEach((targetId) => {
+                                const el = document.getElementById(targetId);
+                                if (el && !el.dataset.backdropObserved) {
+                                    el.dataset.backdropObserved = 'true';
+                                    modalObserver.observe(el, {
+                                        attributes: true,
+                                        attributeFilter: ['style', 'class', 'hidden', 'aria-hidden']
+                                    });
+                                }
+                            });
                         });
                     };
 
                     attachObservers();
 
-                    // Caso algum módulo recrie seu nó raiz dentro de #modais-dinamicos-container
                     const containerDinamico = document.getElementById('modais-dinamicos-container');
                     if (containerDinamico) {
                         const containerObserver = new MutationObserver(() => {
@@ -1500,12 +1626,19 @@
                         containerObserver.observe(containerDinamico, { childList: true });
                     }
 
-                    // 2. Clique no backdrop fecha apenas o painel que estiver aberto (respeitando closeOnBackdrop)
+                    // 2. Clique no backdrop respeita estritamente LIFO (apenas o topo da pilha responde)
                     backdrop.addEventListener('click', () => {
-                        TOOL_MODAL_CONFIGS.forEach((config) => closeToolSafely(config, 'backdrop'));
+                        for (const config of TOOL_MODAL_CONFIGS) {
+                            const el = document.getElementById(config.id);
+                            if (!isModalOpen(el)) continue;
+                            if (config.closeOnBackdrop !== false) {
+                                closeToolSafely(config, 'backdrop');
+                            }
+                            break;
+                        }
                     });
 
-                    // 3. Integração com tecla Escape (respeitando se o JurisPrompt 5000 ou Modal 4 Pangea estiver ativo por cima)
+                    // 3. Integração com tecla Escape (respeitando JurisPrompt 5000 e Modal 4 Pangea)
                     document.addEventListener('keydown', (event) => {
                         if (event.key !== 'Escape' || event.defaultPrevented) return;
                         const jurisPromptEl = document.getElementById('juris-prompt-backdrop');
