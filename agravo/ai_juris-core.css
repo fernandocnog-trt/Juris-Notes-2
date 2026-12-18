@@ -956,7 +956,7 @@ body.theme-anotacoes-jasmine {
     position: fixed;
     left: 0;
     top: 0;
-    z-index: var(--z-toast, 7000);
+    z-index: var(--z-toast-feedback, 9000);
     max-width: min(360px, calc(100vw - 24px));
     background: var(--trt-blue, #1a3a5c);
     color: #ffffff;

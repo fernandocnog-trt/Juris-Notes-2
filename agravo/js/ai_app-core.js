@@ -947,6 +947,11 @@ window.JurisUtils.limparEscapeMarkdown = function(texto) {
             });
         }
 
+        // 3.5. Integração com Tarjas Globais (RedactionManager — LGPD)
+        if (window.RedactionManager && typeof window.RedactionManager.sanitizarTextoGlobal === 'function') {
+            texto = window.RedactionManager.sanitizarTextoGlobal(texto);
+        }
+
         // 4. Neutraliza delimitadores XML residuais preservando sentido comparativo
         if (opcoes.neutralizarDelimitadores !== false) {
             texto = texto.replace(/</g, '‹').replace(/>/g, '›');
@@ -4142,6 +4147,23 @@ function _analisarSumarioPjeSeNecessario(isRetomada) {
 }
 
 /* ================================================
+   GATE FAIL-CLOSED DE SEGURANÇA LGPD (EXPORTAÇÕES E IA)
+   ================================================ */
+window.verificarSegurancaLGPDExportacao = function () {
+    const backupExigeTarja = Boolean(window.BackupManager?.hasBackupRedactions?.());
+    const moduloPronto = Boolean(window.RedactionManager?.garantirProntoParaExportar?.());
+
+    if (backupExigeTarja && !moduloPronto) {
+        exibirToast(
+            'Exportação bloqueada por segurança (LGPD): este processo possui tarjas salvas, mas o módulo de anonimização não carregou. Recarregue a página.',
+            'erro'
+        );
+        return false;
+    }
+    return true;
+};
+
+/* ================================================
    INICIALIZAÇÃO E INJEÇÃO DE DEPENDÊNCIAS
    ================================================ */
 document.addEventListener("DOMContentLoaded", () => {
@@ -4189,6 +4211,17 @@ document.addEventListener("DOMContentLoaded", () => {
             getActiveTabId: () => (window.TopicsManager ? TopicsManager.getActiveTabId() : null),
             exibirToast: exibirToast,
             salvarBackup: salvarBackupAutomatico
+        });
+    }
+
+    if (window.RedactionManager) {
+        RedactionManager.init({
+            getTopicos: () => topicos,
+            getActiveTabId: () => (window.TopicsManager ? TopicsManager.getActiveTabId() : null),
+            exibirToast: exibirToast,
+            salvarBackup: salvarBackupAutomatico,
+            sincronizarHighlights: () => { if (window.sincronizarHighlightsGerais) window.sincronizarHighlightsGerais(); },
+            renderizarTopicos: renderizarTopicos
         });
     }
     
@@ -4501,6 +4534,12 @@ function trocarAba(aba) {
     const btnExtrator = document.getElementById('btn-ferramenta-extrator');
     if (btnExtrator) btnExtrator.style.display = isLeitura ? 'flex' : 'none';
 
+    const btnAnonimizar = document.getElementById('btn-ferramenta-anonimizar');
+    if (btnAnonimizar) btnAnonimizar.style.display = isLeitura ? 'flex' : 'none';
+    if (!isLeitura && window.RedactionManager?.onSincronizacaoHighlights) {
+        RedactionManager.onSincronizacaoHighlights();
+    }
+
     const fabContainer = document.getElementById('scroll-fab-container');
     if (fabContainer) {
         fabContainer.style.display = 'flex';
@@ -4598,7 +4637,7 @@ function atualizarStatusBackup(texto, ativa = false) {
 }
 
 function habilitarFerramentasDeTrabalho() {
-    ['btn-ferramenta-recorte', 'btn-ferramenta-desenho', 'btn-ferramenta-texto', 'btn-ferramenta-texto-composto', 'btn-novo-topico', 'btn-encerrar-sessao', 'btn-ferramenta-audio', 'btn-balanca-justica', 'btn-ferramenta-extrator', 'btn-visao-estruturada', 'btn-visao-minuta']
+    ['btn-ferramenta-recorte', 'btn-ferramenta-desenho', 'btn-ferramenta-texto', 'btn-ferramenta-texto-composto', 'btn-novo-topico', 'btn-encerrar-sessao', 'btn-ferramenta-audio', 'btn-ferramenta-anonimizar', 'btn-balanca-justica', 'btn-ferramenta-extrator', 'btn-visao-estruturada', 'btn-visao-minuta']
         .forEach(id => {
             const btn = document.getElementById(id);
             if (btn) btn.disabled = false;
@@ -4652,6 +4691,7 @@ function encerrarSessao() {
     if (window.TaskManager) window.TaskManager.setTarefasState([]);
     if (window.TextCaptureManager) TextCaptureManager.limpar(true, true);
     if (window.PdfDrawingManager) window.PdfDrawingManager.reset();
+    if (window.RedactionManager) window.RedactionManager.reset();
 
     topicos      = [];
     modoRetomada = false;
@@ -4693,7 +4733,7 @@ function encerrarSessao() {
     if (window.AbaAnotacoesIndicator) window.AbaAnotacoesIndicator.reset();
     window._nomeArquivoSugerido = null; // Reseta nome do backup
 
-    ['btn-ferramenta-recorte', 'btn-ferramenta-desenho', 'btn-ferramenta-texto', 'btn-ferramenta-texto-composto', 'btn-novo-topico', 'btn-encerrar-sessao', 'btn-ferramenta-audio', 'btn-ferramenta-extrator', 'btn-visao-estruturada', 'btn-visao-minuta']
+    ['btn-ferramenta-recorte', 'btn-ferramenta-desenho', 'btn-ferramenta-texto', 'btn-ferramenta-texto-composto', 'btn-novo-topico', 'btn-encerrar-sessao', 'btn-ferramenta-audio', 'btn-ferramenta-anonimizar', 'btn-ferramenta-extrator', 'btn-visao-estruturada', 'btn-visao-minuta']
         .forEach(id => {
             const el = document.getElementById(id);
             if (el) {
@@ -4784,7 +4824,8 @@ async function novoProcesso(event) {
     const temMarcosGeraisAtivos = Boolean(window.GeneralPinsManager && GeneralPinsManager.getMarcos().length > 0);
     const temFavoritosAtivos = Boolean(window.FavoritosPanelManager && FavoritosPanelManager.getState().length > 0);
     const temDesenhosAtivos = Boolean(window.PdfDrawingManager && PdfDrawingManager.temDesenhos());
-    if ((topicos.length > 0 || temMarcosGeraisAtivos || temFavoritosAtivos || temDesenhosAtivos || (window.PdfEngine && PdfEngine.getPdfDoc())) && !modoRetomada) {
+    const temAnonimizacoesAtivas = Boolean(window.RedactionManager && RedactionManager.temAnonimizacoes());
+    if ((topicos.length > 0 || temMarcosGeraisAtivos || temFavoritosAtivos || temDesenhosAtivos || temAnonimizacoesAtivas || (window.PdfEngine && PdfEngine.getPdfDoc())) && !modoRetomada) {
         const continuar = confirm('Iniciar um novo processo irá apagar as anotações em memória não salvas.\nDeseja continuar?');
         if (!continuar) {
             event.target.value = '';
@@ -4793,6 +4834,7 @@ async function novoProcesso(event) {
         if (window.AudioManager) window.AudioManager.encerrar();
         if (window.TextCaptureManager) TextCaptureManager.limpar(true, true);
         if (window.PdfDrawingManager) window.PdfDrawingManager.reset();
+        if (window.RedactionManager) window.RedactionManager.reset();
         if (window.GeneralPinsManager) window.GeneralPinsManager.reset();
         topicos = [];
         if (window.AbaAnotacoesIndicator) window.AbaAnotacoesIndicator.reset();
@@ -6336,6 +6378,9 @@ window.TaskManager = (function() {
     if (typeof window.abrirModalGeradorContexto === 'function') {
         const originalAbrirModalGeradorContexto = window.abrirModalGeradorContexto;
         window.abrirModalGeradorContexto = function() {
+            if (typeof window.verificarSegurancaLGPDExportacao === 'function' && !window.verificarSegurancaLGPDExportacao()) {
+                return;
+            }
             originalAbrirModalGeradorContexto.apply(this, arguments);
             if (window.TopicsManager && typeof TopicsManager.sinalizarNotasOcultasPendentes === 'function') {
                 TopicsManager.sinalizarNotasOcultasPendentes();

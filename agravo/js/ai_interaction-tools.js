@@ -2187,7 +2187,17 @@ overlay.addEventListener('mouseup', function (e) {
             srcPxX, srcPxY, srcPxW, srcPxH,
             0, 0, recorteCanvas.width, recorteCanvas.height
         );
+        const blocosCensurados = window.RedactionManager
+            ? window.RedactionManager.aplicarCensuraEmRecorteCanvas(recorteCtx, paginaRecorte, {
+                srcX, srcY, srcW, srcH,
+                outW: recorteCanvas.width,
+                outH: recorteCanvas.height
+            })
+            : 0;
         const imageDataUrl = recorteCanvas.toDataURL('image/png');
+        if (blocosCensurados > 0) {
+            exibirToast('Tarja de censura aplicada permanentemente sobre a área recortada.', 'info');
+        }
 
         currentPage = parseInt(targetContainer.dataset.pageNumber);
 
@@ -2326,9 +2336,15 @@ window.QuickRedactManager = (function() {
      */
     function sanitizarString(texto) {
         if (!texto || typeof texto !== 'string') return '';
+        let resultado = texto;
         const regexUnificada = _compilarRegexUnificada(obterTermos());
-        if (!regexUnificada) return texto;
-        return texto.replace(regexUnificada, MARCADOR_INLINE_LGPD);
+        if (regexUnificada) {
+            resultado = resultado.replace(regexUnificada, MARCADOR_INLINE_LGPD);
+        }
+        if (window.RedactionManager && typeof window.RedactionManager.sanitizarTextoGlobal === 'function') {
+            resultado = window.RedactionManager.sanitizarTextoGlobal(resultado);
+        }
+        return resultado;
     }
 
     // ─── CAMADA 2: SINCRONIZAÇÃO DE DOM E SNAPSHOTS (REVERSIBILIDADE) ───
@@ -2449,7 +2465,7 @@ window.QuickRedactManager = (function() {
         (textoConsolidado.match(regexEmail) || []).forEach(m => registrarCandidato(m, true));
 
         const textoSemRuidoProcessual = textoConsolidado
-            .replace(/\[DADO PESSOAL OCULTADO - LGPD\]/g, ' ')
+            .replace(/\[(?:DADO PESSOAL OCULTADO|TRECHO ANONIMIZADO) - LGPD\]/g, ' ')
             .replace(/\b(?:id|fl|fls|pág|pag|chk|art|inc|lei|proc|processo)[.\s:-]*[a-z0-9_.-]+/gi, ' ')
             .replace(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g, ' ')
             .replace(/R\$\s*[\d.,]+/gi, ' ');
@@ -2894,6 +2910,9 @@ let _resetBotaoCopiaContexto = null;
 
 /* --- ABERTURA ASSÍNCRONA DO MODAL DE CONTEXTO (COM EXTRAÇÃO JIT, TRAVA DE CONCORRÊNCIA E ISOLAMENTO POR TÓPICO) --- */
 window.abrirModalGeradorContexto = async function() {
+    if (typeof window.verificarSegurancaLGPDExportacao === 'function' && !window.verificarSegurancaLGPDExportacao()) {
+        return;
+    }
     if (!window.ExportManager) return;
 
     const chkAuditoria = document.getElementById('chk-auditoria-critica-ia');
@@ -3023,6 +3042,8 @@ window.abrirModalGeradorContexto = async function() {
     } catch (error) {
         if (error && error.message === 'EXPORT_BUSY') {
             exibirToast('Aguarde a exportação em andamento terminar antes de abrir o Gerador.', 'aviso');
+        } else if (error && error.message === 'REDACTION_ENGINE_UNAVAILABLE') {
+            return;
         } else {
             console.error("Erro na compilação do contexto:", error);
             exibirToast("Erro ao processar os trechos. Tente marcar novamente.", "erro");
@@ -3064,6 +3085,9 @@ window.fecharModalGeradorContexto = function(ctx = {}) {
 
 /* --- ATUALIZAÇÃO DA EXPORTAÇÃO COM TRAVA LGPD, ENVELOPES EPISTEMOLÓGICOS E ÂNCORA FINAL --- */
 window.gerarECopiarContexto = function(modo = 'pro') {
+    if (typeof window.verificarSegurancaLGPDExportacao === 'function' && !window.verificarSegurancaLGPDExportacao()) {
+        return;
+    }
     const nomeAcao = modo === 'interno' ? 'copiar DADOS COMPLETOS para ChatJT' : 'copiar DADOS SEGUROS para Gemini PRO';
     
     // Guardrail context-aware
@@ -3138,9 +3162,11 @@ window.gerarECopiarContexto = function(modo = 'pro') {
     targetTextNode.innerText = '⏳ Copiando...';
     btn.style.opacity = "0.8";
 
-    // Garantia final: aplica a Regex compilada sobre o pacote consolidado antes de enviar ao Clipboard
+    // Garantia final: aplica a Regex compilada e tarjas globais sobre o pacote consolidado antes do Clipboard
     if (window.QuickRedactManager) {
         outputFinal = window.QuickRedactManager.sanitizarString(outputFinal);
+    } else if (window.RedactionManager && typeof window.RedactionManager.sanitizarTextoGlobal === 'function') {
+        outputFinal = window.RedactionManager.sanitizarTextoGlobal(outputFinal);
     }
 
     if (!navigator.clipboard) {

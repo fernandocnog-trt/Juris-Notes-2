@@ -280,15 +280,23 @@ window.PdfEngine = (function () {
                     limiteYInferiorPDF = temp;
                 }
 
-                let textoPagina = textContentNormalizado.items
-                    .filter(item =>
-                        item &&
-                        Array.isArray(item.transform) &&
-                        item.transform[5] <= limiteYSuperiorPDF &&
-                        item.transform[5] >= limiteYInferiorPDF
-                    )
-                    .map(item => (item.str || '') + (item.hasEOL ? '\n' : ''))
-                    .join('');
+                const itensNaFaixa = textContentNormalizado.items.filter(item =>
+                    item &&
+                    Array.isArray(item.transform) &&
+                    item.transform[5] <= limiteYSuperiorPDF &&
+                    item.transform[5] >= limiteYInferiorPDF
+                );
+
+                let textoPagina;
+                if (window.RedactionManager?.temAnonimizacoes?.()) {
+                    // Rotação explícita espelhando renderizarPaginaElemento (espaço canônico: rotação extra = 0)
+                    const viewportBase = page.getViewport({ scale: BASE_SCALE, rotation: page.rotate || 0 });
+                    textoPagina = window.RedactionManager.aplicarTarjasNaPaginaExtraida(i, itensNaFaixa, viewportBase);
+                } else {
+                    textoPagina = itensNaFaixa
+                        .map(item => (item.str || '') + (item.hasEOL ? '\n' : ''))
+                        .join('');
+                }
 
                 textoExtraido += textoPagina + " \n\n ";
 
@@ -1526,9 +1534,16 @@ window.PdfEngine = (function () {
                 }
             });
         }
+
+        if (window.RedactionManager && typeof window.RedactionManager.renderizarNaPagina === 'function') {
+            window.RedactionManager.renderizarNaPagina(pageNum, highlightLayerDiv, _transformarRectParaViewportAtual);
+        }
     }
 
     function sincronizarHighlightsGerais() {
+        if (window.RedactionManager?.onSincronizacaoHighlights) {
+            window.RedactionManager.onSincronizacaoHighlights();
+        }
         const cacheAgrupado = { gerais: null, porTopico: new Map() };
         document.querySelectorAll('.pdf-page-container').forEach(container => {
             if (container.dataset.loaded === 'true') {
@@ -1581,6 +1596,9 @@ window.PdfEngine = (function () {
         if (!isNaN(pageNum)) {
             _pendingTransforms.delete(pageNum);
             _scrollAnchors.delete(pageNum);
+            if (window.RedactionManager?.onPaginaDescarregada) {
+                window.RedactionManager.onPaginaDescarregada(pageNum);
+            }
         }
 
         container.classList.remove('is-page-updating');
@@ -1660,6 +1678,7 @@ window.PdfEngine = (function () {
         getPageViewState,
         getOverridesCount,
         normalizarRectParaBase,
+        projetarRectParaViewport: _transformarRectParaViewportAtual,
         normalizarPontoParaBase,
         projetarPontoParaViewport,
         sincronizarDesenhosPagina,

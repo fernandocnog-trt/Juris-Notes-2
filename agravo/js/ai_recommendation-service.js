@@ -233,6 +233,9 @@ window.AIRecommendationManager = (function () {
     // --- ORQUESTRADOR / DISPATCHER ---
 
     async function processarIA(promptCompleto, opcoes = {}) {
+        if (typeof window.verificarSegurancaLGPDExportacao === 'function' && !window.verificarSegurancaLGPDExportacao()) {
+            throw _criarErroIA('LGPD_BLOCKED', 'Envio à IA bloqueado por segurança (LGPD): módulo de anonimização indisponível para processo com tarjas.');
+        }
         if (!window.AIManager) throw _criarErroIA('NO_AI_MANAGER', 'AIManager não encontrado.');
 
         const config = window.AIManager.getConfig();
@@ -301,6 +304,9 @@ window.AIRecommendationManager = (function () {
     // --- LÓGICA DE NEGÓCIO DO AGRAVO ---
 
     async function buscarModelosCompativeis(topicoId, textoAlegacoes) {
+        if (typeof window.verificarSegurancaLGPDExportacao === 'function' && !window.verificarSegurancaLGPDExportacao()) {
+            return;
+        }
         if (!textoAlegacoes || textoAlegacoes.trim() === '') return window.exibirToast?.('Redija os Fundamentos do Agravo primeiro.', 'aviso');
         
         if (typeof window.AcervoManager === 'undefined') {
@@ -320,7 +326,9 @@ window.AIRecommendationManager = (function () {
 
         const alegacoesSeguras = (window.JurisUtils && typeof window.JurisUtils.sanitizarParaIA === 'function')
             ? window.JurisUtils.sanitizarParaIA(textoAlegacoes, 1800)
-            : textoAlegacoes.trim();
+            : (window.RedactionManager?.sanitizarTextoGlobal
+                ? window.RedactionManager.sanitizarTextoGlobal(textoAlegacoes.trim())
+                : textoAlegacoes.trim());
 
         const fullPrompt = `Atue como um analista jurídico especializado em Admissibilidade Recursal e Agravo de Instrumento. 
 Analise a tese/fundamento e encontre os modelos compatíveis no acervo.
@@ -509,7 +517,11 @@ Responda EXCLUSIVAMENTE com um objeto JSON válido em uma única linha, sem mark
         if (window.JurisUtils && typeof window.JurisUtils.sanitizarParaIA === 'function') {
             return window.JurisUtils.sanitizarParaIA(texto, limite);
         }
-        const limpo = String(texto || '').replace(/</g, '‹').replace(/>/g, '›').replace(/\s+/g, ' ').trim();
+        let base = String(texto || '');
+        if (window.RedactionManager && typeof window.RedactionManager.sanitizarTextoGlobal === 'function') {
+            base = window.RedactionManager.sanitizarTextoGlobal(base);
+        }
+        const limpo = base.replace(/</g, '‹').replace(/>/g, '›').replace(/\s+/g, ' ').trim();
         return limpo.length > limite ? limpo.slice(0, limite).trimEnd() + '...' : limpo;
     }
 

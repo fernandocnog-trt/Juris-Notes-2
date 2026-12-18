@@ -379,6 +379,92 @@ window.TopicsManager = (function () {
     // Funções Privadas do Modo de Leitura Centralizado
     let _textoLeituraAtualMarkdown = "";
     let _textoLeituraAtualHTML = "";
+    let _textoLeituraAtualFoiAnonimizado = false;
+
+    function _localizarCartaoPorUuidNoTopicoAtivo(uuid) {
+        if (!uuid || !activeTabId) return null;
+        const topico = topicos.find(t => t.id === activeTabId);
+        if (!topico || !Array.isArray(topico.anotacoes)) return null;
+        for (const an of topico.anotacoes) {
+            if (an?.uuid === uuid) return an;
+            if (Array.isArray(an?.itensCorrelacionados)) {
+                const ic = an.itensCorrelacionados.find(c => c?.uuid === uuid);
+                if (ic) return ic;
+            }
+        }
+        return null;
+    }
+
+    function _renderizarTextoCartaoComAnonimizacao(item) {
+        const htmlBase = renderizarMarkdownSeguro(escaparHTML(item.conteudo));
+        if (!window.RedactionManager?.decorarHtmlCartao) {
+            return { html: htmlBase, badgeHtml: '' };
+        }
+        const res = window.RedactionManager.decorarHtmlCartao(htmlBase, item);
+        if (!res.temAnonimizacao) return { html: res.html, badgeHtml: '' };
+
+        const msgBadge = res.totalTarjas === 1
+            ? 'Contém 1 trecho anonimizado — será substituído por [TRECHO ANONIMIZADO - LGPD] nas exportações e na cópia para IA.'
+            : `Contém ${res.totalTarjas} trechos anonimizados — serão substituídos por [TRECHO ANONIMIZADO - LGPD] nas exportações e na cópia para IA.`;
+
+        // 1 único elemento focável por teclado por cartão (acessibilidade limpa)
+        const badgeHtml = `<div><span class="redacted-card-badge" role="note" tabindex="0" data-redaction-tooltip="${escaparHTML(msgBadge)}">■ ${res.totalTarjas} trecho(s) anonimizado(s) na exportação</span></div>`;
+        return { html: res.html, badgeHtml };
+    }
+
+    function _renderizarBadgeImagemAnonimizada(item) {
+        if (!window.RedactionManager?.obterTarjasDoCartao || item?.tipo !== 'imagem') return '';
+        const tarjas = window.RedactionManager.obterTarjasDoCartao(item);
+        if (tarjas.length === 0) return '';
+        const msg = 'Esta imagem intersecta área tarjada no PDF e será censurada automaticamente em preto sólido ao baixar para a IA.';
+        return `<div><span class="redacted-card-badge" role="note" tabindex="0" data-redaction-tooltip="${escaparHTML(msg)}">■ Área tarjada (censura automática no download)</span></div>`;
+    }
+
+    function copiarNoZenSeguro(topicoId, parentIndex, viewSource, localIndex, realCIdx = null) {
+        if (typeof window.verificarSegurancaLGPDExportacao === 'function' && !window.verificarSegurancaLGPDExportacao()) {
+            return;
+        }
+        const topico = topicos.find(t => t.id === topicoId);
+        if (!topico) return;
+        let texto = '';
+        let cartaoPai = null;
+
+        if (viewSource === 'global') {
+            texto = topico.diretrizesGlobais?.[localIndex]?.texto || '';
+        } else if (typeof viewSource === 'string' && viewSource.startsWith('obice:')) {
+            const chaveObice = viewSource.slice(6);
+            texto = (topico.diretrizesPorObice?.[chaveObice] || topico.diretrizesPorTese?.[chaveObice])?.[localIndex]?.texto || '';
+        } else if (typeof viewSource === 'string' && viewSource.startsWith('tese:')) {
+            const chaveTese = viewSource.slice(5);
+            texto = (topico.diretrizesPorObice?.[chaveTese] || topico.diretrizesPorTese?.[chaveTese])?.[localIndex]?.texto || '';
+        } else if (parentIndex !== null && topico.anotacoes?.[parentIndex]) {
+            const mestre = topico.anotacoes[parentIndex];
+            if (realCIdx !== null && realCIdx !== undefined && !isNaN(Number(realCIdx))) {
+                cartaoPai = mestre.itensCorrelacionados?.[parseInt(realCIdx, 10)];
+            } else {
+                cartaoPai = viewSource === 'main' ? mestre : mestre.itensCorrelacionados?.[parseInt(viewSource, 10)];
+            }
+            texto = cartaoPai?.subAnotacoes?.[localIndex]?.texto || '';
+        }
+
+        const textoFinal = window.RedactionManager
+            ? (cartaoPai
+                ? window.RedactionManager.sanitizarConteudoCartao(cartaoPai, texto)
+                : window.RedactionManager.sanitizarTextoGlobal(texto))
+            : texto;
+
+        const foiProtegido = textoFinal !== texto;
+        navigator.clipboard.writeText(textoFinal).then(() => {
+            exibirToast(
+                foiProtegido
+                    ? 'Trecho copiado (anonimização LGPD aplicada).'
+                    : 'Trecho copiado para a área de transferência!',
+                'sucesso'
+            );
+        }).catch(() => {
+            exibirToast('Não foi possível copiar automaticamente.', 'erro');
+        });
+    }
 
     function _exibirModalModoLeitura() {
         const modal = document.getElementById('reading-mode-modal');
@@ -402,18 +488,35 @@ window.TopicsManager = (function () {
     function abrirModoLeitura(btn) {
         const textoOriginal = btn.dataset.rawText || '';
         const tituloOriginal = btn.dataset.rawTitle || 'Anotação';
+        const cartaoRef = _localizarCartaoPorUuidNoTopicoAtivo(btn.dataset.cardUuid);
 
         const modal = document.getElementById('reading-mode-modal');
         const tituloEl = document.getElementById('reading-mode-title-text');
         const conteudoEl = document.getElementById('reading-mode-content');
         if (!modal || !tituloEl || !conteudoEl) return;
 
-        _textoLeituraAtualMarkdown = textoOriginal;
-        _textoLeituraAtualHTML = renderizarMarkdownSeguro(escaparHTML(textoOriginal));
+        // Texto de cópia já nasce sanitizado (nunca vaza ao clicar em "Copiar Inteligente (Docs / IA)")
+        const textoParaCopia = window.RedactionManager
+            ? (cartaoRef
+                ? window.RedactionManager.sanitizarConteudoCartao(cartaoRef, textoOriginal)
+                : window.RedactionManager.sanitizarTextoGlobal(textoOriginal))
+            : textoOriginal;
+
+        _textoLeituraAtualFoiAnonimizado = (textoParaCopia !== textoOriginal);
+        _textoLeituraAtualMarkdown = textoParaCopia;
+        _textoLeituraAtualHTML = renderizarMarkdownSeguro(escaparHTML(textoParaCopia));
+
+        // Visualização na tela preserva leitura com destaque <mark> + tooltip
+        let htmlTela = renderizarMarkdownSeguro(escaparHTML(textoOriginal));
+        if (window.RedactionManager?.decorarHtmlCartao) {
+            const alvoDecoracao = cartaoRef || { tipo: 'texto', conteudo: textoOriginal };
+            htmlTela = window.RedactionManager.decorarHtmlCartao(htmlTela, alvoDecoracao).html;
+        }
 
         tituloEl.textContent = tituloOriginal;
-        conteudoEl.innerHTML = _textoLeituraAtualHTML.replace(/\n/g, '<br>');
+        conteudoEl.innerHTML = htmlTela.replace(/\n/g, '<br>');
 
+        _TagTooltipController.inicializarDelegacao();
         _exibirModalModoLeitura();
     }
 
@@ -434,11 +537,19 @@ window.TopicsManager = (function () {
     // Fallback legado de Escape (inativo quando JurisBackdrop está presente)
 
     async function copiarTextoModoLeitura() {
+        if (typeof window.verificarSegurancaLGPDExportacao === 'function' && !window.verificarSegurancaLGPDExportacao()) {
+            return;
+        }
+
         const paragrafosHtml = _textoLeituraAtualHTML
             .split('\n')
             .filter(linha => linha.trim() !== '')
             .map(linha => `<p>${linha}</p>`)
             .join('');
+
+        const msgSucesso = _textoLeituraAtualFoiAnonimizado
+            ? 'Texto copiado (trechos anonimizados protegidos — LGPD)!'
+            : 'Texto copiado com formatação inteligente!';
 
         try {
             const clipboardItem = new ClipboardItem({
@@ -446,12 +557,17 @@ window.TopicsManager = (function () {
                 'text/html': new Blob([paragrafosHtml], { type: 'text/html' })
             });
             await navigator.clipboard.write([clipboardItem]);
-            exibirToast('Texto copiado com formatação inteligente!', 'sucesso');
+            exibirToast(msgSucesso, 'sucesso');
         } catch (err) {
             console.warn('Fallback de cópia acionado:', err);
             try {
                 await navigator.clipboard.writeText(_textoLeituraAtualMarkdown);
-                exibirToast('Texto copiado (Modo Básico).', 'info');
+                exibirToast(
+                    _textoLeituraAtualFoiAnonimizado
+                        ? 'Texto copiado (Modo Básico — anonimização LGPD aplicada).'
+                        : 'Texto copiado (Modo Básico).',
+                    'info'
+                );
             } catch (err2) {
                 exibirToast('Não foi possível copiar automaticamente.', 'erro');
             }
@@ -720,13 +836,16 @@ window.TopicsManager = (function () {
 
         function mostrar(tagEl) {
             if (!tagEl) return;
-            const estaTruncada = (tagEl.scrollWidth - tagEl.clientWidth) > 1;
+            const isRedactionTip = tagEl.hasAttribute('data-redaction-tooltip');
+            const estaTruncada = isRedactionTip || ((tagEl.scrollWidth - tagEl.clientWidth) > 1);
             if (!estaTruncada) {
                 ocultar();
                 return;
             }
 
-            const textoIntegral = tagEl.getAttribute('data-full-text');
+            const textoIntegral = isRedactionTip
+                ? tagEl.getAttribute('data-redaction-tooltip')
+                : tagEl.getAttribute('data-full-text');
             if (!textoIntegral) return;
 
             const tooltip = _getOrCreateTooltip();
@@ -770,13 +889,69 @@ window.TopicsManager = (function () {
             _tooltipEl.setAttribute('aria-hidden', 'true');
         }
 
+        function _vincularContainerTooltip(containerEl) {
+            if (!containerEl || containerEl.dataset.tagTooltipBound === 'true') return;
+            const TOOLTIP_SELECTOR = '.polo-tag[data-full-text], [data-redaction-tooltip]';
+
+            // Hover exclusivo para mouse físico
+            containerEl.addEventListener('pointerover', (e) => {
+                if (e.pointerType !== 'mouse') return;
+                const tag = e.target.closest(TOOLTIP_SELECTOR);
+                if (tag) mostrar(tag);
+            });
+
+            containerEl.addEventListener('pointerout', (e) => {
+                if (e.pointerType !== 'mouse') return;
+                const tag = e.target.closest(TOOLTIP_SELECTOR);
+                if (tag && (!e.relatedTarget || !tag.contains(e.relatedTarget))) {
+                    ocultar();
+                }
+            });
+
+            // Foco exclusivo para navegação por teclado (Tab) — ignora foco gerado por clique/toque
+            containerEl.addEventListener('focusin', (e) => {
+                if (_isPointerFocusing) return;
+                const tag = e.target.closest(TOOLTIP_SELECTOR);
+                if (tag && tag.matches(':focus-visible')) {
+                    mostrar(tag);
+                }
+            });
+
+            containerEl.addEventListener('focusout', (e) => {
+                const tag = e.target.closest(TOOLTIP_SELECTOR);
+                if (tag) ocultar();
+            });
+
+            // Alternância no clique exclusivamente para toque/caneta (mouse já usa hover)
+            containerEl.addEventListener('click', (e) => {
+                if (_lastPointerType === 'mouse') return;
+                const tag = e.target.closest(TOOLTIP_SELECTOR);
+                if (tag && (tag.hasAttribute('data-redaction-tooltip') || (tag.scrollWidth - tag.clientWidth) > 1)) {
+                    if (_activeTarget === tag) ocultar();
+                    else mostrar(tag);
+                } else if (_activeTarget) {
+                    ocultar();
+                }
+            });
+
+            containerEl.dataset.tagTooltipBound = 'true';
+        }
+
         function inicializarDelegacao() {
             const historyContainer = document.getElementById('history-container');
-            if (!historyContainer) return;
+            const readingContent = document.getElementById('reading-mode-content');
 
-            _tagWidthObserver.observe(historyContainer);
+            if (historyContainer) {
+                _tagWidthObserver.observe(historyContainer);
+                _vincularContainerTooltip(historyContainer);
+            }
+            if (readingContent) {
+                _vincularContainerTooltip(readingContent);
+            }
 
             if (_bound) return;
+
+            const TOOLTIP_SELECTOR = '.polo-tag[data-full-text], [data-redaction-tooltip]';
 
             // Rastreia a origem do ponteiro antes de focusin/click e fecha ao tocar fora
             document.addEventListener('pointerdown', (e) => {
@@ -784,51 +959,10 @@ window.TopicsManager = (function () {
                 _isPointerFocusing = true;
                 requestAnimationFrame(() => { _isPointerFocusing = false; });
 
-                if (_activeTarget && !e.target.closest('.polo-tag[data-full-text]')) {
+                if (_activeTarget && !e.target.closest(TOOLTIP_SELECTOR)) {
                     ocultar();
                 }
             }, { capture: true, passive: true });
-
-            // Hover exclusivo para mouse físico
-            historyContainer.addEventListener('pointerover', (e) => {
-                if (e.pointerType !== 'mouse') return;
-                const tag = e.target.closest('.polo-tag[data-full-text]');
-                if (tag) mostrar(tag);
-            });
-
-            historyContainer.addEventListener('pointerout', (e) => {
-                if (e.pointerType !== 'mouse') return;
-                const tag = e.target.closest('.polo-tag[data-full-text]');
-                if (tag && (!e.relatedTarget || !tag.contains(e.relatedTarget))) {
-                    ocultar();
-                }
-            });
-
-            // Foco exclusivo para navegação por teclado (Tab) — ignora foco gerado por clique/toque
-            historyContainer.addEventListener('focusin', (e) => {
-                if (_isPointerFocusing) return;
-                const tag = e.target.closest('.polo-tag[data-full-text]');
-                if (tag && tag.matches(':focus-visible')) {
-                    mostrar(tag);
-                }
-            });
-
-            historyContainer.addEventListener('focusout', (e) => {
-                const tag = e.target.closest('.polo-tag[data-full-text]');
-                if (tag) ocultar();
-            });
-
-            // Alternância no clique exclusivamente para toque/caneta (mouse já usa hover)
-            historyContainer.addEventListener('click', (e) => {
-                if (_lastPointerType === 'mouse') return;
-                const tag = e.target.closest('.polo-tag[data-full-text]');
-                if (tag && (tag.scrollWidth - tag.clientWidth) > 1) {
-                    if (_activeTarget === tag) ocultar();
-                    else mostrar(tag);
-                } else if (_activeTarget) {
-                    ocultar();
-                }
-            });
 
             // Fecha em qualquer rolagem da página ou de sub-containers internos
             document.addEventListener('scroll', ocultar, { capture: true, passive: true });
@@ -925,9 +1059,10 @@ window.TopicsManager = (function () {
                 const rawTitleAudio = escaparHTML(`Oitiva: ${nomePapel}`);
                 htmlComentario = `
                     <div class="card-comentario juris-scroll-fade">
-                        <div class="juris-scroll-fade-body" 
-                             data-raw-text="${rawTextAudio}" 
-                             data-raw-title="${rawTitleAudio}" 
+                        <div class="juris-scroll-fade-body"
+                             data-raw-text="${rawTextAudio}"
+                             data-raw-title="${rawTitleAudio}"
+                             data-card-uuid="${escaparHTML(anotacao.uuid || '')}"
                              ondblclick="TopicsManager.abrirModoLeitura(this)"
                              title="Duplo clique para abrir em Modo Leitura">
                             ${comentarios.join('')}
@@ -1012,14 +1147,14 @@ window.TopicsManager = (function () {
                     </div>
                     <div class="sub-text-content">${textoFormatado}</div>
                     
-                    <button class="btn-leitura-flutuante" aria-label="Abrir modo leitura" data-raw-text="${escaparHTML(sub.texto)}" data-raw-title="${escaparHTML(ctx.tituloLeitura)}" onclick="TopicsManager.abrirModoLeitura(this)" title="Abrir no Modo Leitura (Tela Cheia)">
+                    <button class="btn-leitura-flutuante" aria-label="Abrir modo leitura" data-raw-text="${escaparHTML(sub.texto)}" data-raw-title="${escaparHTML(ctx.tituloLeitura)}" data-card-uuid="${escaparHTML(ctx.cardOwnerUuid || '')}" onclick="TopicsManager.abrirModoLeitura(this)" title="Abrir no Modo Leitura (Tela Cheia)">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
                             <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
                         </svg>
                     </button>
-                    
-                    <button class="btn-copiar-zen" aria-label="Copiar texto bruto" onclick="navigator.clipboard.writeText('${escaparHTML(sub.texto).replace(/'/g, "\\'")}')" title="Copiar texto bruto para a área de transferência">
+
+                    <button class="btn-copiar-zen" aria-label="Copiar trecho" data-view-source="${escaparHTML(viewSourceNorm)}" onclick="TopicsManager.copiarNoZenSeguro('${ctx.topicoId}', ${ctx.parentIndex === null ? 'null' : parseInt(ctx.parentIndex, 10)}, this.dataset.viewSource, ${sub.localIndex}, ${ctx.realCIdx !== undefined && ctx.realCIdx !== null ? ctx.realCIdx : 'null'})" title="Copiar trecho (com proteção LGPD)">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px;"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
                         Copiar Trecho
                     </button>
@@ -1046,6 +1181,8 @@ window.TopicsManager = (function () {
                     topicoId: activeTabId,
                     parentIndex: topicoIndex,
                     viewSource: sub.viewSource,
+                    realCIdx: sub.realCIdx ?? null,
+                    cardOwnerUuid: sub.cardOwnerUuid || masterUuid || '',
                     bordaFaseClass: bordaFaseClass,
                     prefixoBadge: `${sIdx + 1}.`,
                     usarLetra: true,
@@ -1080,16 +1217,18 @@ window.TopicsManager = (function () {
         let htmlComentario = '';
 
         if (anotacao.tipo === 'texto') {
+            const textoAnon = _renderizarTextoCartaoComAnonimizacao(anotacao);
             htmlConteudo = `
             <div style="position: relative;">
-                <p class="card-texto">"${renderizarMarkdownSeguro(escaparHTML(anotacao.conteudo))}"</p>
+                <p class="card-texto">"${textoAnon.html}"</p>
+                ${textoAnon.badgeHtml}
             </div>`;
             if (anotacao.comentario) htmlComentario = `<div class="card-comentario"><strong>Observação:</strong> ${escaparHTML(anotacao.comentario)}</div>`;
         } else if (anotacao.tipo === 'imagem') {
             htmlConteudo = `
             <div class="image-resize-wrapper" title="Arraste o canto inferior direito para redimensionar">
                 <img class="card-imagem" src="${anotacao.conteudo}" alt="Recorte">
-            </div>`;
+            </div>${_renderizarBadgeImagemAnonimizada(anotacao)}`;
             if (anotacao.comentario) htmlComentario = `<div class="card-comentario"><strong>Descrição:</strong> ${escaparHTML(anotacao.comentario)}</div>`;
         } else if (anotacao.tipo === 'audio') {
             const audioData = _gerarHtmlCardAudio(anotacao);
@@ -1147,7 +1286,7 @@ window.TopicsManager = (function () {
             }
 
             const btnLeitura = habilitaModoLeitura ? `
-                <button class="btn-read-mode-trigger card-action-read" title="Modo Leitura" onclick="TopicsManager.abrirModoLeitura(this)" data-raw-text="${rawText}" data-raw-title="${rawTitle}">
+                <button class="btn-read-mode-trigger card-action-read" title="Modo Leitura" onclick="TopicsManager.abrirModoLeitura(this)" data-raw-text="${rawText}" data-raw-title="${rawTitle}" data-card-uuid="${escaparHTML(itemReal.uuid || '')}">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg>
                 </button>` : '';
 
@@ -1192,11 +1331,13 @@ window.TopicsManager = (function () {
             flatSubAnotacoes.push(...anotacao.subAnotacoes.map((s, idx) => ({
                 ...s,
                 viewSource: 'main',
+                realCIdx: null,
                 localIndex: idx,
+                cardOwnerUuid: anotacao.uuid,
                 ownerAnchorKey: anotacao.uuid
             })));
         }
-        
+
         // 2. Achata os nós dos Filhos (Correlacionados)
         if (anotacao.itensCorrelacionados) {
             // Reutiliza ou recria o Map para O(1)
@@ -1214,7 +1355,9 @@ window.TopicsManager = (function () {
                     flatSubAnotacoes.push(...item.subAnotacoes.map((s, idx) => ({
                         ...s,
                         viewSource: String(anchorCidx),
+                        realCIdx: fIdx,
                         localIndex: idx,
+                        cardOwnerUuid: item.uuid,
                         ownerAnchorKey: ownerKey
                     })));
                 }
@@ -1256,10 +1399,11 @@ window.TopicsManager = (function () {
                     
                     let htmlTextosInternos = itensDestaPilhaObj.map(obj => {
                         const metaText = _obterMetaTexto(obj.ic);
+                        const txtPilhaAnon = _renderizarTextoCartaoComAnonimizacao(obj.ic);
                         return `
                         <div style="margin-bottom:8px;">
                             <span class="card-meta" style="cursor:pointer; font-size:0.75rem; color:var(--trt-blue); font-weight:700;" title="Clique: Copiar | Shift+Clique: Editar folha | Ctrl+Clique: Ir ao PDF" onclick="handleMetaClick(event, '${activeTabId}', ${index}, true, ${obj.originalCIdx})">${metaText}</span>
-                            <p style="font-size:0.85rem; margin-top:4px;">"${renderizarMarkdownSeguro(escaparHTML(obj.ic.conteudo))}"</p>
+                            <p style="font-size:0.85rem; margin-top:4px;">"${txtPilhaAnon.html}"</p>${txtPilhaAnon.badgeHtml}
                         </div>`;
                     }).join('<hr class="stack-text-divider">');
                     
@@ -1298,13 +1442,15 @@ window.TopicsManager = (function () {
                 let cComent = '';
                 
                 if (item.tipo === 'texto') {
+                    const cTextoAnon = _renderizarTextoCartaoComAnonimizacao(item);
                     cConteudo = `
                     <div style="position: relative;">
-                        <p class="card-texto">"${renderizarMarkdownSeguro(escaparHTML(item.conteudo))}"</p>
+                        <p class="card-texto">"${cTextoAnon.html}"</p>
+                        ${cTextoAnon.badgeHtml}
                     </div>`;
                     if (item.comentario) cComent = `<div class="card-comentario"><strong>Observação:</strong> ${escaparHTML(item.comentario)}</div>`;
                 } else if (item.tipo === 'imagem') {
-                    cConteudo = `<div class="image-resize-wrapper" title="Arraste para redimensionar"><img class="card-imagem" src="${item.conteudo}" alt="Agrupamento"></div>`;
+                    cConteudo = `<div class="image-resize-wrapper" title="Arraste para redimensionar"><img class="card-imagem" src="${item.conteudo}" alt="Agrupamento"></div>${_renderizarBadgeImagemAnonimizada(item)}`;
                     if (item.comentario) cComent = `<div class="card-comentario"><strong>Descrição:</strong> ${escaparHTML(item.comentario)}</div>`;
                 } else if (item.tipo === 'audio') {
                     const audioData = _gerarHtmlCardAudio(item);
@@ -2356,21 +2502,31 @@ window.TopicsManager = (function () {
         if (vicioLimpo && vicioLimpo.toLowerCase() !== obiceLimpo.toLowerCase()) partesObice.push(vicioLimpo);
         const vicioFormatado = partesObice.join(' — ');
 
-        const alegacoes = _limparMarcacoesInternasNo(topico.alegacoes || '');
-        const fundamentos = incluirFundamentosPreambulo ? _limparMarcacoesInternasNo(topico.fundamentos || '') : '';
-        const veredito = incluirVereditoPreambulo ? _limparMarcacoesInternasNo(topico.veredito || '') : '';
+        const sanitizarGlobalBusca = (txt) => (window.RedactionManager?.sanitizarTextoGlobal)
+            ? window.RedactionManager.sanitizarTextoGlobal(txt)
+            : txt;
+
+        const alegacoes = sanitizarGlobalBusca(_limparMarcacoesInternasNo(topico.alegacoes || ''));
+        const fundamentos = incluirFundamentosPreambulo ? sanitizarGlobalBusca(_limparMarcacoesInternasNo(topico.fundamentos || '')) : '';
+        const veredito = incluirVereditoPreambulo ? sanitizarGlobalBusca(_limparMarcacoesInternasNo(topico.veredito || '')) : '';
         const nosIdeias = [];
         let totalNosDescartadosExpressos = 0;
 
-        const adicionarNo = (no, origem, contextoTese = '') => {
+        const adicionarNo = (no, origem, contextoTese = '', cartaoPai = null) => {
             if (!no || typeof no !== 'object') return;
             if (no.intencao === 'nota') return; // Vedação absoluta: Notas Ocultas nunca são enviadas à IA
             if (_ehNoDescartavelParaBuscaIA(no)) {
                 totalNosDescartadosExpressos++;
                 return;
             }
-            const textoLimpo = _limparMarcacoesInternasNo(no.texto || '');
+            let textoLimpo = _limparMarcacoesInternasNo(no.texto || '');
             if (!textoLimpo) return;
+
+            if (cartaoPai && window.RedactionManager?.sanitizarConteudoCartao) {
+                textoLimpo = window.RedactionManager.sanitizarConteudoCartao(cartaoPai, textoLimpo);
+            } else {
+                textoLimpo = sanitizarGlobalBusca(textoLimpo);
+            }
 
             nosIdeias.push({
                 origem,
@@ -2436,13 +2592,13 @@ window.TopicsManager = (function () {
                 const contextoTese = (an.tese || '').trim();
 
                 if (Array.isArray(an.subAnotacoes)) {
-                    an.subAnotacoes.forEach(no => adicionarNo(no, 'prova', contextoTese));
+                    an.subAnotacoes.forEach(no => adicionarNo(no, 'prova', contextoTese, an));
                 }
                 if (Array.isArray(an.itensCorrelacionados)) {
                     an.itensCorrelacionados.forEach(ic => {
                         if (!ic || _ehCheckpoint(ic)) return;
                         if (Array.isArray(ic.subAnotacoes)) {
-                            ic.subAnotacoes.forEach(no => adicionarNo(no, 'prova', contextoTese));
+                            ic.subAnotacoes.forEach(no => adicionarNo(no, 'prova', contextoTese, ic));
                         }
                     });
                 }
@@ -2717,6 +2873,9 @@ window.TopicsManager = (function () {
         
         let htmlAgrupado = '';
         let itemContador = 1;
+        let markdownPilha = [];
+        let htmlCopiaPilha = [];
+        let houveAnonimizacaoPilha = false;
 
         const getIntencaoLabel = (intKey) => {
             const mapa = {
@@ -2734,22 +2893,40 @@ window.TopicsManager = (function () {
             return mapa[intKey] || { text: 'DIRETRIZ', color: '#475569', bg: '#f1f5f9' };
         };
 
-        const processar = (subArr, origemHtml) => {
+        const processar = (subArr, origemHtml, cartaoPai = null) => {
             if (subArr) {
                 subArr.filter(s => s.grupoId === grupoId).forEach((no) => {
                     const intencaoKey = no.intencao || 'premissa';
                     const configInt = getIntencaoLabel(intencaoKey);
                     const isRevisada = no.revisada ? ' <span title="Revisada" style="color:#48bb78; margin-left:4px;">✔</span>' : '';
-                    
+                    const numItem = itemContador++;
+
+                    const textoBruto = String(no.texto || '');
+                    const textoCopia = window.RedactionManager
+                        ? (cartaoPai
+                            ? window.RedactionManager.sanitizarConteudoCartao(cartaoPai, textoBruto)
+                            : window.RedactionManager.sanitizarTextoGlobal(textoBruto))
+                        : textoBruto;
+                    if (textoCopia !== textoBruto) houveAnonimizacaoPilha = true;
+
+                    let htmlTelaNo = renderizarMarkdownSeguro(escaparHTML(textoBruto));
+                    if (window.RedactionManager?.decorarHtmlCartao) {
+                        const alvoDec = cartaoPai || { tipo: 'texto', conteudo: textoBruto };
+                        htmlTelaNo = window.RedactionManager.decorarHtmlCartao(htmlTelaNo, alvoDec).html;
+                    }
+
+                    markdownPilha.push(`**ITEM ${numItem} [${configInt.text}]**\n${textoCopia}`);
+                    htmlCopiaPilha.push(`<strong>ITEM ${numItem} [${configInt.text}]</strong><br>${renderizarMarkdownSeguro(escaparHTML(textoCopia)).replace(/\n/g, '<br>')}`);
+
                     htmlAgrupado += `
                     <div style="padding-bottom: 16px; border-bottom: 1px dashed #e2e8f0; margin-bottom: 16px;">
                         <div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-                            <span style="font-size:0.75rem; color:#64748b; font-weight:800; background:#f1f5f9; padding:2px 8px; border-radius:12px;">ITEM ${itemContador++}</span>
+                            <span style="font-size:0.75rem; color:#64748b; font-weight:800; background:#f1f5f9; padding:2px 8px; border-radius:12px;">ITEM ${numItem}</span>
                             <span style="font-size:0.7rem; font-weight:800; color:${configInt.color}; background:${configInt.bg}; padding:2px 8px; border-radius:12px; border: 1px solid ${configInt.color}40; display:flex; align-items:center;">${configInt.text}${isRevisada}</span>
                             <span style="font-size:0.8rem; color:#475569; display:flex; align-items:center; gap:4px; margin-left: 4px;">${origemHtml}</span>
                         </div>
                         <div style="font-size: 1rem; color: #334155; line-height: 1.6;">
-                            ${renderizarMarkdownSeguro(escaparHTML(no.texto))}
+                            ${htmlTelaNo}
                         </div>
                     </div>`;
                 });
@@ -2757,7 +2934,7 @@ window.TopicsManager = (function () {
         };
 
         // 1. Diretrizes Globais
-        processar(topico.diretrizesGlobais, '🌐 <strong>Diretriz Global</strong>');
+        processar(topico.diretrizesGlobais, '🌐 <strong>Diretriz Global</strong>', null);
 
         // 2. Óbices (Teses do AI) e Provas
         let ultimaTese = null;
@@ -2765,29 +2942,34 @@ window.TopicsManager = (function () {
             const teseAtual = window.ThesisGuard
                 ? ThesisGuard.obterChaveTese(an)
                 : ((an.tese && an.tese.trim() !== '') ? an.tese.trim() : 'Óbice Não Nomeado');
-            
+
             if (teseAtual !== ultimaTese) {
                 if (topico.diretrizesPorObice && topico.diretrizesPorObice[teseAtual]) {
-                    processar(topico.diretrizesPorObice[teseAtual], `⚖️ Óbice: <strong>${escaparHTML(teseAtual)}</strong>`);
+                    processar(topico.diretrizesPorObice[teseAtual], `⚖️ Óbice: <strong>${escaparHTML(teseAtual)}</strong>`, null);
                 }
                 ultimaTese = teseAtual;
             }
 
             const docMaster = an.documento || an.polo || 'Elemento Probatório';
             const flMaster = an.pagina ? `(fl. ${an.pagina})` : '';
-            processar(an.subAnotacoes, `📄 ${escaparHTML(docMaster)} <em>${escaparHTML(flMaster)}</em>`);
+            processar(an.subAnotacoes, `📄 ${escaparHTML(docMaster)} <em>${escaparHTML(flMaster)}</em>`, an);
 
             if (an.itensCorrelacionados) {
                 an.itensCorrelacionados.forEach(ic => {
                     const docCorr = ic.documento || ic.polo || 'Elemento Correlacionado';
                     const flCorr = ic.pagina ? `(fl. ${ic.pagina})` : '';
-                    processar(ic.subAnotacoes, `📄 ${escaparHTML(docCorr)} <em>${escaparHTML(flCorr)}</em>`);
+                    processar(ic.subAnotacoes, `📄 ${escaparHTML(docCorr)} <em>${escaparHTML(flCorr)}</em>`, ic);
                 });
             }
         });
 
+        _textoLeituraAtualFoiAnonimizado = houveAnonimizacaoPilha;
+        _textoLeituraAtualMarkdown = markdownPilha.join('\n\n').trim();
+        _textoLeituraAtualHTML = htmlCopiaPilha.join('\n');
+
         document.getElementById('reading-mode-title-text').textContent = `Leitura da Pilha ${numeroRomano}`;
         document.getElementById('reading-mode-content').innerHTML = htmlAgrupado || '<p style="color:#666; font-style:italic;">Nenhuma ideia encontrada para este grupo.</p>';
+        _TagTooltipController.inicializarDelegacao();
         _exibirModalModoLeitura();
     }
 
@@ -2810,14 +2992,27 @@ window.TopicsManager = (function () {
         // COMPATIBILIDADE CRÍTICA: O motor nativo \`copiarTextoModoLeitura\` quebra o HTML a cada '\\n' 
         // e envolve em <p>. Usamos APENAS tags inline (<strong>, <i>, <br>) para evitar HTML inválido no Word/PJe.
         let htmlAcumulado = `<strong>🗂️ Leitura: ${docSeguro}</strong>\n`;
-        
+        let houveAnonimizacaoProc = false;
+
         itensDestaPilhaObj.forEach((obj, i) => {
             const ic = obj.ic;
             const metaTexto = _obterMetaTexto(ic);
-            
-            // HTML de Tela: Componente interativo com UX de fechamento automático síncrono
             const metaInterativoTela = _gerarMetaInterativo(topicoId, parentIndex, obj.originalCIdx, metaTexto, true);
-            
+
+            const conteudoBruto = String(ic.conteudo || '');
+            const textoCopia = window.RedactionManager
+                ? window.RedactionManager.sanitizarConteudoCartao(ic, conteudoBruto)
+                : conteudoBruto;
+            if (textoCopia !== conteudoBruto) houveAnonimizacaoProc = true;
+
+            let htmlLinhaTela = renderizarMarkdownSeguro(escaparHTML(conteudoBruto));
+            if (window.RedactionManager?.decorarHtmlCartao) {
+                htmlLinhaTela = window.RedactionManager.decorarHtmlCartao(htmlLinhaTela, ic).html;
+            }
+            htmlLinhaTela = htmlLinhaTela.replace(/\n/g, '<br>');
+
+            const htmlLinhaCopia = renderizarMarkdownSeguro(escaparHTML(textoCopia)).replace(/\n/g, '<br>');
+
             htmlAgrupado += `
             <div style="padding-bottom: 16px; border-bottom: 1px dashed #e2e8f0; margin-bottom: 16px;">
                 <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;">
@@ -2825,18 +3020,20 @@ window.TopicsManager = (function () {
                     ${metaInterativoTela}
                 </div>
                 <div style="font-size: 1.05rem; color: #334155; line-height: 1.6; font-style: italic;">
-                    "${renderizarMarkdownSeguro(escaparHTML(ic.conteudo))}"
+                    "${htmlLinhaTela}"
                 </div>
             </div>`;
-            
-            // Sincronização de Estado (Copy-Safe)
-            markdownAcumulado += `**ITEM ${i + 1}** ${metaTexto}\n"${ic.conteudo}"\n\n`;
-            htmlAcumulado += `<strong>ITEM ${i + 1}</strong> ${metaTexto}<br><i>"${renderizarMarkdownSeguro(escaparHTML(ic.conteudo))}"</i>\n`;
+
+            // Sincronização de Estado (Copy-Safe + LGPD)
+            markdownAcumulado += `**ITEM ${i + 1}** ${metaTexto}\n"${textoCopia}"\n\n`;
+            htmlAcumulado += `<strong>ITEM ${i + 1}</strong> ${metaTexto}<br><i>"${htmlLinhaCopia}"</i>\n`;
         });
-        
-        // Mutação das Variáveis Globais (Resolve o Stale State)
+
+        // Mutação das Variáveis Globais (Resolve o Stale State e garante LGPD no Clipboard)
+        _textoLeituraAtualFoiAnonimizado = houveAnonimizacaoProc;
         _textoLeituraAtualMarkdown = markdownAcumulado.trim();
         _textoLeituraAtualHTML = htmlAcumulado;
+        _TagTooltipController.inicializarDelegacao();
         
         // Renderização Visual no Modal
         document.getElementById('reading-mode-title-text').innerHTML = `🗂️ Leitura: ${docSeguro}`;
@@ -3470,6 +3667,7 @@ window.TopicsManager = (function () {
         abrirModoLeitura,
         fecharModoLeitura,
         copiarTextoModoLeitura,
+        copiarNoZenSeguro,
         hexToRgba,
         rolarParaProximaNotaOculta,
         abrirModalNotasOcultas,

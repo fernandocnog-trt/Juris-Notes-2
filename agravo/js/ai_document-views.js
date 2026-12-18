@@ -232,6 +232,8 @@ window.OutlineViewManager = (function() {
 
         if (window.QuickRedactManager && typeof window.QuickRedactManager.sanitizarString === 'function') {
             payload = window.QuickRedactManager.sanitizarString(payload);
+        } else if (window.RedactionManager && typeof window.RedactionManager.sanitizarTextoGlobal === 'function') {
+            payload = window.RedactionManager.sanitizarTextoGlobal(payload);
         }
 
         navigator.clipboard.writeText(payload.trim()).then(() => {
