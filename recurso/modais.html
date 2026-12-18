@@ -398,6 +398,21 @@
         </span>
         <label class="toggle-switch-minimal"><input type="checkbox" id="toggle-prompts-direct-copy" data-jp-direct-toggle="true" checked><span class="toggle-slider"></span></label>
     </div>
+    <div id="juris-menu-row-classe-ap" class="juris-menu-ro-only">
+        <span style="display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: #555; font-weight: 600;"
+              title="Alterna manualmente entre Recurso e Agravo de Petição (útil para PDFs sem capa)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px; height:14px; flex-shrink:0;" aria-hidden="true">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                <polyline points="14 2 14 8 20 8"></polyline>
+                <line x1="16" y1="13" x2="8" y2="13"></line>
+            </svg>
+            Modo Agravo de Petição
+        </span>
+        <label class="toggle-switch-minimal">
+            <input type="checkbox" id="toggle-modo-agravo-peticao" aria-label="Ativar Modo Agravo de Petição">
+            <span class="toggle-slider"></span>
+        </label>
+    </div>
     <hr style="border: 0; border-top: 1px solid #eee; margin: 4px 0;">
     <button class="doc-btn" style="border:none; text-align:left; margin-bottom: 4px;" onclick="abrirModalGerenciarAbas()">📑 Gerenciar Abas</button>
     <button class="doc-btn" style="border:none; text-align:left; margin-bottom: 4px;" onclick="abrirModalTemas()">🎨 Gerenciar Temas</button>
@@ -1430,6 +1445,7 @@
                 <optgroup label="Fase de Execução">
                     <option value="agravo_peticao_exequente">Agravo de Petição (Exequente)</option>
                     <option value="agravo_peticao_executada">Agravo de Petição (Executada)</option>
+                    <option value="agravo_peticao_executada2">Agravo de Petição (Executada 2)</option>
                     <option value="agravo_peticao_terceiro">Agravo de Petição (Terceiro Interessado)</option>
                     <option value="contraminuta_agravo">Contraminuta (ao Agravo de Petição)</option>
                 </optgroup>

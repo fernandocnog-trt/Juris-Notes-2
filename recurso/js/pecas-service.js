@@ -10,6 +10,7 @@ window.JurisPecas = (function () {
         sentenca: 'Sentença / Decisão',
         agravo_peticao_exequente: 'Agravo de Petição (Exequente)',
         agravo_peticao_executada: 'Agravo de Petição (Executada)',
+        agravo_peticao_executada2: 'Agravo de Petição (Executada 2)',
         agravo_peticao_terceiro: 'Agravo de Petição (Terceiro)',
         contraminuta_agravo: 'Contraminuta (ao Agravo)',
         recurso_autora: 'Recurso (Autora)',
@@ -39,6 +40,7 @@ window.JurisPecas = (function () {
         'recurso_re2',
         'agravo_peticao_exequente',
         'agravo_peticao_executada',
+        'agravo_peticao_executada2',
         'agravo_peticao_terceiro'
     ]);
     const SET_RESPOSTA = new Set([
@@ -397,6 +399,7 @@ window.JurisPecas = (function () {
         impugnacao_laudo_re2:     Object.freeze({ docLabel: 'Impugnação ao Laudo Pericial', fase: 4, poloSugerido: 'Parte Ré',        isPoloAmbiguo: false }),
         agravo_peticao_exequente: Object.freeze({ docLabel: 'Agravo de Petição',            fase: 1, poloSugerido: 'Parte Exequente', isPoloAmbiguo: false }),
         agravo_peticao_executada: Object.freeze({ docLabel: 'Agravo de Petição',            fase: 1, poloSugerido: 'Parte Executada', isPoloAmbiguo: false }),
+        agravo_peticao_executada2: Object.freeze({ docLabel: 'Agravo de Petição',           fase: 1, poloSugerido: 'Parte Executada', isPoloAmbiguo: false }),
         agravo_peticao_terceiro:  Object.freeze({ docLabel: 'Agravo de Petição',            fase: 1, poloSugerido: null,              isPoloAmbiguo: true, exigirTerceiroHint: true }),
         contraminuta_agravo:      Object.freeze({ docLabel: 'Contraminuta (ao Agravo)',     fase: 1, poloSugerido: null,              isPoloAmbiguo: true })
     });
@@ -436,6 +439,9 @@ window.JurisPecas = (function () {
 
     function _detectarPoloLivre(norm) {
         if (/\bEXEQUENTE\b/.test(norm)) return { chave: 'exequente', polo: 'Parte Exequente' };
+        if (/\b(2A?\s*EXECUTAD[AO]|EXECUTAD[AO]\s*2|SEGUNDA\s*EXECUTAD[AO])\b/.test(norm)) {
+            return { chave: 'executada2', polo: 'Parte Executada' };
+        }
         if (/\bEXECUTAD[AO]S?\b/.test(norm)) return { chave: 'executada', polo: 'Parte Executada' };
         if (/\bTERCEIR[AO]\b/.test(norm)) return { chave: 'terceiro', polo: null };
         if (/\b(2A?\s*RE|RE\s*2|SEGUNDA\s*RE|2A?\s*RECLAMAD[AO]|RECLAMAD[AO]\s*2|2A?\s*RECORRENTE)\b/.test(norm)) {
@@ -541,7 +547,7 @@ window.JurisPecas = (function () {
         // 9. Contraminuta (antes de Agravo para blindar "Contraminuta ao Agravo")
         if (/\bCONTRAMINUTA\b|\bCONTRA[\s-]*MINUTA\b/.test(norm)) {
             const p = _detectarPoloLivre(norm);
-            const poloExec = p && (p.chave === 'exequente' || p.chave === 'executada') ? p.polo : null;
+            const poloExec = p && (p.chave === 'exequente' || p.chave === 'executada' || p.chave === 'executada2') ? p.polo : null;
             return res('Contraminuta (ao Agravo)', 1, poloExec, !poloExec, 'contraminuta_agravo');
         }
 
@@ -550,7 +556,8 @@ window.JurisPecas = (function () {
             const p = _detectarPoloLivre(norm);
             let dt = null, polo = null, exigirTerc = false;
             if (p && (p.chave === 'exequente' || p.chave === 'autora')) { dt = 'agravo_peticao_exequente'; polo = 'Parte Exequente'; }
-            else if (p && (p.chave === 'executada' || p.chave === 're' || p.chave === 're2')) { dt = 'agravo_peticao_executada'; polo = 'Parte Executada'; }
+            else if (p && (p.chave === 'executada2' || p.chave === 're2')) { dt = 'agravo_peticao_executada2'; polo = 'Parte Executada'; }
+            else if (p && (p.chave === 'executada' || p.chave === 're')) { dt = 'agravo_peticao_executada'; polo = 'Parte Executada'; }
             else if (p && p.chave === 'terceiro') { dt = 'agravo_peticao_terceiro'; exigirTerc = true; }
             return res('Agravo de Petição', 1, polo, !polo, dt, null, dt ? null : 'agravo_peticao', null, exigirTerc);
         }

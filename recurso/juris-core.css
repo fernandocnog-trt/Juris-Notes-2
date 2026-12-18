@@ -800,6 +800,42 @@ body.theme-anotacoes-jasmine {
     .tab-cartridge__copy-icon { display: none; }
 }
 
+/* Linha exclusiva do módulo Recurso/Agravo no #juris-menu (oculta em ED e AI sem !important) */
+.juris-menu-ro-only {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 12px;
+    margin-bottom: 4px;
+}
+
+body:not([data-module="ro"]) .juris-menu-ro-only {
+    display: none;
+}
+
+/* Ajuste óptico do selo estendido "AGRAVO DE PETIÇÃO" e proteção de largura em telas divididas */
+body[data-classe-recursal="ap"] #tag-classe-anotacoes {
+    letter-spacing: 0.05em;
+    padding: 0 9px;
+}
+
+@media (max-width: 768px) {
+    .tab-cartridge__meta--static {
+        display: block;
+        font-size: 0.60rem;
+        letter-spacing: 0.04em;
+        line-height: 24px;
+        max-width: 120px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    body[data-classe-recursal="ap"] #tag-classe-anotacoes {
+        padding: 0 6px;
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .tab-slot,
     .tab-cartridge,

@@ -1,5 +1,5 @@
 /* ================================================
-   pje-parser.js — v3.0.0
+   pje-parser.js — v4.0.0
    Módulo de Inteligência para Leitura do Sumário PJe
    Arquitetura Refatorada: Resiliência Vetorial e Heurística Reversa
    ================================================ */
@@ -12,7 +12,7 @@ window.PjeParser = (function () {
         return str.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
     };
 
-    const PARSER_VERSION = 3;
+    const PARSER_VERSION = 4;
     const BATCH_RESOLUCAO_DESTINOS = 32;
     const MAX_BUSCA_CAUDA_SUMARIO = 5;
     const MAX_PAGINAS_SUMARIO = 150;
@@ -21,11 +21,12 @@ window.PjeParser = (function () {
     const MIN_VAO_COLUNA = 6; // espaço entre palavras ≈ 2–3pt; vão entre colunas costuma ser >= 6pt
 
     const REGEX_DATA_SUMARIO = /\b\d{2}\/\d{2}\/\d{4}\b/;
-    const REGEX_TIPO_EXCLUIDO = /(DOCUMENTO DIVERSO|COMPROVANTE|ANEXO|CERTIDAO|INTIMACAO|DESPACHO|TERMO|EXPEDIENTE|OFICIO|ALVARA|MANDADO|CONTRARRAZO|GUIA|CUSTAS|DEPOSITO)/;
+    const REGEX_TIPO_EXCLUIDO = /(DOCUMENTO DIVERSO|COMPROVANTE|ANEXO|CERTIDAO|INTIMACAO|DESPACHO|TERMO|EXPEDIENTE|OFICIO|ALVARA|MANDADO|CONTRARRAZO|CONTRAMINUTA|GUIA|CUSTAS|DEPOSITO)/;
     const REGEX_TIPO_GENERICO = /^(PETICAO(\s*\(OUTRAS\))?|OUTROS DOCUMENTOS?|MANIFESTACAO)$/;
     const REGEX_FALSO_POSITIVO_CONTESTACAO = /(IMPUGNACAO|MANIFESTACAO|REPLICA|DOCUMENTO DIVERSO)/;
-    const REGEX_FALSO_POSITIVO_RECURSO = /(CONTRARRAZO|DESPACHO|DECISAO|CERTIDAO|INTIMACAO|TERMO|GUIA|CUSTAS|COMPROVANTE|ANEXO|DEPOSITO|DOCUMENTO DIVERSO)/;
-    const REGEX_FALSO_POSITIVO_SENTENCA = /(RECURSO|CONTRARRAZO|INTIMACAO|CERTIDAO|DESPACHO|EXPEDIENTE|IMPUGNACAO|MANIFESTACAO|PETICAO|TERMO|OFICIO|ALVARA|MANDADO|DOCUMENTO DIVERSO)/;
+    const REGEX_FALSO_POSITIVO_RECURSO = /(CONTRARRAZO|CONTRAMINUTA|DESPACHO|DECISAO|CERTIDAO|INTIMACAO|TERMO|GUIA|CUSTAS|COMPROVANTE|ANEXO|DEPOSITO|DOCUMENTO DIVERSO)/;
+    const REGEX_FALSO_POSITIVO_AGRAVO = /(CONTRAMINUTA|CONTRARRAZO|DESPACHO|DECISAO|CERTIDAO|INTIMACAO|TERMO|GUIA|CUSTAS|COMPROVANTE|ANEXO|DEPOSITO|DOCUMENTO DIVERSO|INSTRUMENTO|REGIMENTAL|INTERNO|RETIDO)/;
+    const REGEX_FALSO_POSITIVO_SENTENCA = /(RECURSO|CONTRARRAZO|CONTRAMINUTA|INTIMACAO|CERTIDAO|DESPACHO|EXPEDIENTE|IMPUGNACAO|MANIFESTACAO|PETICAO|TERMO|OFICIO|ALVARA|MANDADO|DOCUMENTO DIVERSO)/;
 
     // Cede controle à thread principal entre páginas para manter a UI fluida
     const cederThreadPrincipal = () =>
@@ -150,6 +151,16 @@ window.PjeParser = (function () {
             ) {
                 return { categoria: 'recurso_ordinario', subtipo: 'recurso_ordinario' };
             }
+            if (textoTipo.includes('AGRAVO DE PETICAO') && !REGEX_FALSO_POSITIVO_AGRAVO.test(textoTipo)) {
+                return { categoria: 'agravo_peticao', subtipo: 'agravo_peticao' };
+            }
+            if (
+                ((textoDocumento.endsWith('AGRAVO') && textoTipo.startsWith('DE PETICAO')) ||
+                 (textoDocumento.endsWith('AGRAVO DE') && textoTipo.startsWith('PETICAO'))) &&
+                !REGEX_FALSO_POSITIVO_AGRAVO.test(textoCompleto)
+            ) {
+                return { categoria: 'agravo_peticao', subtipo: 'agravo_peticao' };
+            }
             if ((textoTipo.includes('SENTENCA') || textoTipo.includes('ACORDAO')) && !REGEX_FALSO_POSITIVO_SENTENCA.test(textoTipo)) {
                 const subtipo = textoTipo.includes('ACORDAO')
                     ? 'acordao'
@@ -164,6 +175,9 @@ window.PjeParser = (function () {
                 if (textoDocumento.includes('RECURSO ORDINARIO') && !REGEX_FALSO_POSITIVO_RECURSO.test(textoDocumento)) {
                     return { categoria: 'recurso_ordinario', subtipo: 'recurso_ordinario' };
                 }
+                if (textoDocumento.includes('AGRAVO DE PETICAO') && !REGEX_FALSO_POSITIVO_AGRAVO.test(textoDocumento)) {
+                    return { categoria: 'agravo_peticao', subtipo: 'agravo_peticao' };
+                }
             }
             return null;
         }
@@ -174,6 +188,9 @@ window.PjeParser = (function () {
         }
         if (textoCompleto.includes('RECURSO ORDINARIO') && !REGEX_FALSO_POSITIVO_RECURSO.test(textoCompleto)) {
             return { categoria: 'recurso_ordinario', subtipo: 'recurso_ordinario' };
+        }
+        if (textoCompleto.includes('AGRAVO DE PETICAO') && !REGEX_FALSO_POSITIVO_AGRAVO.test(textoCompleto)) {
+            return { categoria: 'agravo_peticao', subtipo: 'agravo_peticao' };
         }
         if ((textoCompleto.includes('SENTENCA') || textoCompleto.includes('ACORDAO')) && !REGEX_FALSO_POSITIVO_SENTENCA.test(textoCompleto)) {
             const subtipo = textoCompleto.includes('ACORDAO')
@@ -270,7 +287,8 @@ window.PjeParser = (function () {
             intervalos: { contestacao: null, contestacaoRe2: null, sentenca: null },
             decisoes: [],
             contestacoes: [],
-            recursosOrdinarios: []
+            recursosOrdinarios: [],
+            agravosPeticao: []
         });
 
         if (!pdfDoc || !Number.isInteger(pdfDoc.numPages) || pdfDoc.numPages <= 0) {
@@ -481,6 +499,7 @@ window.PjeParser = (function () {
         const decisoesPorInicio = new Map();
         const contestacoesPorInicio = new Map();
         const recursosPorInicio = new Map();
+        const agravosPorInicio = new Map();
 
         for (let idx = 0; idx < entradasCronologicas.length; idx++) {
             const entrada = entradasCronologicas[idx];
@@ -525,6 +544,8 @@ window.PjeParser = (function () {
                 if (!contestacoesPorInicio.has(inicio)) contestacoesPorInicio.set(inicio, registro);
             } else if (classificacao.categoria === 'recurso_ordinario') {
                 if (!recursosPorInicio.has(inicio)) recursosPorInicio.set(inicio, registro);
+            } else if (classificacao.categoria === 'agravo_peticao') {
+                if (!agravosPorInicio.has(inicio)) agravosPorInicio.set(inicio, registro);
             }
         }
 
@@ -532,11 +553,13 @@ window.PjeParser = (function () {
         const todasDecisoes = Array.from(decisoesPorInicio.values()).sort(ordenarPorInicio);
         const todasContestacoes = Array.from(contestacoesPorInicio.values()).sort(ordenarPorInicio);
         const todosRecursos = Array.from(recursosPorInicio.values()).sort(ordenarPorInicio);
+        const todosAgravos = Array.from(agravosPorInicio.values()).sort(ordenarPorInicio);
 
         const temFimValido = (item) => Number.isInteger(item.fim) && item.fim >= item.inicio;
         const decisoes = todasDecisoes.filter(temFimValido);
         const contestacoes = todasContestacoes.filter(temFimValido);
         const recursosOrdinarios = todosRecursos.filter(temFimValido);
+        const agravosPeticao = todosAgravos.filter(temFimValido);
 
         const decisaoPrincipal =
             [...todasDecisoes].reverse().find(d => d.subtipo !== 'embargos')
@@ -566,7 +589,8 @@ window.PjeParser = (function () {
             intervalos,
             decisoes,
             contestacoes,
-            recursosOrdinarios
+            recursosOrdinarios,
+            agravosPeticao
         };
     }
 

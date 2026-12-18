@@ -394,6 +394,9 @@ window.DocCatalog = (function () {
     }
 
     function obterRotuloFase(faseNum) {
+        if (Number(faseNum) === 1 && typeof window.isAgravoPeticao === 'function' && window.isAgravoPeticao()) {
+            return 'Fase 1 — Agravo de Petição';
+        }
         return FASES_METODOLOGICAS[Number(faseNum)] || FASES_METODOLOGICAS[4];
     }
 
@@ -504,8 +507,9 @@ function renderizarFasesModais(context) {
     const listContainer = document.getElementById(`lista-docs-${context}`);
     if (!tabsContainer || !listContainer) return;
 
+    const isAp = typeof window.isAgravoPeticao === 'function' && window.isAgravoPeticao();
     const fases = [
-        { id: 1, nome: '1. Recurso' }, { id: 2, nome: '2. Gênese' },
+        { id: 1, nome: isAp ? '1. Agravo' : '1. Recurso' }, { id: 2, nome: '2. Gênese' },
         { id: 3, nome: '3. Sentença' }, { id: 4, nome: '4. Provas' }
     ];
 
@@ -524,7 +528,18 @@ function renderizarFasesModais(context) {
             let grupoAnterior = null;
             let gridAtual = null;
 
-            window.DOC_CONFIG.filter(doc => doc.fase === f.id).forEach(doc => {
+            const docsBase = window.DOC_CONFIG.filter(doc => doc.fase === f.id);
+            const docsExecucao = isAp ? docsBase.filter(doc => doc.isExecucao) : [];
+            const docsOrdenados = (isAp && docsExecucao.length > 0)
+                ? [
+                    ...docsExecucao,
+                    ...docsBase
+                        .filter(doc => !doc.isExecucao)
+                        .map(doc => doc.grupo ? doc : { ...doc, grupo: 'Fase de Conhecimento' })
+                ]
+                : docsBase;
+
+            docsOrdenados.forEach(doc => {
                 const grupoAtual = doc.grupo || null;
 
                 if (grupoAtual !== grupoAnterior) {
@@ -698,6 +713,15 @@ function _renderizarEtapaPolo(conf, docLabel, context, opts = {}) {
         chavesPolo = ['autora', 're'];
         if (conf && (conf.permiteNomeManual || conf.tipo === 'neutro')) {
             chavesPolo.push('neutro');
+        }
+    }
+
+    if (typeof window.isAgravoPeticao === 'function' && window.isAgravoPeticao()) {
+        const temPolosExec = chavesPolo.includes('exequente') || chavesPolo.includes('executada');
+        if (temPolosExec) {
+            const execPrimeiro = chavesPolo.filter(k => k === 'exequente' || k === 'executada');
+            const demais = chavesPolo.filter(k => k !== 'exequente' && k !== 'executada');
+            chavesPolo = [...execPrimeiro, ...demais];
         }
     }
 
@@ -1547,7 +1571,7 @@ function _ehConflitoComPendencia(docTipoPendente, contextoPagina) {
         contestacao_extra: ['contestacao', 'contestacao_re2'],
         contrarrazoes:     ['contrarrazões_autora', 'contrarrazões_re', 'contrarrazões_re2', 'contrarrazoes_autora', 'contrarrazoes_re', 'contrarrazoes_re2'],
         impugnacao_laudo:  ['impugnacao_laudo_autora', 'impugnacao_laudo_re', 'impugnacao_laudo_re2'],
-        agravo_peticao:    ['agravo_peticao_exequente', 'agravo_peticao_executada', 'agravo_peticao_terceiro']
+        agravo_peticao:    ['agravo_peticao_exequente', 'agravo_peticao_executada', 'agravo_peticao_executada2', 'agravo_peticao_terceiro']
     };
     const grupo = familias[contextoPagina.ambiguidade];
     return grupo ? !grupo.includes(docTipoPendente) : false;
@@ -1606,7 +1630,7 @@ function _atualizarBannerAutoDeteccaoExtrator(sugestao, contextoPagina) {
         contestacao_extra: `📌 Contestação nesta página${faixaTxt} — selecione a peça correspondente.`,
         contrarrazoes:     `📌 Contrarrazões nesta página${faixaTxt} — selecione a parte (Autora, Ré 1 ou Ré 2).`,
         impugnacao_laudo:  `📌 Impugnação ao Laudo nesta página${faixaTxt} — selecione a parte (Autora, Ré 1 ou Ré 2).`,
-        agravo_peticao:    `📌 Agravo de Petição nesta página${faixaTxt} — selecione a parte (Exequente, Executada ou Terceiro).`
+        agravo_peticao:    `📌 Agravo de Petição nesta página${faixaTxt} — selecione a parte (Exequente, Executada, Executada 2 ou Terceiro).`
     };
 
     if (sugestao.origemSugestao === 'pagina' && contextoPagina.docTipo) {

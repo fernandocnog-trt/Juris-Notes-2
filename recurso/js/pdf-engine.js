@@ -653,6 +653,38 @@ window.PdfEngine = (function () {
     /* ================================================
        CARREGAMENTO DE ARQUIVO E RENDERIZAÇÃO
        ================================================ */
+    function _detectarClasseNaCapa(textContentFirstPage, viewportCSS) {
+        try {
+            if (!textContentFirstPage || !Array.isArray(textContentFirstPage.items)) return 'ro';
+
+            // Ordena geometricamente (topo -> base, esquerda -> direita), imune à ordem de stream do PJe
+            const textContentOrdenado = _normalizarTextContentParaLeitura(textContentFirstPage, viewportCSS);
+            const compactVisual = (textContentOrdenado?.items || [])
+                .map(item => (item && typeof item.str === 'string' ? item.str : ''))
+                .join('')
+                .replace(/\s+/g, '');
+
+            const cnjRegex = /(\d{7})[-]?(\d{2})\.?(\d{4})\.?\d\.?\d{2}\.?\d{4}/;
+            const match = compactVisual.match(cnjRegex);
+            if (!match) return 'ro';
+
+            // Analisa exclusivamente o conteúdo visualmente posicionado acima/antes do CNJ,
+            // sem espaços e sem acentos (imune a "AgravodePetição" ou quebras de linha)
+            const prefixoNormalizado = compactVisual
+                .slice(0, match.index)
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .toLowerCase();
+
+            const classe = prefixoNormalizado.includes('agravodepeticao') ? 'ap' : 'ro';
+            console.debug('[PdfEngine] Calibração de capa:', { classe, prefixoAnalisado: prefixoNormalizado.slice(-120) });
+            return classe;
+        } catch (err) {
+            console.warn('[PdfEngine] Falha isolada ao detectar classe na capa:', err);
+            return 'ro';
+        }
+    }
+
     async function carregarPDF(file, isRetomada) {
         if (!file) return;
 
@@ -820,7 +852,8 @@ window.PdfEngine = (function () {
                             const digito = match[2];
                             const ano = match[3];
                             const numeroUltraCurto = `${sequencialLimpo}-${digito}.${ano}`; 
-                            _deps.onProcessoIdentificado(numeroUltraCurto);
+                            const classeRecursal = _detectarClasseNaCapa(textContentFirstPage, viewportCSS);
+                            _deps.onProcessoIdentificado(numeroUltraCurto, { classeRecursal });
                         }
                     } catch (err) {
                         console.warn("[Juris Notes] Falha ao capturar o número do processo na capa.", err);

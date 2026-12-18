@@ -1258,19 +1258,39 @@ body.modo-extrator-ativo #crop-overlay { display: block; cursor: crosshair; back
     max-width: min(300px, calc(100vw - 56px));
 }
 
+/* Ancoragem segura à direita para tooltips de .fab-shortcut (container está em right: 28px;
+   a regra centralizada de juris-core.css cortaria rótulos > 98px fora da borda direita) */
+.scroll-fab-container .fab-shortcut[data-tooltip]::after {
+    left: auto;
+    right: 0;
+    width: max-content;
+    max-width: min(280px, calc(100vw - 56px));
+    line-height: 1.35;
+    overflow-wrap: break-word;
+    transform: translateY(4px);
+}
+
+.scroll-fab-container .fab-shortcut[data-tooltip]:hover::after,
+.scroll-fab-container .fab-shortcut[data-tooltip]:focus-visible::after {
+    opacity: 1;
+    transform: translateY(0);
+}
+
 @media (prefers-reduced-motion: reduce) {
     .fab-btn.is-piece-inactive,
     .fab-btn.is-piece-active,
     .fab-btn.fab-favorito-hub,
     #btn-scroll-top[data-tooltip]::after,
     #btn-scroll-bottom[data-tooltip]::after,
-    #fab-favorito[data-tooltip]::after {
+    #fab-favorito[data-tooltip]::after,
+    .scroll-fab-container .fab-shortcut[data-tooltip]::after {
         transition: none;
     }
 
     #btn-scroll-top[data-tooltip]::after,
     #btn-scroll-bottom[data-tooltip]::after,
-    #fab-favorito[data-tooltip]::after {
+    #fab-favorito[data-tooltip]::after,
+    .scroll-fab-container .fab-shortcut[data-tooltip]::after {
         transform: none;
     }
 

@@ -83,6 +83,8 @@ window.BackupManager = (function () {
             metadata: {
                 processoId:              _processoId,
                 pdfHash:                 _pdfHash,
+                classeRecursal:          window.getClasseRecursal ? window.getClasseRecursal() : 'ro',
+                classeRecursalOrigem:    window.getClasseRecursalOrigem ? window.getClasseRecursalOrigem() : 'auto',
                 possuiAudio:             possuiAudio,
                 balancaHtml:             window.BalancaManager ? window.BalancaManager.getHtmlState() : null,
                 versaoApp:               '7.8', // Anonimização por Tarja Preta (LGPD)
@@ -426,6 +428,25 @@ window.BackupManager = (function () {
         // Restaura sumário e intervalos de peças (v7.4; null em backups legados)
         if (window.PecaContextManager) {
             window.PecaContextManager.setState(pacote.metadata.sumarioPecas || null);
+        }
+
+        // Restaura classe recursal preservando precedência auto vs. manual (backups legados voltam para 'auto')
+        if (typeof window.definirClasseRecursal === 'function') {
+            const classeSalva = pacote.metadata.classeRecursal;
+            const origemSalva = pacote.metadata.classeRecursalOrigem === 'manual' ? 'manual' : 'auto';
+            if (classeSalva === 'ap' || classeSalva === 'ro') {
+                window.definirClasseRecursal(classeSalva, {
+                    origem: origemSalva,
+                    sobrescreverManual: true,
+                    pularReconciliacao: true
+                });
+            } else {
+                window.definirClasseRecursal('ro', {
+                    origem: 'auto',
+                    sobrescreverManual: true,
+                    pularReconciliacao: true
+                });
+            }
         }
 
         // Restaura rabiscos vetoriais sobre o PDF e sobre as Anotações (v7.7; null em backups legados)
