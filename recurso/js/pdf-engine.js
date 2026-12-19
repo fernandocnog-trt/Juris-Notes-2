@@ -243,12 +243,10 @@ window.PdfEngine = (function () {
         }
 
         // Cobre "por NOME, em DD/MM/AAAA", "por NOME, DD/MM/AAAA" e "por NOME em DD/MM/AAAA"
-        const REGEX_ASSINATURA_MAGISTRADO = /(?:Documento\s+assinado\s+eletronicamente\s+por|Assinado\s+(?:digitalmente|eletronicamente)\s+por)\s+([^,
-]+?)\s*(?:,\s*(?:em\s+)?|\s+em\s+)\d{1,2}\/\d{2}\/\d{4}/i;
+        const REGEX_ASSINATURA_MAGISTRADO = /(?:Documento\s+assinado\s+eletronicamente\s+por|Assinado\s+(?:digitalmente|eletronicamente)\s+por)\s+([^,\n]+?)\s*(?:,\s*(?:em\s+)?|\s+em\s+)\d{1,2}\/\d{2}\/\d{4}/i;
         const REGEX_LINHA_PJE = /PJE\s*[-–]\s*PROCESSO\s+JUDICIAL\s+ELETR[ÔO]NICO/i;
         const REGEX_LINHA_CNJ = /\b\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}\b/;
-        const REGEX_VARA_FALLBACK = /(?:\d+[ªº°]?\s*)?(?:VARA\s+DO\s+TRABALHO\s+DE|POSTO\s+AVAN[ÇC]ADO(?:\s+DA\s+JUSTI[ÇC]A\s+DO\s+TRABALHO)?\s+DE)\s+[^,
-]+/i;
+        const REGEX_VARA_FALLBACK = /(?:\d+[ªº°]?\s*)?(?:VARA\s+DO\s+TRABALHO\s+DE|POSTO\s+AVAN[ÇC]ADO(?:\s+DA\s+JUSTI[ÇC]A\s+DO\s+TRABALHO)?\s+DE)\s+[^,\n]+/i;
 
         let magistrado = null;
         let vara = null;
@@ -262,8 +260,7 @@ window.PdfEngine = (function () {
             metaInicio = await extrairMetadadosDaPagina(pageInicio, textContent);
 
             const linhas = _extrairLinhasHorizontaisNormalizadas(textContent, viewport);
-            const textoUnificado = linhas.join('
-');
+            const textoUnificado = linhas.join('\n');
 
             // 1. Vara de Origem: bloco entre "PJE - PROCESSO JUDICIAL ELETRÔNICO" e a linha do CNJ
             const idxPje = linhas.findIndex(l => REGEX_LINHA_PJE.test(l));
@@ -281,8 +278,7 @@ window.PdfEngine = (function () {
                 }
             }
             if (!vara) {
-                const matchVara = linhas.slice(0, 18).join('
-').match(REGEX_VARA_FALLBACK);
+                const matchVara = linhas.slice(0, 18).join('\n').match(REGEX_VARA_FALLBACK);
                 if (matchVara) vara = matchVara[0].replace(/\bfls\.?\s*:\s*\d+\b/gi, '').trim();
             }
 
@@ -306,8 +302,7 @@ window.PdfEngine = (function () {
                 pageFinal = await _pdfDoc.getPage(pageFim);
                 const viewportFim = pageFinal.getViewport({ scale: 1.0 });
                 const tcFim = await pageFinal.getTextContent();
-                const textoFim = _extrairLinhasHorizontaisNormalizadas(tcFim, viewportFim).join('
-');
+                const textoFim = _extrairLinhasHorizontaisNormalizadas(tcFim, viewportFim).join('\n');
                 const matchMagFim = textoFim.match(REGEX_ASSINATURA_MAGISTRADO);
                 if (matchMagFim && matchMagFim[1]) {
                     magistrado = _formatarNomeProprioPtBr(matchMagFim[1]);
