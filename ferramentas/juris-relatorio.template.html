@@ -237,27 +237,28 @@
                     </label>
                 </fieldset>
             </div>
-            
+
+            <!-- Barra de Sincronização Inteligente (Exibida dinamicamente nos modos com JurisRelatorioBridge: RO e ED) -->
+            <div id="jr-sync-bar" class="jr-sync-bar" style="display: none;">
+                <div class="jr-sync-bar__top">
+                    <div class="jr-sync-bar__info">
+                        <strong>Sincronização Inteligente (Peças Gerais + Sumário PJe)</strong>
+                        <span id="jr-sync-bar-desc">Atualiza automaticamente os campos mapeados a partir do PDF.</span>
+                    </div>
+                    <button type="button" id="jr-btn-sincronizar-pecas" class="jr-btn-sync">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="23 4 23 10 17 10"></polyline>
+                            <polyline points="1 20 1 14 7 14"></polyline>
+                            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+                        </svg>
+                        <span class="jr-btn-sync__text">Atualizar com Peças Gerais</span>
+                    </button>
+                </div>
+                <div id="jr-sync-feedback" class="jr-sync-feedback" role="status" aria-live="polite" hidden></div>
+            </div>
+
             <!-- BLOCO 1: RECURSOS (RO e AP) -->
             <div id="jr-block-recursos" class="jr-mode-block">
-                <!-- Barra de Sincronização Inteligente (Exclusiva para RO quando o painel expõe JurisRelatorioBridge) -->
-                <div id="jr-sync-bar" class="jr-sync-bar field-ro-only" style="display: none;">
-                    <div class="jr-sync-bar__top">
-                        <div class="jr-sync-bar__info">
-                            <strong>Sincronização Inteligente (Peças Gerais + Sumário PJe)</strong>
-                            <span>Atualiza Magistrado, Vara, Sentença, Recurso Ordinário, Embargos e Contrarrazões.</span>
-                        </div>
-                        <button type="button" id="jr-btn-sincronizar-pecas" class="jr-btn-sync">
-                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <polyline points="23 4 23 10 17 10"></polyline>
-                                <polyline points="1 20 1 14 7 14"></polyline>
-                                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
-                            </svg>
-                            <span class="jr-btn-sync__text">Atualizar com Peças Gerais</span>
-                        </button>
-                    </div>
-                    <div id="jr-sync-feedback" class="jr-sync-feedback" role="status" aria-live="polite" hidden></div>
-                </div>
                 <div class="jr-form-grid">
                     <div class="jr-form-group m-0">
                         <label>[A] Nome do(a) Magistrado(a)</label>
@@ -379,12 +380,12 @@
                     </div>
                     <div class="jr-form-group mt-1 mb-0">
                         <label>[A.1] Fls. e Id dos Embargos</label>
-                        <input type="text" id="jr-ed-fls" class="jr-form-control" placeholder="Ex: 224/232 - Id. 39e6404">
+                        <input type="text" id="jr-ed-fls" class="jr-form-control" placeholder="Ex: Id. 35c8bd9 (fls. 313/325)">
                     </div>
                 </div>
                 <div class="jr-form-group">
                     <label>[B] Acórdão Embargado (Fls. e ID)</label>
-                    <input type="text" id="jr-ed-acordao" class="jr-form-control" placeholder="Ex: 280/295 - Id. 9f8e7d">
+                    <input type="text" id="jr-ed-acordao" class="jr-form-control" placeholder="Ex: Id. 35c8bd9 (fls. 280/295)">
                 </div>
                 <div class="jr-form-group">
                     <label>[C] Vícios Alegados</label>
@@ -402,11 +403,11 @@
                     <div id="jr-ed-contraditorio-detalhes" class="jr-conditional">
                         <div class="jr-form-group m-0" id="jr-ed-despacho-container">
                             <label>[D.1] Fls. e Id do Despacho de Intimação</label>
-                            <input type="text" id="jr-ed-despacho-fls" class="jr-form-control" placeholder="Fls. / Id">
+                            <input type="text" id="jr-ed-despacho-fls" class="jr-form-control" placeholder="Ex: Id. 35c8bd9 (fl. 330)">
                         </div>
                         <div class="jr-form-group mt-1" id="jr-ed-manifestacao-container">
                             <label>[D.2] Fls. e Id da Manifestação</label>
-                            <input type="text" id="jr-ed-manifestacao-fls" class="jr-form-control" placeholder="Fls. / Id">
+                            <input type="text" id="jr-ed-manifestacao-fls" class="jr-form-control" placeholder="Ex: Id. 35c8bd9 (fls. 335/342)">
                         </div>
                     </div>
                 </div>

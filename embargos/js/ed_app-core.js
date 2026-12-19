@@ -1,5 +1,5 @@
 /* ================================================
-   ed_app-core.js — v3.24.0
+   ed_app-core.js — v3.25.0
    ORQUESTRADOR CENTRAL E INFRAESTRUTURA DA APLICAÇÃO
    ================================================ */
 
@@ -2437,7 +2437,7 @@ window.PecaContextManager = (function () {
     const getParserVersion = () =>
         (window.PjeParser && Number.isInteger(window.PjeParser.PARSER_VERSION))
             ? window.PjeParser.PARSER_VERSION
-            : 4;
+            : 5;
 
     const PECAS_PRINCIPAIS = Object.freeze([
         'embargosAutora',
@@ -2492,6 +2492,10 @@ window.PecaContextManager = (function () {
     let _embargosDeclaracao = [];
     let _contestacoes = [];
     let _recursosOrdinarios = [];
+    let _contraminutas = [];
+    let _contrarrazoes = [];
+    let _despachosPosDecisao = [];
+    let _idsPorPaginaInicio = {};
     let _intervalosSumario = _criarIntervalosSumarioVazios();
     let _intervalos = _criarIntervalosVazios();
     let _intervalosSecundariosGerais = [];
@@ -2517,6 +2521,9 @@ window.PecaContextManager = (function () {
         }
         if (typeof iv.origem === 'string' && ORIGENS_INTERVALO.has(iv.origem)) {
             limpo.origem = iv.origem;
+        }
+        if (typeof iv.idPje === 'string' && iv.idPje.trim()) {
+            limpo.idPje = iv.idPje.trim().toLowerCase();
         }
         return limpo;
     }
@@ -2865,9 +2872,19 @@ window.PecaContextManager = (function () {
                 if (_intervalos[k].origem) {
                     clone.origem = _intervalos[k].origem;
                 }
+                if (_intervalos[k].idPje) {
+                    clone.idPje = _intervalos[k].idPje;
+                }
                 intervalosClone[k] = clone;
             }
         });
+
+        const clonarLista = (arr) => arr.map(x => ({
+            inicio: x.inicio,
+            fim: x.fim,
+            fimEstimado: x.fimEstimado,
+            ...(x.idPje ? { idPje: x.idPje } : {})
+        }));
 
         return {
             versao: _versao,
@@ -2876,10 +2893,14 @@ window.PecaContextManager = (function () {
             totalPaginasPdf: _totalPaginasPdf,
             primeiraPaginaSumario: _primeiraPaginaSumario,
             fronteirasSumario: _fronteirasSumario.slice(),
-            decisoes: _decisoes.map(d => ({ inicio: d.inicio, fim: d.fim, fimEstimado: d.fimEstimado, subtipo: d.subtipo })),
-            embargosDeclaracao: _embargosDeclaracao.map(e => ({ inicio: e.inicio, fim: e.fim, fimEstimado: e.fimEstimado })),
-            contestacoes: _contestacoes.map(c => ({ inicio: c.inicio, fim: c.fim, fimEstimado: c.fimEstimado })),
-            recursosOrdinarios: _recursosOrdinarios.map(r => ({ inicio: r.inicio, fim: r.fim, fimEstimado: r.fimEstimado })),
+            decisoes: _decisoes.map(d => ({ inicio: d.inicio, fim: d.fim, fimEstimado: d.fimEstimado, subtipo: d.subtipo, ...(d.idPje ? { idPje: d.idPje } : {}) })),
+            embargosDeclaracao: clonarLista(_embargosDeclaracao),
+            contestacoes: clonarLista(_contestacoes),
+            recursosOrdinarios: clonarLista(_recursosOrdinarios),
+            contraminutas: clonarLista(_contraminutas),
+            contrarrazoes: clonarLista(_contrarrazoes),
+            despachosPosDecisao: clonarLista(_despachosPosDecisao),
+            idsPorPaginaInicio: { ..._idsPorPaginaInicio },
             intervalos: intervalosClone
         };
     }
@@ -2914,6 +2935,18 @@ window.PecaContextManager = (function () {
         _recursosOrdinarios = Array.isArray(dados.recursosOrdinarios)
             ? dados.recursosOrdinarios.map(r => _sanitizarIntervalo(r)).filter(Boolean)
             : [];
+        _contraminutas = Array.isArray(dados.contraminutas)
+            ? dados.contraminutas.map(c => _sanitizarIntervalo(c)).filter(Boolean)
+            : [];
+        _contrarrazoes = Array.isArray(dados.contrarrazoes)
+            ? dados.contrarrazoes.map(c => _sanitizarIntervalo(c)).filter(Boolean)
+            : [];
+        _despachosPosDecisao = Array.isArray(dados.despachosPosDecisao)
+            ? dados.despachosPosDecisao.map(d => _sanitizarIntervalo(d)).filter(Boolean)
+            : [];
+        _idsPorPaginaInicio = (dados.idsPorPaginaInicio && typeof dados.idsPorPaginaInicio === 'object')
+            ? { ...dados.idsPorPaginaInicio }
+            : {};
 
         _intervalos = _criarIntervalosVazios();
         if (dados.intervalos && typeof dados.intervalos === 'object') {
@@ -2932,6 +2965,9 @@ window.PecaContextManager = (function () {
                 _embargosDeclaracao.length > 0 ||
                 _contestacoes.length > 0 ||
                 _recursosOrdinarios.length > 0 ||
+                _contraminutas.length > 0 ||
+                _contrarrazoes.length > 0 ||
+                _despachosPosDecisao.length > 0 ||
                 _temAlgumIntervalo()
             );
 
@@ -2962,6 +2998,10 @@ window.PecaContextManager = (function () {
         _embargosDeclaracao = [];
         _contestacoes = [];
         _recursosOrdinarios = [];
+        _contraminutas = [];
+        _contrarrazoes = [];
+        _despachosPosDecisao = [];
+        _idsPorPaginaInicio = {};
         _intervalosSumario = _criarIntervalosSumarioVazios();
         _intervalos = _criarIntervalosVazios();
         _intervalosSecundariosGerais = [];
@@ -2987,6 +3027,10 @@ window.PecaContextManager = (function () {
         _embargosDeclaracao = [];
         _contestacoes = [];
         _recursosOrdinarios = [];
+        _contraminutas = [];
+        _contrarrazoes = [];
+        _despachosPosDecisao = [];
+        _idsPorPaginaInicio = {};
         _intervalosSumario = _criarIntervalosSumarioVazios();
         _intervalos = _criarIntervalosVazios();
         _intervalosSecundariosGerais = [];
@@ -3018,10 +3062,9 @@ window.PecaContextManager = (function () {
             !_pdfHash ||
             _pdfHash === pdfHashAtual;
 
-        if (_analisado && _versao === versaoAtual && paginasCompativeis && hashCompativel) {
-            return false;
-        }
-        return true;
+        if (!paginasCompativeis || !hashCompativel) return true;
+        if (!_analisado) return true;
+        return _versao !== versaoAtual;
     }
 
     function iniciarTokenAnalise() {
@@ -3034,11 +3077,7 @@ window.PecaContextManager = (function () {
         return Boolean(window.PdfEngine && PdfEngine.getPdfDoc() === pdfDocRef);
     }
 
-    function aplicarResultadoSumario(resultado, pdfHashAtual) {
-        if (!resultado || typeof resultado !== 'object') {
-            return { preenchidos: [], embargosSemVinculo: 0 };
-        }
-
+    function _hidratarEstadoSumarioPuro(resultado, pdfHashAtual) {
         _versao = Number.isInteger(resultado.parserVersion) ? resultado.parserVersion : getParserVersion();
         _analisado = true;
         _encontrado = Boolean(resultado.encontrado);
@@ -3062,6 +3101,18 @@ window.PecaContextManager = (function () {
         _recursosOrdinarios = Array.isArray(resultado.recursosOrdinarios)
             ? resultado.recursosOrdinarios.map(r => _sanitizarIntervalo(r)).filter(Boolean)
             : [];
+        _contraminutas = Array.isArray(resultado.contraminutas)
+            ? resultado.contraminutas.map(c => _sanitizarIntervalo(c)).filter(Boolean)
+            : [];
+        _contrarrazoes = Array.isArray(resultado.contrarrazoes)
+            ? resultado.contrarrazoes.map(c => _sanitizarIntervalo(c)).filter(Boolean)
+            : [];
+        _despachosPosDecisao = Array.isArray(resultado.despachosPosDecisao)
+            ? resultado.despachosPosDecisao.map(d => _sanitizarIntervalo(d)).filter(Boolean)
+            : [];
+        _idsPorPaginaInicio = (resultado.idsPorPaginaInicio && typeof resultado.idsPorPaginaInicio === 'object')
+            ? { ...resultado.idsPorPaginaInicio }
+            : {};
 
         const ivRes = resultado.intervalos || {};
         const ivAcordao = ivRes.acordao || ivRes.sentenca || null;
@@ -3070,6 +3121,21 @@ window.PecaContextManager = (function () {
                 ? _sanitizarIntervalo({ ...ivAcordao, origem: 'sumario' }, Boolean(ivAcordao.subtipo))
                 : null
         };
+    }
+
+    // Atualiza o sumário sem mutar botões FAB (usado pela Bridge quando necessário)
+    function atualizarSumarioSilencioso(resultado, pdfHashAtual) {
+        if (!resultado || typeof resultado !== 'object') return;
+        _hidratarEstadoSumarioPuro(resultado, pdfHashAtual);
+        reconciliarEmbargosComAlfinete({ preencherAtalhos: false, atualizarUI: true });
+    }
+
+    function aplicarResultadoSumario(resultado, pdfHashAtual) {
+        if (!resultado || typeof resultado !== 'object') {
+            return { preenchidos: [], embargosSemVinculo: 0 };
+        }
+
+        _hidratarEstadoSumarioPuro(resultado, pdfHashAtual);
 
         const preenchidos = [];
         const paginaAcordao = resultado.atalhos?.acordao ?? resultado.atalhos?.sentenca ?? null;
@@ -3671,6 +3737,25 @@ window.PecaContextManager = (function () {
         iniciarTokenAnalise,
         isTokenValido,
         aplicarResultadoSumario,
+        atualizarSumarioSilencioso,
+        obterDadosSumarioParaRelatorio: () => ({
+            analisado: _analisado,
+            encontrado: _encontrado,
+            versao: _versao,
+            primeiraPaginaSumario: _primeiraPaginaSumario,
+            totalPaginasPdf: _totalPaginasPdf,
+            fronteirasSumario: _fronteirasSumario.slice(),
+            decisoes: _decisoes.map(d => ({ ...d })),
+            embargosDeclaracao: _embargosDeclaracao.map(e => ({ ...e })),
+            contraminutas: _contraminutas.map(c => ({ ...c })),
+            contrarrazoes: _contrarrazoes.map(c => ({ ...c })),
+            despachosPosDecisao: _despachosPosDecisao.map(d => ({ ...d })),
+            idsPorPaginaInicio: { ..._idsPorPaginaInicio }
+        }),
+        resolverIntervaloPorFronteiras: (paginaAlvo) => {
+            const totalPags = window.PdfEngine?.getPdfDoc?.()?.numPages || _totalPaginasPdf || 0;
+            return _resolverIntervaloPorFronteiras(paginaAlvo, _fronteirasSumario, _primeiraPaginaSumario, totalPags);
+        },
         reconciliarEmbargosComAlfinete,
         obterIntervaloPeca,
         obterContextoEstrelaAtivo,
@@ -3938,10 +4023,16 @@ window.PaginadorLayoutManager = (function() {
     return { init, recalcular, destroy };
 })();
 
+let _analiseSumarioEmCurso = null; // Single-Flight: { pdfDocRef, promise }
+
 function _analisarSumarioPjeSeNecessario(modo = 'novo', pdfHashOverride = null) {
     if (!window.PdfEngine || !window.PecaContextManager) return;
     const pdfDoc = PdfEngine.getPdfDoc();
     if (!pdfDoc) return;
+
+    if (_analiseSumarioEmCurso && _analiseSumarioEmCurso.pdfDocRef === pdfDoc) {
+        return _analiseSumarioEmCurso.promise;
+    }
 
     const isRetomada = (modo === 'retomada');
     const isSubstituicao = (modo === 'substituicao');
@@ -3975,7 +4066,7 @@ function _analisarSumarioPjeSeNecessario(modo = 'novo', pdfHashOverride = null) 
     const token = PecaContextManager.iniciarTokenAnalise();
     PecaContextManager.atualizarEstadoNavegacao(PdfEngine.getCurrentPage(), true);
 
-    PjeParser.analisarSumario(pdfDoc)
+    const promessaAnalise = PjeParser.analisarSumario(pdfDoc)
         .then(async (resultado) => {
             if (!PecaContextManager.isTokenValido(token, pdfDoc)) return;
 
@@ -4008,8 +4099,507 @@ function _analisarSumarioPjeSeNecessario(modo = 'novo', pdfHashOverride = null) 
             if (PecaContextManager.isTokenValido(token, pdfDoc)) {
                 PecaContextManager.marcarFalhaAnalise(numPages);
             }
+        })
+        .finally(() => {
+            if (_analiseSumarioEmCurso && _analiseSumarioEmCurso.promise === promessaAnalise) {
+                _analiseSumarioEmCurso = null;
+            }
         });
+
+    _analiseSumarioEmCurso = { pdfDocRef: pdfDoc, promise: promessaAnalise };
+    return promessaAnalise;
 }
+
+/* ================================================
+   BRIDGE DESACOPLADA PARA O JURIS RELATÓRIO (MODO ED)
+   ================================================ */
+window.JurisRelatorioBridge = (function () {
+    'use strict';
+
+    /**
+     * Fonte Única de Verdade do padrão oficial do gabinete:
+     * - Múltiplas páginas: "Id. 35c8bd9 (fls. 313/325)"
+     * - Página única:      "Id. 35c8bd9 (fl. 313)"
+     */
+    function formatarReferenciaPje({ pjeId, flInicio, flFim }) {
+        const ini = String(flInicio ?? '').trim();
+        const fim = String(flFim ?? ini).trim();
+        if (!ini) return pjeId ? `Id. ${pjeId}` : '';
+
+        const trechoFls = (ini === fim) ? `fl. ${ini}` : `fls. ${ini}/${fim}`;
+        return pjeId ? `Id. ${pjeId} (${trechoFls})` : trechoFls;
+    }
+
+    function _obterExtremosPecaGeral(par) {
+        if (!par) return null;
+        const pags = (Array.isArray(par.trechos) && par.trechos.length > 0)
+            ? par.trechos.flatMap(t => [t.inicio?.pagina, t.fim?.pagina])
+            : [par.inicio?.pagina, par.fim?.pagina];
+        const validas = pags.filter(n => Number.isInteger(n) && n > 0);
+        if (validas.length === 0) return null;
+        return { min: Math.min(...validas), max: Math.max(...validas) };
+    }
+
+    function _casarAncoraNoSumario(extremos, listaTipada, sumario) {
+        if (!extremos) return null;
+
+        // Camada 1: lista tipada do Sumário PJe (maior sobreposição -> início mais próximo)
+        if (Array.isArray(listaTipada) && listaTipada.length > 0) {
+            let melhor = null;
+            listaTipada.forEach(item => {
+                const fimItem = (Number.isInteger(item.fim) && item.fim >= item.inicio) ? item.fim : item.inicio;
+                const overlap = Math.min(extremos.max, fimItem) - Math.max(extremos.min, item.inicio) + 1;
+                if (overlap > 0) {
+                    const dist = Math.abs(item.inicio - extremos.min);
+                    if (!melhor || overlap > melhor.overlap || (overlap === melhor.overlap && dist < melhor.dist)) {
+                        melhor = { item, overlap, dist };
+                    }
+                }
+            });
+            if (melhor) {
+                return {
+                    inicio: melhor.item.inicio,
+                    fim: melhor.item.fim,
+                    idPje: melhor.item.idPje || sumario?.idsPorPaginaInicio?.[melhor.item.inicio] || null,
+                    origemIntervalo: 'sumario_tipado'
+                };
+            }
+        }
+
+        // Camada 2: fronteiras gerais do Sumário PJe (documento anterior -> próximo)
+        if (window.PecaContextManager?.resolverIntervaloPorFronteiras) {
+            const ivFront = PecaContextManager.resolverIntervaloPorFronteiras(extremos.min);
+            if (ivFront) {
+                return {
+                    inicio: ivFront.inicio,
+                    fim: ivFront.fim,
+                    idPje: sumario?.idsPorPaginaInicio?.[ivFront.inicio] || null,
+                    origemIntervalo: 'fronteiras_sumario'
+                };
+            }
+        }
+
+        // Camada 3: PDF sem Sumário PJe -> usa os limites da marcação direta
+        return {
+            inicio: extremos.min,
+            fim: extremos.max,
+            idPje: null,
+            origemIntervalo: 'marcacao_direta'
+        };
+    }
+
+    async function _formatarPecaComMetadados(intervalo, sumario) {
+        if (!intervalo || !Number.isInteger(intervalo.inicio)) return null;
+
+        const pIni = intervalo.inicio;
+        const pFim = (Number.isInteger(intervalo.fim) && intervalo.fim >= pIni) ? intervalo.fim : pIni;
+
+        const metaInicio = await window.PdfEngine.extrairMetadadosDaPagina(pIni);
+        const metaFim = (pFim !== pIni)
+            ? await window.PdfEngine.extrairMetadadosDaPagina(pFim)
+            : metaInicio;
+
+        let flInicio = metaInicio?.flsNum || null;
+        let flFim = metaFim?.flsNum || null;
+
+        // Consistência de escala: se apenas uma fronteira possui cabeçalho "Fls.:", projeta o offset exato
+        if (flInicio && !flFim && /^\d+$/.test(flInicio)) {
+            flFim = String(parseInt(flInicio, 10) + (pFim - pIni));
+        } else if (!flInicio && flFim && /^\d+$/.test(flFim)) {
+            const projetada = parseInt(flFim, 10) - (pFim - pIni);
+            if (projetada > 0) flInicio = String(projetada);
+        }
+
+        if (!flInicio) flInicio = String(window.PdfEngine.getDisplayLabel(pIni));
+        if (!flFim) flFim = String(window.PdfEngine.getDisplayLabel(pFim));
+
+        const pjeId = metaInicio?.pjeId
+            || metaFim?.pjeId
+            || intervalo.idPje
+            || sumario?.idsPorPaginaInicio?.[pIni]
+            || null;
+
+        return {
+            inicio: pIni,
+            fim: pFim,
+            flInicio,
+            flFim,
+            pjeId,
+            texto: formatarReferenciaPje({ pjeId, flInicio, flFim })
+        };
+    }
+
+    function _comporEmbargantesED(autoraFmt, re1Fmt, re2Fmt) {
+        const temAutora = Boolean(autoraFmt);
+        const temRe = Boolean(re1Fmt || re2Fmt);
+        if (!temAutora && !temRe) return { embargante: null, textoFls: null, qtdMapeadas: 0 };
+
+        let embargante = 'Parte reclamante';
+        if (temAutora && temRe) embargante = 'Ambas as partes';
+        else if (temRe) embargante = 'Parte reclamada';
+
+        const entradas = [];
+        if (autoraFmt) entradas.push({ rotulo: 'Autora', texto: autoraFmt.texto });
+        if (re1Fmt && re2Fmt) {
+            entradas.push({ rotulo: 'Ré 1', texto: re1Fmt.texto });
+            entradas.push({ rotulo: 'Ré 2', texto: re2Fmt.texto });
+        } else if (re1Fmt) {
+            entradas.push({ rotulo: 'Ré', texto: re1Fmt.texto });
+        } else if (re2Fmt) {
+            entradas.push({ rotulo: 'Ré 2', texto: re2Fmt.texto });
+        }
+
+        const textoFls = entradas.length === 1
+            ? entradas[0].texto
+            : entradas.map(e => `${e.rotulo}: ${e.texto}`).join('; ');
+
+        return { embargante, textoFls, qtdMapeadas: entradas.length };
+    }
+
+    async function _obterSumarioSeguro() {
+        const pdfDoc = window.PdfEngine?.getPdfDoc?.();
+        if (!pdfDoc || !window.PecaContextManager) return null;
+
+        // 1. Reaproveita promessa em voo da análise de fundo (Single-Flight)
+        if (_analiseSumarioEmCurso && _analiseSumarioEmCurso.pdfDocRef === pdfDoc) {
+            await _analiseSumarioEmCurso.promise;
+        }
+
+        const pdfHash = (window.BackupManager && typeof BackupManager.getPdfHash === 'function'
+            ? BackupManager.getPdfHash()
+            : (window.BackupManager && typeof BackupManager.getMetadadosPdf === 'function'
+                ? BackupManager.getMetadadosPdf()?.pdfHash || null
+                : null));
+
+        // 2. Se ainda não estiver na versão atual (backup legado < v5), analisa sem mutar botões FAB
+        if (PecaContextManager.precisaReanalisar(pdfHash, pdfDoc.numPages) && window.PjeParser?.analisarSumario) {
+            const promessaBridge = PjeParser.analisarSumario(pdfDoc)
+                .then((resultado) => {
+                    if (window.PdfEngine?.getPdfDoc?.() === pdfDoc) {
+                        PecaContextManager.atualizarSumarioSilencioso(resultado, pdfHash);
+                        if (typeof salvarBackupAutomatico === 'function') salvarBackupAutomatico();
+                    }
+                })
+                .finally(() => {
+                    if (_analiseSumarioEmCurso && _analiseSumarioEmCurso.promise === promessaBridge) {
+                        _analiseSumarioEmCurso = null;
+                    }
+                });
+            _analiseSumarioEmCurso = { pdfDocRef: pdfDoc, promise: promessaBridge };
+            await promessaBridge;
+        }
+        return PecaContextManager.obterDadosSumarioParaRelatorio();
+    }
+
+    function irParaPaginaPdf(pageNum) {
+        if (!Number.isInteger(pageNum) || pageNum < 1) return;
+        if (!window.PdfEngine?.getPdfDoc?.()) return;
+        if (typeof trocarAba === 'function') trocarAba('leitura');
+        requestAnimationFrame(() => PdfEngine.goToPage(pageNum));
+    }
+
+    async function coletarDadosED() {
+        const pdfDoc = window.PdfEngine?.getPdfDoc?.();
+        if (!pdfDoc) {
+            return {
+                ok: false,
+                motivo: 'SEM_PDF',
+                pendencias: [{ texto: 'Nenhum PDF carregado. Abra o processo na aba "Processo" antes de atualizar.' }]
+            };
+        }
+
+        const sumario = await _obterSumarioSeguro();
+        const pecasGerais = window.GeneralPinsManager ? GeneralPinsManager.obterPecasAgrupadas() : [];
+        const shortcuts = window.ShortcutManager?.getState?.() || {};
+
+        const buscarPecaGeral = (docTipo, polo = null) => {
+            if (polo !== null) {
+                return pecasGerais.find(p => p.docTipo === docTipo && (p.polo || 'Comum') === polo) || null;
+            }
+            return pecasGerais.find(p => p.docTipo === docTipo && (p.polo || 'Comum') === 'Comum')
+                || pecasGerais.find(p => p.docTipo === docTipo)
+                || null;
+        };
+
+        const obterExtremosComFab = (docTipo, polo = null, fabKey = null) => {
+            const par = buscarPecaGeral(docTipo, polo);
+            const ext = _obterExtremosPecaGeral(par);
+            if (ext) return ext;
+            if (fabKey) {
+                const cfg = shortcuts[fabKey];
+                const pag = (typeof cfg === 'number') ? cfg : (!cfg?.isCustom ? cfg?.page : null);
+                if (Number.isInteger(pag) && pag > 0) return { min: pag, max: pag };
+            }
+            return null;
+        };
+
+        const pendencias = [];
+        const resumoPreenchidos = [];
+        const addPendencia = (texto, paginaAlvo = null, rotuloAcao = null) => {
+            pendencias.push({ texto, paginaAlvo, rotuloAcao });
+        };
+
+        // ── 1. ACÓRDÃO EMBARGADO [B] (e definição da linha de corte temporal pós-Acórdão) ──
+        const todasDecisoes = sumario?.decisoes || [];
+        const acordaosSumario = todasDecisoes.filter(d => d.subtipo === 'acordao');
+        const decisoesPrincipais = todasDecisoes.filter(d => d.subtipo !== 'embargos');
+
+        const extAcordao = obterExtremosComFab('decisao', null, 'acordao');
+        let ivAcordao = extAcordao
+            ? _casarAncoraNoSumario(extAcordao, acordaosSumario.length > 0 ? acordaosSumario : decisoesPrincipais, sumario)
+            : null;
+
+        if (!ivAcordao) {
+            const principal = acordaosSumario[acordaosSumario.length - 1]
+                || decisoesPrincipais[decisoesPrincipais.length - 1]
+                || todasDecisoes[todasDecisoes.length - 1]
+                || null;
+            if (principal) {
+                ivAcordao = { inicio: principal.inicio, fim: principal.fim, idPje: principal.idPje || null, origemIntervalo: 'sumario_auto' };
+            }
+        }
+
+        const acordaoFmt = ivAcordao ? await _formatarPecaComMetadados(ivAcordao, sumario) : null;
+        if (acordaoFmt) {
+            resumoPreenchidos.push('Acórdão Embargado');
+        } else {
+            addPendencia('Acórdão Embargado não localizado no Sumário PJe nem em Peças Gerais.');
+        }
+
+        // Recorte temporal: ignora EDs, contrarrazões e despachos antigos de 1º grau anteriores ao Acórdão Embargado
+        const cortePosAcordao = ivAcordao ? ivAcordao.inicio : 0;
+        const edsPosAcordao = (sumario?.embargosDeclaracao || []).filter(e => e.inicio > cortePosAcordao);
+        const respostasPosAcordao = [
+            ...(sumario?.contraminutas || []),
+            ...(sumario?.contrarrazoes || [])
+        ]
+            .filter(r => r.inicio > cortePosAcordao)
+            .sort((a, b) => a.inicio - b.inicio);
+        const despachosPosAcordao = (sumario?.despachosPosDecisao || []).filter(d => d.inicio > cortePosAcordao);
+
+        // ── 2. EMBARGOS DE DECLARAÇÃO [A] e [A.1] ──
+        const extEdAutora = obterExtremosComFab('embargos', 'Parte Autora', 'embargosAutora');
+        const extEdRe1    = obterExtremosComFab('embargos', 'Parte Ré', 'embargosReu');
+        const extEdRe2    = obterExtremosComFab('embargos', 'Parte Ré 2', 'embargosReu2');
+
+        const listaEdsCasamento = edsPosAcordao.length > 0 ? edsPosAcordao : (sumario?.embargosDeclaracao || []);
+        const [edAutoraFmt, edRe1Fmt, edRe2Fmt] = await Promise.all([
+            extEdAutora ? _formatarPecaComMetadados(_casarAncoraNoSumario(extEdAutora, listaEdsCasamento, sumario), sumario) : null,
+            extEdRe1    ? _formatarPecaComMetadados(_casarAncoraNoSumario(extEdRe1, listaEdsCasamento, sumario), sumario) : null,
+            extEdRe2    ? _formatarPecaComMetadados(_casarAncoraNoSumario(extEdRe2, listaEdsCasamento, sumario), sumario) : null
+        ]);
+
+        const edRes = _comporEmbargantesED(edAutoraFmt, edRe1Fmt, edRe2Fmt);
+        if (edRes.embargante) {
+            resumoPreenchidos.push('Embargos de Declaração');
+            if (edsPosAcordao.length > edRes.qtdMapeadas) {
+                const iniciosMapeados = new Set([edAutoraFmt?.inicio, edRe1Fmt?.inicio, edRe2Fmt?.inicio].filter(Boolean));
+                const faltante = edsPosAcordao.find(e => !iniciosMapeados.has(e.inicio));
+                addPendencia(
+                    `O Sumário PJe indica ${edsPosAcordao.length} peça(s) de Embargos após o Acórdão, mas apenas ${edRes.qtdMapeadas} está(ão) identificada(s) por parte.`,
+                    faltante?.inicio || null,
+                    faltante ? `Ir p/ pág. ${faltante.inicio}` : null
+                );
+            }
+        } else if (edsPosAcordao.length > 0) {
+            const listaEds = await Promise.all(edsPosAcordao.map(e => _formatarPecaComMetadados(e, sumario)));
+            const primeiro = listaEds[0];
+            addPendencia(
+                `Embargos de Declaração detectados no Sumário após o Acórdão (${listaEds.map(x => x.texto).join('; ')}), sem parte definida — marque em Peças Gerais ou nos botões rápidos.`,
+                primeiro?.inicio || null,
+                primeiro ? `Ir p/ fl. ${primeiro.flInicio}` : null
+            );
+        } else {
+            addPendencia('Nenhum Embargo de Declaração localizado após o Acórdão nem marcado em Peças Gerais.');
+        }
+
+        // ── 3. CONTRADITÓRIO [D], DESPACHO DE INTIMAÇÃO [D.1] E MANIFESTAÇÃO [D.2] ──
+        const iniciosEdsReais = [edAutoraFmt?.inicio, edRe1Fmt?.inicio, edRe2Fmt?.inicio].filter(n => Number.isInteger(n));
+        const cortePosEd = iniciosEdsReais.length > 0
+            ? Math.min(...iniciosEdsReais)
+            : (edsPosAcordao[0]?.inicio || cortePosAcordao);
+
+        const respostasPosEd = respostasPosAcordao.filter(r => r.inicio > cortePosEd);
+        const despachosPosEd = despachosPosAcordao.filter(d => d.inicio > cortePosEd);
+
+        // 3a. Despacho de Intimação marcado em Peças Gerais
+        const extDespachoGeral = _obterExtremosPecaGeral(buscarPecaGeral('despacho_intimacao'));
+        const despachoGeralFmt = extDespachoGeral
+            ? await _formatarPecaComMetadados(
+                _casarAncoraNoSumario(extDespachoGeral, despachosPosEd.length > 0 ? despachosPosEd : despachosPosAcordao, sumario),
+                sumario
+            )
+            : null;
+
+        // 3b. Manifestação / Contraminuta marcada em Peças Gerais (qualquer polo; aceita contrarrazoes pós-ED se não houver contraminuta)
+        const pecasContraminuta = pecasGerais.filter(p => p.docTipo === 'contraminuta' && _obterExtremosPecaGeral(p));
+        const pecasContrarrazoesPosEd = pecasContraminuta.length === 0
+            ? pecasGerais.filter(p => {
+                if (p.docTipo !== 'contrarrazoes') return false;
+                const ext = _obterExtremosPecaGeral(p);
+                return Boolean(ext && ext.min > cortePosEd);
+            })
+            : [];
+        const pecasRespostaMarcadas = pecasContraminuta.length > 0 ? pecasContraminuta : pecasContrarrazoesPosEd;
+
+        let manifestacaoTexto = null;
+        let inicioPrimeiraManifestacao = null;
+
+        if (pecasRespostaMarcadas.length > 0) {
+            const listaCasamentoResp = respostasPosEd.length > 0 ? respostasPosEd : respostasPosAcordao;
+            const respostasFmt = await Promise.all(
+                pecasRespostaMarcadas.map(async p => {
+                    const ext = _obterExtremosPecaGeral(p);
+                    const fmt = await _formatarPecaComMetadados(_casarAncoraNoSumario(ext, listaCasamentoResp, sumario), sumario);
+                    return fmt ? { polo: p.polo || 'Comum', fmt } : null;
+                })
+            );
+            const validasResp = respostasFmt.filter(Boolean);
+            if (validasResp.length > 0) {
+                inicioPrimeiraManifestacao = Math.min(...validasResp.map(r => r.fmt.inicio));
+                if (validasResp.length === 1) {
+                    manifestacaoTexto = validasResp[0].fmt.texto;
+                } else {
+                    const rotuloPolo = (polo) => {
+                        if (polo === 'Parte Autora') return 'Autora';
+                        if (polo === 'Parte Ré') return 'Ré';
+                        if (polo === 'Parte Ré 2') return 'Ré 2';
+                        return '';
+                    };
+                    manifestacaoTexto = validasResp
+                        .map(r => {
+                            const rot = rotuloPolo(r.polo);
+                            return rot ? `${rot}: ${r.fmt.texto}` : r.fmt.texto;
+                        })
+                        .join('; ');
+                }
+            }
+        }
+
+        let contraditorioStatus = null;
+        let despachoFls = null;
+        let manifestacaoFls = null;
+
+        if (manifestacaoTexto) {
+            contraditorioStatus = '1';
+            manifestacaoFls = manifestacaoTexto;
+            resumoPreenchidos.push('Contraditório / Manifestação');
+
+            if (despachoGeralFmt) {
+                despachoFls = despachoGeralFmt.texto;
+                resumoPreenchidos.push('Despacho de Intimação');
+            } else {
+                const despachosAntesManif = despachosPosEd.filter(d => !inicioPrimeiraManifestacao || d.inicio < inicioPrimeiraManifestacao);
+                if (despachosAntesManif.length === 1) {
+                    const autoDesp = await _formatarPecaComMetadados(despachosAntesManif[0], sumario);
+                    if (autoDesp) {
+                        despachoFls = autoDesp.texto;
+                        resumoPreenchidos.push('Despacho de Intimação');
+                    }
+                } else if (despachosAntesManif.length > 1) {
+                    const primeiroDesp = despachosAntesManif[0];
+                    addPendencia(
+                        `Foram encontrados ${despachosAntesManif.length} despachos entre os Embargos e a Manifestação — marque o Despacho de Intimação em Peças Gerais ou preencha [D.1].`,
+                        primeiroDesp.inicio,
+                        `Ir p/ pág. ${primeiroDesp.inicio}`
+                    );
+                } else {
+                    addPendencia('Manifestação vinculada, mas o Despacho de Intimação [D.1] não foi localizado — marque em Peças Gerais ou preencha manualmente.');
+                }
+            }
+        } else if (despachoGeralFmt) {
+            despachoFls = despachoGeralFmt.texto;
+            resumoPreenchidos.push('Despacho de Intimação');
+
+            const respostasAposDespacho = respostasPosEd.filter(r => r.inicio > despachoGeralFmt.inicio);
+            if (respostasAposDespacho.length === 1) {
+                const autoResp = await _formatarPecaComMetadados(respostasAposDespacho[0], sumario);
+                contraditorioStatus = '1';
+                manifestacaoFls = autoResp ? autoResp.texto : null;
+                resumoPreenchidos.push('Manifestação (Sumário)');
+            } else if (respostasAposDespacho.length > 1) {
+                const listaResp = await Promise.all(respostasAposDespacho.map(r => _formatarPecaComMetadados(r, sumario)));
+                contraditorioStatus = '1';
+                addPendencia(
+                    `Foram detectadas ${listaResp.length} manifestações após o Despacho de Intimação (${listaResp.map(x => x.texto).join('; ')}) — marque em Peças Gerais ou revise [D.2].`,
+                    listaResp[0]?.inicio || null,
+                    listaResp[0] ? `Ir p/ fl. ${listaResp[0].flInicio}` : null
+                );
+            } else {
+                contraditorioStatus = '2';
+                resumoPreenchidos.push('Contraditório (In albis)');
+                addPendencia('Despacho de Intimação marcado sem manifestação posterior detectada — confirme se o prazo transcorreu in albis.');
+            }
+        } else if (respostasPosEd.length === 1) {
+            // [D.2] não exige identificação de polo: 1 única contraminuta/contrarrazão pós-ED já pode ser preenchida com segurança
+            const autoResp = await _formatarPecaComMetadados(respostasPosEd[0], sumario);
+            if (autoResp) {
+                contraditorioStatus = '1';
+                manifestacaoFls = autoResp.texto;
+                resumoPreenchidos.push('Contraditório / Manifestação');
+
+                const despachosAntesAuto = despachosPosEd.filter(d => d.inicio < autoResp.inicio);
+                if (despachosAntesAuto.length === 1) {
+                    const autoDesp = await _formatarPecaComMetadados(despachosAntesAuto[0], sumario);
+                    if (autoDesp) {
+                        despachoFls = autoDesp.texto;
+                        resumoPreenchidos.push('Despacho de Intimação');
+                    }
+                } else if (despachosAntesAuto.length > 1) {
+                    addPendencia(
+                        `Foram encontrados ${despachosAntesAuto.length} despachos antes da Manifestação — marque o Despacho de Intimação em Peças Gerais para preencher [D.1].`,
+                        despachosAntesAuto[0].inicio,
+                        `Ir p/ pág. ${despachosAntesAuto[0].inicio}`
+                    );
+                } else {
+                    addPendencia('Manifestação localizada no Sumário, mas o Despacho de Intimação [D.1] não foi identificado — marque em Peças Gerais ou preencha manualmente.');
+                }
+            }
+        } else if (respostasPosEd.length > 1) {
+            const listaResp = await Promise.all(respostasPosEd.map(r => _formatarPecaComMetadados(r, sumario)));
+            const primeiraResp = listaResp[0];
+            addPendencia(
+                `Múltiplas respostas/manifestações detectadas após os Embargos (${listaResp.map(x => x.texto).join('; ')}) — marque em Peças Gerais para preencher [D.2].`,
+                primeiraResp?.inicio || null,
+                primeiraResp ? `Ir p/ fl. ${primeiraResp.flInicio}` : null
+            );
+        } else if (despachosPosEd.length > 0) {
+            const despFmt = await _formatarPecaComMetadados(despachosPosEd[0], sumario);
+            addPendencia(
+                `Detectado(s) ${despachosPosEd.length} despacho(s) após os Embargos (${despFmt ? despFmt.texto : `pág. ${despachosPosEd[0].inicio}`}) — verifique se houve intimação para contraditório e marque em Peças Gerais.`,
+                despFmt?.inicio || despachosPosEd[0].inicio,
+                despFmt ? `Ir p/ fl. ${despFmt.flInicio}` : `Ir p/ pág. ${despachosPosEd[0].inicio}`
+            );
+        } else if (sumario?.encontrado) {
+            contraditorioStatus = '0';
+            resumoPreenchidos.push('Contraditório (Não houve intimação)');
+        }
+
+        if (!sumario?.encontrado) {
+            addPendencia('Sumário PJe não localizado neste PDF: folhas calculadas diretamente a partir dos marcadores selecionados.');
+        }
+
+        return {
+            ok: true,
+            campos: {
+                embargante: edRes.embargante,
+                embargosFls: edRes.textoFls,
+                acordaoFls: acordaoFmt ? acordaoFmt.texto : null,
+                contraditorioStatus,
+                despachoFls,
+                manifestacaoFls
+            },
+            resumoPreenchidos,
+            pendencias
+        };
+    }
+
+    return {
+        coletarDadosED,
+        irParaPaginaPdf,
+        formatarReferenciaPje
+    };
+})();
 
 /* ================================================
    GATE FAIL-CLOSED DE SEGURANÇA LGPD (EXPORTAÇÕES E IA — ED)

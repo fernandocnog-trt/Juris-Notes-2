@@ -1,5 +1,5 @@
 /* ================================================
-   ed_pecas-service.js — v1.2.0
+   ed_pecas-service.js — v1.3.0
    Serviço Puro de Domínio para Peças e Marcos de Extração (ED — SSOT)
    Suporte nativo a chave composta ciente de polo: `${docTipo}|${polo}`
    Sem dependência de DOM ou Storage.
@@ -23,7 +23,8 @@ window.JurisPecas = (function () {
         sentenca_primeiro_grau: 'Sentença de 1º Grau (Origem)',
         laudo_pericial: 'Laudo Pericial',
         impugnacao_laudo: 'Impugnação ao Laudo Pericial',
-        atos_secretaria: 'Atos da Secretaria / Certidões'
+        atos_secretaria: 'Atos da Secretaria / Certidões',
+        despacho_intimacao: 'Despacho de Intimação (Contraditório)'
     });
 
     // Sets fechados (lookup O(1)) — elimina falsos positivos por substring e protege custom_* / sentenca_primeiro_grau
@@ -442,7 +443,8 @@ window.JurisPecas = (function () {
         ata_audiencia:          Object.freeze({ docLabel: 'Ata de Audiência',               fase: 4, poloFixo: null,                  aceitaPoloPeca: true }),
         laudo_pericial:         Object.freeze({ docLabel: 'Laudo Pericial',                 fase: 4, poloFixo: 'Perito',              aceitaPoloPeca: false }),
         impugnacao_laudo:       Object.freeze({ docLabel: 'Impugnação ao Laudo Pericial',   fase: 4, poloFixo: null,                  aceitaPoloPeca: true }),
-        atos_secretaria:        Object.freeze({ docLabel: 'Atos da Secretaria / Certidões', fase: 4, poloFixo: 'Auxiliar da Justiça', aceitaPoloPeca: false })
+        atos_secretaria:        Object.freeze({ docLabel: 'Atos da Secretaria / Certidões', fase: 4, poloFixo: 'Auxiliar da Justiça', aceitaPoloPeca: false }),
+        despacho_intimacao:     Object.freeze({ docLabel: 'Decisão / Despacho (Andamento)', fase: 4, poloFixo: 'Juízo',               aceitaPoloPeca: false })
     });
 
     /**
@@ -694,6 +696,11 @@ window.JurisPecas = (function () {
         // 20. Atos da Secretaria / Certidões (nativo de DOC_NOMES no ED)
         if (/\b(CERTIDAO|ATOS?\s+DA\s+SECRETARIA)\b/.test(norm)) {
             return res('Atos da Secretaria / Certidões', 4, 'Auxiliar da Justiça', false, 'atos_secretaria', 'Comum');
+        }
+
+        // 20.1. Despacho de Intimação (Contraditório nos Embargos)
+        if (/\bDESPACHO\b/.test(norm) && /\b(INTIMACAO|CONTRADITORIO|MANIFESTACAO|EFEITO\s+MODIFICATIVO|CONTRAMINUTA)\b/.test(norm)) {
+            return res('Decisão / Despacho (Andamento)', 4, 'Juízo', false, 'despacho_intimacao', 'Comum');
         }
 
         // 21. Documentos Frequentes (Fase 4 — neutros com sugestão destacada em "Sem indicar parte")

@@ -154,8 +154,16 @@ ${DOM.lbl('lbl-g3')}: ${DOM.v('jr-embargos-sentenca')}`;
         } catch (_) {}
     }
 
-    function _temBridgeRO() {
-        return typeof window.JurisRelatorioBridge?.coletarDadosRO === 'function';
+    const SELECTS_CONDICIONAIS_SYNC = ['jr-embargos', 'jr-contrarrazoes', 'jr-ed-contraditorio', 'jr-ai-contraminuta', 'jr-ai-contrarraz'];
+
+    function _obterColetorModo(modo) {
+        if (modo === 'RO' && typeof window.JurisRelatorioBridge?.coletarDadosRO === 'function') {
+            return window.JurisRelatorioBridge.coletarDadosRO;
+        }
+        if (modo === 'ED' && typeof window.JurisRelatorioBridge?.coletarDadosED === 'function') {
+            return window.JurisRelatorioBridge.coletarDadosED;
+        }
+        return null;
     }
 
     function _limparFeedbackSync() {
@@ -184,7 +192,7 @@ ${DOM.lbl('lbl-g3')}: ${DOM.v('jr-embargos-sentenca')}`;
         _snapshotPreSync = null;
 
         // 1. Restaura selects condicionais primeiro para reabrir blocos ocultados antes de preencher filhos
-        ['jr-embargos', 'jr-contrarrazoes'].forEach(id => {
+        SELECTS_CONDICIONAIS_SYNC.forEach(id => {
             const el = document.getElementById(id);
             if (el && snap[id] !== undefined) el.value = snap[id];
         });
@@ -192,7 +200,7 @@ ${DOM.lbl('lbl-g3')}: ${DOM.v('jr-embargos-sentenca')}`;
 
         // 2. Restaura todos os demais valores
         Object.entries(snap).forEach(([key, val]) => {
-            if (key === 'jr_tipo' || key === 'jr-embargos' || key === 'jr-contrarrazoes') return;
+            if (key === 'jr_tipo' || SELECTS_CONDICIONAIS_SYNC.includes(key)) return;
             const el = document.getElementById(key);
             if (el) el.value = val;
         });
@@ -286,16 +294,66 @@ ${DOM.lbl('lbl-g3')}: ${DOM.v('jr-embargos-sentenca')}`;
         const syncBar = document.getElementById('jr-sync-bar');
         if (!syncBar) return;
         const modoAtual = document.getElementById('jr-relatorio-form')?.getAttribute('data-active-mode');
-        const exibir = modoAtual === 'RO' && _temBridgeRO();
+        const exibir = Boolean(_obterColetorModo(modoAtual));
         syncBar.style.display = exibir ? 'block' : 'none';
+
+        const descEl = document.getElementById('jr-sync-bar-desc');
+        if (descEl && exibir) {
+            descEl.textContent = modoAtual === 'ED'
+                ? 'Atualiza Embargante, Embargos de Declaração, Acórdão Embargado e Contraditório.'
+                : 'Atualiza Magistrado, Vara, Sentença, Recurso Ordinário, Embargos e Contrarrazões.';
+        }
         if (!exibir) _limparFeedbackSync();
     }
 
-    async function sincronizarComPecasGerais() {
-        if (_sincronizando || !_temBridgeRO()) return;
+    function _aplicarCamposRO(c) {
+        // 1. Campos de cabeçalho e Sentença (sobrescrita determinística; campos manuais [B] e [E] permanecem intactos)
+        _definirCampoMapeado('jr-magistrado', c.magistrado);
+        _definirCampoMapeado('jr-vara', c.vara);
+        _definirCampoMapeado('jr-sentenca', c.sentenca);
 
+        // 2. Recurso Ordinário [F] e [F.1]
+        _definirCampoMapeado('jr-recurso', c.recursoParte);
+        _definirCampoMapeado('jr-recurso-fls', c.recursoFls);
+
+        // 3. Selects condicionais [G] e [H] ANTES dos subcampos:
+        //    Quando vai para '0', DOM.show(false) limpa os filhos (inclusive #jr-embargos-resultado).
+        //    Quando permanece != '0', #jr-embargos-resultado (manual) é preservado.
+        _definirCampoMapeado('jr-embargos', c.embargosParte ?? '0', c.embargosParte !== null);
+        _definirCampoMapeado('jr-contrarrazoes', c.contrarrazoesParte ?? '0', c.contrarrazoesParte !== null);
+        processarCondicionais();
+
+        if (c.embargosParte && c.embargosParte !== '0') {
+            _definirCampoMapeado('jr-embargos-fls', c.embargosFls);
+            _definirCampoMapeado('jr-embargos-sentenca', c.embargosSentenca);
+        }
+        if (c.contrarrazoesParte && c.contrarrazoesParte !== '0') {
+            _definirCampoMapeado('jr-contrarrazoes-fls', c.contrarrazoesFls);
+        }
+    }
+
+    function _aplicarCamposED(c) {
+        // 1. Embargante [A], Embargos [A.1] e Acórdão Embargado [B] (campo manual [C] Vícios Alegados permanece intacto)
+        _definirCampoMapeado('jr-ed-embargante', c.embargante);
+        _definirCampoMapeado('jr-ed-fls', c.embargosFls);
+        _definirCampoMapeado('jr-ed-acordao', c.acordaoFls);
+
+        // 2. Select condicional [D] Contraditório ANTES dos subcampos [D.1] e [D.2]
+        _definirCampoMapeado('jr-ed-contraditorio', c.contraditorioStatus ?? '0', c.contraditorioStatus !== null);
+        processarCondicionais();
+
+        if (c.contraditorioStatus && c.contraditorioStatus !== '0') {
+            _definirCampoMapeado('jr-ed-despacho-fls', c.despachoFls);
+            if (c.contraditorioStatus === '1') {
+                _definirCampoMapeado('jr-ed-manifestacao-fls', c.manifestacaoFls);
+            }
+        }
+    }
+
+    async function sincronizarComPecasGerais() {
         const modoAtual = document.getElementById('jr-relatorio-form')?.getAttribute('data-active-mode');
-        if (modoAtual !== 'RO') return;
+        const coletor = _obterColetorModo(modoAtual);
+        if (_sincronizando || !coletor) return;
 
         const btn = document.getElementById('jr-btn-sincronizar-pecas');
         const btnText = btn?.querySelector('.jr-btn-sync__text');
@@ -308,7 +366,7 @@ ${DOM.lbl('lbl-g3')}: ${DOM.v('jr-embargos-sentenca')}`;
         if (btnText) btnText.textContent = 'Analisando PDF...';
 
         try {
-            const res = await window.JurisRelatorioBridge.coletarDadosRO();
+            const res = await coletor();
             if (!res || !res.ok) {
                 const avisos = res?.pendencias || [{ texto: 'Não foi possível coletar os dados do processo.' }];
                 _renderizarFeedbackSync('error', 'Não foi possível sincronizar:', avisos, false);
@@ -318,35 +376,12 @@ ${DOM.lbl('lbl-g3')}: ${DOM.v('jr-embargos-sentenca')}`;
                 return;
             }
 
-            // Captura snapshot antes da sobrescrita total dos campos mapeados (permite 1-click Undo)
+            // Captura snapshot antes da sobrescrita determinística dos campos mapeados (permite 1-click Undo)
             _snapshotPreSync = _capturarSnapshotFormulario();
 
             const c = res.campos || {};
-
-            // 1. Campos de cabeçalho e Sentença (sobrescrita determinística; campos manuais [B] e [E] permanecem intactos)
-            _definirCampoMapeado('jr-magistrado', c.magistrado);
-            _definirCampoMapeado('jr-vara', c.vara);
-            _definirCampoMapeado('jr-sentenca', c.sentenca);
-
-            // 2. Recurso Ordinário [F] e [F.1]
-            _definirCampoMapeado('jr-recurso', c.recursoParte);
-            _definirCampoMapeado('jr-recurso-fls', c.recursoFls);
-
-            // 3. Selects condicionais [G] e [H] ANTES dos subcampos:
-            //    Nota: quando o valor vai para '0', DOM.show(false) oculta e limpa automaticamente
-            //    os subcampos filhos (inclusive #jr-embargos-resultado). Quando permanece != '0',
-            //    #jr-embargos-resultado (manual) é preservado.
-            _definirCampoMapeado('jr-embargos', c.embargosParte ?? '0', c.embargosParte !== null);
-            _definirCampoMapeado('jr-contrarrazoes', c.contrarrazoesParte ?? '0', c.contrarrazoesParte !== null);
-            processarCondicionais();
-
-            if (c.embargosParte && c.embargosParte !== '0') {
-                _definirCampoMapeado('jr-embargos-fls', c.embargosFls);
-                _definirCampoMapeado('jr-embargos-sentenca', c.embargosSentenca);
-            }
-            if (c.contrarrazoesParte && c.contrarrazoesParte !== '0') {
-                _definirCampoMapeado('jr-contrarrazoes-fls', c.contrarrazoesFls);
-            }
+            if (modoAtual === 'ED') _aplicarCamposED(c);
+            else _aplicarCamposRO(c);
 
             generatePreview();
             salvarDados();

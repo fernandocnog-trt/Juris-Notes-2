@@ -1,5 +1,5 @@
 /* ================================================
-   ed_pje-parser.js — v4.0.0
+   ed_pje-parser.js — v5.0.0
    Módulo de Inteligência para Leitura do Sumário PJe
    Arquitetura Refatorada: Resiliência Vetorial e Heurística Reversa
    ================================================ */
@@ -12,7 +12,7 @@ window.PjeParser = (function () {
         return str.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
     };
 
-    const PARSER_VERSION = 4;
+    const PARSER_VERSION = 5;
     const BATCH_RESOLUCAO_DESTINOS = 32;
     const MAX_BUSCA_CAUDA_SUMARIO = 5;
     const MAX_PAGINAS_SUMARIO = 150;
@@ -52,7 +52,14 @@ window.PjeParser = (function () {
         }
         return REGEX_DATA_HORA_SUMARIO.test(normalizeString(dadosLinha.texto));
     }
-    const REGEX_TIPO_EXCLUIDO = /(DOCUMENTO DIVERSO|COMPROVANTE|ANEXO|CERTIDAO|INTIMACAO|DESPACHO|TERMO|EXPEDIENTE|OFICIO|ALVARA|MANDADO|CONTRARRAZO|CONTRAMINUTA|GUIA|CUSTAS|DEPOSITO)/;
+    // Mantém exclusões auxiliares; libera CONTRAMINUTA, CONTRARRAZO e DESPACHO para coleções isoladas do ED
+    const REGEX_TIPO_EXCLUIDO = /(DOCUMENTO DIVERSO|COMPROVANTE|ANEXO|CERTIDAO|INTIMACAO|TERMO|EXPEDIENTE|OFICIO|ALVARA|MANDADO|GUIA|CUSTAS|DEPOSITO)/;
+    const REGEX_FALSO_POSITIVO_CONTRAMINUTA = /(DESPACHO|DECISAO|SENTENCA|ACORDAO|CERTIDAO|INTIMACAO|EXPEDIENTE|OFICIO|ALVARA|MANDADO|TERMO|GUIA|CUSTAS|COMPROVANTE|ANEXO|DEPOSITO|DOCUMENTO DIVERSO)/;
+    const REGEX_FALSO_POSITIVO_CONTRARRAZOES = /(DESPACHO|DECISAO|SENTENCA|ACORDAO|CERTIDAO|INTIMACAO|EXPEDIENTE|OFICIO|ALVARA|MANDADO|TERMO|GUIA|CUSTAS|COMPROVANTE|ANEXO|DEPOSITO|DOCUMENTO DIVERSO)/;
+    const REGEX_FALSO_POSITIVO_DESPACHO = /(DECISAO|SENTENCA|ACORDAO|CERTIDAO|INTIMACAO|EXPEDIENTE|OFICIO|ALVARA|MANDADO|TERMO|GUIA|CUSTAS|COMPROVANTE|ANEXO|DEPOSITO|DOCUMENTO DIVERSO)/;
+    const REGEX_MANIFESTACAO_ED = /(MANIFESTACAO|RESPOSTA)\s+(AOS?|SOBRE|EM\s+FACE\s+DOS?)\s+(OS\s+)?EMBARGOS/;
+    const REGEX_TOKEN_ID_PJE = /^[a-f0-9]{7,8}$/i;
+    const REGEX_ID_AO_LADO_DATA = /\b([a-f0-9]{7,8})\s+\d{2}\/\d{2}\/\d{4}\b|\b\d{2}\/\d{2}\/\d{4}(?:\s+\d{2}:\d{2}(?::\d{2})?)?\s+([a-f0-9]{7,8})\b/i;
     const REGEX_TIPO_GENERICO = /^(PETICAO(\s*\(OUTRAS\))?|OUTROS DOCUMENTOS?|MANIFESTACAO)$/;
     const REGEX_EMBARGOS_DECLARACAO = /EMBARGOS\s+(DE\s+DECLARACAO|DECLARATORIO)/;
     const REGEX_FALSO_POSITIVO_EMBARGOS = /(CONTRAMINUTA|CONTRARRAZO|RESPOSTA|IMPUGNACAO|MANIFESTACAO\s+(SOBRE|AOS|EM\s+FACE|ACERCA|CONTRA)|DESPACHO|DECISAO|SENTENCA|ACORDAO|CERTIDAO|INTIMACAO|TERMO|GUIA|CUSTAS|COMPROVANTE|ANEXO|DEPOSITO|DOCUMENTO DIVERSO)/;
@@ -80,6 +87,7 @@ window.PjeParser = (function () {
 
             let xTipo = null;
             let xDocumento = null;
+            let xId = null;
             for (let j = 0; j < linha.itens.length; j++) {
                 const it = linha.itens[j];
                 const strNorm = normalizeString(it.str);
@@ -89,18 +97,40 @@ window.PjeParser = (function () {
                 if (xDocumento === null && strNorm.includes('DOCUMENTO')) {
                     xDocumento = it.x;
                 }
+                if (xId === null && (strNorm === 'ID' || strNorm === 'ID.' || strNorm.startsWith('ID.'))) {
+                    xId = it.x;
+                }
             }
             if (xTipo !== null) {
                 if (xDocumento !== null && xTipo <= xDocumento) return null; // rejeita layout invertido
-                return { xTipo, xDocumento };
+                return { xTipo, xDocumento, xId };
             }
         }
         return null;
     }
 
-    function extrairColunasDaEntrada(itens, xTipo, xDocumento = null) {
+    function _extrairIdPjeDaEntrada(linhas, textoCompleto, xId = null) {
+        const primeiraLinha = linhas[0] || [];
+
+        // 1. Posição geométrica da coluna "Id." quando detectada no cabeçalho
+        if (typeof xId === 'number' && primeiraLinha.length > 0) {
+            const candidatoColuna = primeiraLinha.find(it => {
+                const tok = String(it.str || '').trim();
+                return Math.abs(it.x - xId) <= 36 && REGEX_TOKEN_ID_PJE.test(tok);
+            });
+            if (candidatoColuna) return candidatoColuna.str.trim().toLowerCase();
+        }
+
+        // 2. Fallback tolerante à ordem das colunas (ID antes OU depois da data DD/MM/AAAA)
+        const textoLinha0 = primeiraLinha.map(i => i.str).join(' ');
+        const match = textoLinha0.match(REGEX_ID_AO_LADO_DATA) || textoCompleto.match(REGEX_ID_AO_LADO_DATA);
+        const capturado = match ? (match[1] || match[2]) : null;
+        return capturado ? capturado.toLowerCase() : null;
+    }
+
+    function extrairColunasDaEntrada(itens, xTipo, xDocumento = null, xId = null) {
         if (!Array.isArray(itens) || itens.length === 0) {
-            return { textoTipo: '', textoDocumento: '', textoCompleto: '' };
+            return { textoTipo: '', textoDocumento: '', textoCompleto: '', idPje: null };
         }
 
         // Agrupa em linhas (tolerância de 2pt) usando apenas ordenações estritamente transitivas
@@ -118,9 +148,10 @@ window.PjeParser = (function () {
         const linhas = linhasAgrupadas.map(l => l.itens.sort((a, b) => a.x - b.x));
 
         const textoCompleto = normalizeString(linhas.flat().map(i => i.str).join(' '));
+        const idPje = _extrairIdPjeDaEntrada(linhas, textoCompleto, xId);
 
         if (typeof xTipo !== 'number' || (typeof xDocumento === 'number' && xTipo <= xDocumento)) {
-            return { textoTipo: '', textoDocumento: textoCompleto, textoCompleto };
+            return { textoTipo: '', textoDocumento: textoCompleto, textoCompleto, idPje };
         }
 
         // Faixa horizontal plausível para a borda esquerda da coluna "Tipo":
@@ -174,13 +205,22 @@ window.PjeParser = (function () {
         return {
             textoTipo: normalizeString(partesTipo.join(' ')),
             textoDocumento: normalizeString(partesDoc.join(' ')),
-            textoCompleto
+            textoCompleto,
+            idPje
         };
     }
 
-    function classificarEntradaSumario(entrada, xTipo, xDocumento = null) {
-        const { textoTipo, textoDocumento, textoCompleto } = extrairColunasDaEntrada(entrada.itens, xTipo, xDocumento);
+    /**
+     * Aceita tanto `{ itens }` (retrocompatível) quanto `colunasPreExtraidas`
+     * para evitar duplicar `extrairColunasDaEntrada` durante `analisarSumario`.
+     */
+    function classificarEntradaSumario(entrada, xTipo, xDocumento = null, colunasPreExtraidas = null) {
+        const { textoTipo, textoDocumento, textoCompleto } = colunasPreExtraidas
+            || extrairColunasDaEntrada(entrada.itens, xTipo, xDocumento);
         if (!textoCompleto) return null;
+
+        const ehContraminuta = (txt) => /(CONTRAMINUTA|CONTRA[\s-]*MINUTA)/.test(txt) && !REGEX_FALSO_POSITIVO_CONTRAMINUTA.test(txt);
+        const ehContrarrazoes = (txt) => /(CONTRARRAZO|CONTRA[\s-]*RAZO)/.test(txt) && !REGEX_FALSO_POSITIVO_CONTRARRAZOES.test(txt);
 
         // Modo primário: coluna "Tipo" localizada geometricamente
         if (typeof xTipo === 'number' && textoTipo) {
@@ -199,6 +239,12 @@ window.PjeParser = (function () {
                 !REGEX_FALSO_POSITIVO_EMBARGOS.test(textoCompleto)
             ) {
                 return { categoria: 'embargos_declaracao', subtipo: 'embargos_declaracao' };
+            }
+            if (ehContraminuta(textoTipo)) {
+                return { categoria: 'contraminuta', subtipo: 'contraminuta' };
+            }
+            if (ehContrarrazoes(textoTipo)) {
+                return { categoria: 'contrarrazoes', subtipo: 'contrarrazoes' };
             }
             if (textoTipo.includes('CONTESTACAO') && !REGEX_FALSO_POSITIVO_CONTESTACAO.test(textoTipo)) {
                 return { categoria: 'contestacao', subtipo: 'contestacao' };
@@ -220,10 +266,19 @@ window.PjeParser = (function () {
                     : (textoCompleto.includes('EMBARGO') ? 'embargos' : 'sentenca');
                 return { categoria: 'decisao', subtipo };
             }
-            // Fallback controlado para peças protocoladas sob tipo genérico ("Petição")
+            if (/^DESPACHO\b/.test(textoTipo) && !REGEX_FALSO_POSITIVO_DESPACHO.test(textoTipo)) {
+                return { categoria: 'despacho', subtipo: 'despacho' };
+            }
+            // Fallback controlado para peças protocoladas sob tipo genérico ("Petição" / "Manifestação")
             if (REGEX_TIPO_GENERICO.test(textoTipo)) {
                 if (REGEX_EMBARGOS_DECLARACAO.test(textoDocumento) && !REGEX_FALSO_POSITIVO_EMBARGOS.test(textoDocumento)) {
                     return { categoria: 'embargos_declaracao', subtipo: 'embargos_declaracao' };
+                }
+                if (ehContraminuta(textoDocumento) || (REGEX_MANIFESTACAO_ED.test(textoDocumento) && !REGEX_FALSO_POSITIVO_CONTRAMINUTA.test(textoDocumento))) {
+                    return { categoria: 'contraminuta', subtipo: 'contraminuta' };
+                }
+                if (ehContrarrazoes(textoDocumento)) {
+                    return { categoria: 'contrarrazoes', subtipo: 'contrarrazoes' };
                 }
                 if (textoDocumento.includes('CONTESTACAO') && !REGEX_FALSO_POSITIVO_CONTESTACAO.test(textoDocumento)) {
                     return { categoria: 'contestacao', subtipo: 'contestacao' };
@@ -239,6 +294,12 @@ window.PjeParser = (function () {
         if (REGEX_EMBARGOS_DECLARACAO.test(textoCompleto) && !REGEX_FALSO_POSITIVO_EMBARGOS.test(textoCompleto)) {
             return { categoria: 'embargos_declaracao', subtipo: 'embargos_declaracao' };
         }
+        if (ehContraminuta(textoCompleto)) {
+            return { categoria: 'contraminuta', subtipo: 'contraminuta' };
+        }
+        if (ehContrarrazoes(textoCompleto)) {
+            return { categoria: 'contrarrazoes', subtipo: 'contrarrazoes' };
+        }
         if (textoCompleto.includes('CONTESTACAO') && !REGEX_FALSO_POSITIVO_CONTESTACAO.test(textoCompleto)) {
             return { categoria: 'contestacao', subtipo: 'contestacao' };
         }
@@ -250,6 +311,9 @@ window.PjeParser = (function () {
                 ? 'acordao'
                 : (textoCompleto.includes('EMBARGO') ? 'embargos' : 'sentenca');
             return { categoria: 'decisao', subtipo };
+        }
+        if (/\bDESPACHO\b/.test(textoCompleto) && !REGEX_FALSO_POSITIVO_DESPACHO.test(textoCompleto)) {
+            return { categoria: 'despacho', subtipo: 'despacho' };
         }
         return null;
     }
@@ -331,7 +395,11 @@ window.PjeParser = (function () {
             decisoes: [],
             embargosDeclaracao: [],
             contestacoes: [],
-            recursosOrdinarios: []
+            recursosOrdinarios: [],
+            contraminutas: [],
+            contrarrazoes: [],
+            despachosPosDecisao: [],
+            idsPorPaginaInicio: {}
         });
 
         if (!pdfDoc || !Number.isInteger(pdfDoc.numPages) || pdfDoc.numPages <= 0) {
@@ -461,7 +529,8 @@ window.PjeParser = (function () {
                             ultimoY: dadosLinha.y,
                             temData: linhaTemData,
                             xTipoPagina: colunasPagina ? colunasPagina.xTipo : null,
-                            xDocumentoPagina: xDocPagina
+                            xDocumentoPagina: xDocPagina,
+                            xIdPagina: colunasPagina ? colunasPagina.xId : null
                         };
                         usedLinks.set(chaveGrupo, entrada);
                         entradasPagina.push(entrada);
@@ -475,7 +544,8 @@ window.PjeParser = (function () {
                             pageNum: i,
                             entradas: entradasPagina,
                             xTipo: colunasPagina ? colunasPagina.xTipo : null,
-                            xDocumento: colunasPagina ? colunasPagina.xDocumento : null
+                            xDocumento: colunasPagina ? colunasPagina.xDocumento : null,
+                            xId: colunasPagina ? colunasPagina.xId : null
                         });
                         if (fullTextNormal.includes('SUMARIO')) {
                             encerrarVarredura = true;
@@ -508,6 +578,7 @@ window.PjeParser = (function () {
         const pagComCabecalho = paginasSumario.find(p => typeof p.xTipo === 'number') || null;
         const xTipoGlobal = pagComCabecalho ? pagComCabecalho.xTipo : null;
         const xDocumentoGlobal = pagComCabecalho ? pagComCabecalho.xDocumento : null;
+        const xIdGlobal = pagComCabecalho ? pagComCabecalho.xId : null;
 
         const entradasCronologicas = [];
         paginasSumario.forEach(p => {
@@ -516,7 +587,8 @@ window.PjeParser = (function () {
                     itens: e.itens,
                     dest: e.dest,
                     xTipo: typeof e.xTipoPagina === 'number' ? e.xTipoPagina : xTipoGlobal,
-                    xDocumento: typeof e.xDocumentoPagina === 'number' ? e.xDocumentoPagina : xDocumentoGlobal
+                    xDocumento: typeof e.xDocumentoPagina === 'number' ? e.xDocumentoPagina : xDocumentoGlobal,
+                    xId: typeof e.xIdPagina === 'number' ? e.xIdPagina : xIdGlobal
                 });
             });
         });
@@ -571,14 +643,21 @@ window.PjeParser = (function () {
         const embargosPorInicio = new Map();
         const contestacoesPorInicio = new Map();
         const recursosPorInicio = new Map();
+        const contraminutasPorInicio = new Map();
+        const contrarrazoesPorInicio = new Map();
+        const despachosPorInicio = new Map();
+        const idsPorPaginaInicio = {};
 
         for (let idx = 0; idx < entradasCronologicas.length; idx++) {
             const entrada = entradasCronologicas[idx];
-            const classificacao = classificarEntradaSumario(entrada, entrada.xTipo, entrada.xDocumento);
-            if (!classificacao) continue;
-
             const inicio = paginasEntradas[idx];
-            if (!inicio || inicio < 1 || inicio > totalPaginasPdf) continue;
+            const colunas = extrairColunasDaEntrada(entrada.itens, entrada.xTipo, entrada.xDocumento, entrada.xId);
+            if (inicio && colunas.idPje && !idsPorPaginaInicio[inicio]) {
+                idsPorPaginaInicio[inicio] = colunas.idPje;
+            }
+
+            const classificacao = classificarEntradaSumario(entrada, entrada.xTipo, entrada.xDocumento, colunas);
+            if (!classificacao || !inicio || inicio < 1 || inicio > totalPaginasPdf) continue;
 
             let fim = null;
             let fimEstimado = false;
@@ -610,22 +689,22 @@ window.PjeParser = (function () {
                 fimEstimado = true;
             }
 
-            const registro = { inicio, fim, fimEstimado };
+            const registro = { inicio, fim, fimEstimado, ...(colunas.idPje ? { idPje: colunas.idPje } : {}) };
 
             if (classificacao.categoria === 'decisao') {
                 decisoesPorInicio.set(inicio, { ...registro, subtipo: classificacao.subtipo });
             } else if (classificacao.categoria === 'embargos_declaracao') {
-                if (!embargosPorInicio.has(inicio)) {
-                    embargosPorInicio.set(inicio, registro);
-                }
+                if (!embargosPorInicio.has(inicio)) embargosPorInicio.set(inicio, registro);
             } else if (classificacao.categoria === 'contestacao') {
-                if (!contestacoesPorInicio.has(inicio)) {
-                    contestacoesPorInicio.set(inicio, registro);
-                }
+                if (!contestacoesPorInicio.has(inicio)) contestacoesPorInicio.set(inicio, registro);
             } else if (classificacao.categoria === 'recurso_ordinario') {
-                if (!recursosPorInicio.has(inicio)) {
-                    recursosPorInicio.set(inicio, registro);
-                }
+                if (!recursosPorInicio.has(inicio)) recursosPorInicio.set(inicio, registro);
+            } else if (classificacao.categoria === 'contraminuta') {
+                if (!contraminutasPorInicio.has(inicio)) contraminutasPorInicio.set(inicio, registro);
+            } else if (classificacao.categoria === 'contrarrazoes') {
+                if (!contrarrazoesPorInicio.has(inicio)) contrarrazoesPorInicio.set(inicio, registro);
+            } else if (classificacao.categoria === 'despacho') {
+                if (!despachosPorInicio.has(inicio)) despachosPorInicio.set(inicio, registro);
             }
         }
 
@@ -634,12 +713,17 @@ window.PjeParser = (function () {
         const todosEmbargos = Array.from(embargosPorInicio.values()).sort(ordenarPorInicio);
         const todasContestacoes = Array.from(contestacoesPorInicio.values()).sort(ordenarPorInicio);
         const todosRecursos = Array.from(recursosPorInicio.values()).sort(ordenarPorInicio);
+        const todasContraminutas = Array.from(contraminutasPorInicio.values()).sort(ordenarPorInicio);
+        const todasContrarrazoes = Array.from(contrarrazoesPorInicio.values()).sort(ordenarPorInicio);
+        const todosDespachos = Array.from(despachosPorInicio.values()).sort(ordenarPorInicio);
 
         const temFimValido = (item) => Number.isInteger(item.fim) && item.fim >= item.inicio;
         const decisoes = todasDecisoes.filter(temFimValido);
         const embargosDeclaracao = todosEmbargos.filter(temFimValido);
         const contestacoes = todasContestacoes.filter(temFimValido);
         const recursosOrdinarios = todosRecursos.filter(temFimValido);
+        const contraminutas = todasContraminutas.filter(temFimValido);
+        const contrarrazoes = todasContrarrazoes.filter(temFimValido);
 
         // Decisão mais recente que não seja de embargos (em 2º grau coincide com o Acórdão
         // embargado mais recente; em 1º grau ou após retorno de anulação, captura a Sentença atual)
@@ -647,6 +731,10 @@ window.PjeParser = (function () {
             [...todasDecisoes].reverse().find(d => d.subtipo !== 'embargos')
             || todasDecisoes[todasDecisoes.length - 1]
             || null;
+
+        // Retém apenas despachos posteriores à decisão embargada (evita inflar o backup com despachos antigos de 1º grau)
+        const corteDespachos = decisaoPrincipal ? decisaoPrincipal.inicio : 0;
+        const despachosPosDecisao = todosDespachos.filter(d => temFimValido(d) && d.inicio > corteDespachos);
 
         const atalhos = {
             acordao: decisaoPrincipal?.inicio ?? null,
@@ -674,7 +762,11 @@ window.PjeParser = (function () {
             decisoes,
             embargosDeclaracao,
             contestacoes,
-            recursosOrdinarios
+            recursosOrdinarios,
+            contraminutas,
+            contrarrazoes,
+            despachosPosDecisao,
+            idsPorPaginaInicio
         };
     }
 
