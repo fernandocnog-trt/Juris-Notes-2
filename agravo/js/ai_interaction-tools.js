@@ -1,5 +1,5 @@
 /* ================================================
-   ai_interaction-tools.js  —  v1.12.0
+   ai_interaction-tools.js  —  v1.14.0
    Ferramentas interativas de captura e classificação.
 
    Responsabilidades:
@@ -1541,7 +1541,8 @@ function _ehConflitoComPendencia(docTipoPendente, contextoPagina) {
     if (contextoPagina.docTipo) return contextoPagina.docTipo !== docTipoPendente;
     const familias = {
         agravo_instrumento: ['recurso_autora', 'recurso_re', 'recurso_re2'],
-        contraminuta:       ['contrarrazões_autora', 'contrarrazões_re', 'contrarrazões_re2', 'contrarrazoes_autora', 'contrarrazoes_re', 'contrarrazoes_re2']
+        contraminuta:          ['contrarrazões_autora', 'contrarrazões_re', 'contrarrazões_re2', 'contrarrazoes_autora', 'contrarrazoes_re', 'contrarrazoes_re2'],
+        contrarrazoes_recurso: ['contrarrazoes_recurso_autora', 'contrarrazoes_recurso_re', 'contrarrazoes_recurso_re2']
     };
     const grupo = familias[contextoPagina.ambiguidade];
     return grupo ? !grupo.includes(docTipoPendente) : false;
@@ -1597,7 +1598,8 @@ function _atualizarBannerAutoDeteccaoExtrator(sugestao, contextoPagina) {
 
     const msgsAmbiguidade = {
         agravo_instrumento: `📌 Agravo de Instrumento nesta página${faixaTxt} — selecione a parte (Autora, Ré 1 ou Ré 2).`,
-        contraminuta:       `📌 Contraminuta nesta página${faixaTxt} — selecione a parte (Autora, Ré 1 ou Ré 2).`
+        contraminuta:          `📌 Contraminuta nesta página${faixaTxt} — selecione a parte (Autora, Ré 1 ou Ré 2).`,
+        contrarrazoes_recurso: `📌 Contrarrazões ao Recurso Principal nesta página${faixaTxt} — selecione a parte (Autora, Ré 1 ou Ré 2).`
     };
 
     if (sugestao.origemSugestao === 'pagina' && contextoPagina.docTipo) {
@@ -3253,6 +3255,9 @@ document.addEventListener('mouseover', (e) => {
         contrarrazões_re2: "Contraminuta (Ré 2)",
         inicial: "Recurso Ordinário Trancado",
         agravo_peticao_trancado: "Agravo de Petição Trancado",
+        contrarrazoes_recurso_autora: "Contrarrazões ao Recurso Principal (Autora)",
+        contrarrazoes_recurso_re: "Contrarrazões ao Recurso Principal (Ré 1)",
+        contrarrazoes_recurso_re2: "Contrarrazões ao Recurso Principal (Ré 2)",
         embargos_declaracao: "Embargos de Declaração",
         certidao_intimacao: "Certidão de Intimação / Publicação",
         guia_preparo: "Guia de Preparo (Custas / Depósito / GFIP)",

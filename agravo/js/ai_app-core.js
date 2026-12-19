@@ -1,5 +1,5 @@
 /* ================================================
-   ai_app-core.js — v2.8.0
+   ai_app-core.js — v2.10.0
    ORQUESTRADOR CENTRAL E INFRAESTRUTURA DA APLICAÇÃO (AI)
    ================================================ */
 window.JURIS_MODULE = 'AI';
@@ -2543,7 +2543,7 @@ window.PecaContextManager = (function () {
     const getParserVersion = () =>
         (window.PjeParser && Number.isInteger(window.PjeParser.PARSER_VERSION))
             ? window.PjeParser.PARSER_VERSION
-            : 4;
+            : 5;
 
     const PECAS_PRINCIPAIS = Object.freeze([
         'embargosAutora',
@@ -2608,6 +2608,9 @@ window.PecaContextManager = (function () {
     let _decisoes = [];
     let _agravosInstrumento = [];
     let _recursosTrancados = [];
+    let _contraminutas = [];
+    let _contrarrazoes = [];
+    let _idsPorPaginaInicio = {};
     let _intervalosSumario = _criarIntervalosSumarioVazios();
     let _intervalos = _criarIntervalosVazios();
     let _intervalosSecundariosGerais = [];
@@ -2634,6 +2637,9 @@ window.PecaContextManager = (function () {
             ) ? iv.subtipo : 'sentenca';
         } else if (modoSubtipo === 'recurso_trancado') {
             limpo.subtipo = iv.subtipo === 'agravo_peticao' ? 'agravo_peticao' : 'recurso_ordinario';
+        }
+        if (typeof iv.idPje === 'string' && iv.idPje.trim()) {
+            limpo.idPje = iv.idPje.trim().toLowerCase();
         }
         return limpo;
     }
@@ -2982,6 +2988,13 @@ window.PecaContextManager = (function () {
             }
         });
 
+        const clonarLista = (arr) => arr.map(x => ({
+            inicio: x.inicio,
+            fim: x.fim,
+            fimEstimado: x.fimEstimado,
+            ...(x.idPje ? { idPje: x.idPje } : {})
+        }));
+
         return {
             versao: _versao,
             encontrado: _encontrado,
@@ -2989,9 +3002,12 @@ window.PecaContextManager = (function () {
             totalPaginasPdf: _totalPaginasPdf,
             primeiraPaginaSumario: _primeiraPaginaSumario,
             fronteirasSumario: _fronteirasSumario.slice(),
-            decisoes: _decisoes.map(d => ({ inicio: d.inicio, fim: d.fim, fimEstimado: d.fimEstimado, subtipo: d.subtipo })),
-            agravosInstrumento: _agravosInstrumento.map(a => ({ inicio: a.inicio, fim: a.fim, fimEstimado: a.fimEstimado })),
-            recursosTrancados: _recursosTrancados.map(r => ({ inicio: r.inicio, fim: r.fim, fimEstimado: r.fimEstimado, subtipo: r.subtipo })),
+            decisoes: _decisoes.map(d => ({ inicio: d.inicio, fim: d.fim, fimEstimado: d.fimEstimado, subtipo: d.subtipo, ...(d.idPje ? { idPje: d.idPje } : {}) })),
+            agravosInstrumento: clonarLista(_agravosInstrumento),
+            recursosTrancados: _recursosTrancados.map(r => ({ inicio: r.inicio, fim: r.fim, fimEstimado: r.fimEstimado, subtipo: r.subtipo, ...(r.idPje ? { idPje: r.idPje } : {}) })),
+            contraminutas: clonarLista(_contraminutas),
+            contrarrazoes: clonarLista(_contrarrazoes),
+            idsPorPaginaInicio: { ..._idsPorPaginaInicio },
             intervalos: intervalosClone
         };
     }
@@ -3023,6 +3039,15 @@ window.PecaContextManager = (function () {
         _recursosTrancados = Array.isArray(dados.recursosTrancados)
             ? dados.recursosTrancados.map(r => _sanitizarIntervalo(r, 'recurso_trancado')).filter(Boolean)
             : [];
+        _contraminutas = Array.isArray(dados.contraminutas)
+            ? dados.contraminutas.map(c => _sanitizarIntervalo(c)).filter(Boolean)
+            : [];
+        _contrarrazoes = Array.isArray(dados.contrarrazoes)
+            ? dados.contrarrazoes.map(c => _sanitizarIntervalo(c)).filter(Boolean)
+            : [];
+        _idsPorPaginaInicio = (dados.idsPorPaginaInicio && typeof dados.idsPorPaginaInicio === 'object')
+            ? { ...dados.idsPorPaginaInicio }
+            : {};
 
         _intervalos = _criarIntervalosVazios();
         if (dados.intervalos && typeof dados.intervalos === 'object') {
@@ -3039,6 +3064,8 @@ window.PecaContextManager = (function () {
                 _decisoes.length > 0 ||
                 _agravosInstrumento.length > 0 ||
                 _recursosTrancados.length > 0 ||
+                _contraminutas.length > 0 ||
+                _contrarrazoes.length > 0 ||
                 _temAlgumIntervalo()
             );
 
@@ -3067,6 +3094,9 @@ window.PecaContextManager = (function () {
         _decisoes = [];
         _agravosInstrumento = [];
         _recursosTrancados = [];
+        _contraminutas = [];
+        _contrarrazoes = [];
+        _idsPorPaginaInicio = {};
         _intervalosSumario = _criarIntervalosSumarioVazios();
         _intervalos = _criarIntervalosVazios();
         _intervalosSecundariosGerais = [];
@@ -3091,6 +3121,9 @@ window.PecaContextManager = (function () {
         _decisoes = [];
         _agravosInstrumento = [];
         _recursosTrancados = [];
+        _contraminutas = [];
+        _contrarrazoes = [];
+        _idsPorPaginaInicio = {};
         _intervalosSumario = _criarIntervalosSumarioVazios();
         _intervalos = _criarIntervalosVazios();
         _intervalosSecundariosGerais = [];
@@ -3122,10 +3155,10 @@ window.PecaContextManager = (function () {
             !_pdfHash ||
             _pdfHash === pdfHashAtual;
 
-        if (_analisado && _versao === versaoAtual && paginasCompativeis && hashCompativel) {
-            return false;
-        }
-        return true;
+        // PARSER_VERSION (5) é o único gatilho: backups v1..v4 atualizam 1 vez para v5 (zero loop)
+        if (!paginasCompativeis || !hashCompativel) return true;
+        if (!_analisado) return true;
+        return _versao !== versaoAtual;
     }
 
     function iniciarTokenAnalise() {
@@ -3138,11 +3171,7 @@ window.PecaContextManager = (function () {
         return Boolean(window.PdfEngine && PdfEngine.getPdfDoc() === pdfDocRef);
     }
 
-    function aplicarResultadoSumario(resultado, pdfHashAtual) {
-        if (!resultado || typeof resultado !== 'object') {
-            return { preenchidos: [], recursosSemVinculo: 0 };
-        }
-
+    function _hidratarEstadoSumarioPuro(resultado, pdfHashAtual) {
         _versao = Number.isInteger(resultado.parserVersion) ? resultado.parserVersion : getParserVersion();
         _analisado = true;
         _encontrado = Boolean(resultado.encontrado);
@@ -3163,11 +3192,35 @@ window.PecaContextManager = (function () {
         _recursosTrancados = Array.isArray(resultado.recursosTrancados)
             ? resultado.recursosTrancados.map(r => _sanitizarIntervalo(r, 'recurso_trancado')).filter(Boolean)
             : [];
+        _contraminutas = Array.isArray(resultado.contraminutas)
+            ? resultado.contraminutas.map(c => _sanitizarIntervalo(c)).filter(Boolean)
+            : [];
+        _contrarrazoes = Array.isArray(resultado.contrarrazoes)
+            ? resultado.contrarrazoes.map(c => _sanitizarIntervalo(c)).filter(Boolean)
+            : [];
+        _idsPorPaginaInicio = (resultado.idsPorPaginaInicio && typeof resultado.idsPorPaginaInicio === 'object')
+            ? { ...resultado.idsPorPaginaInicio }
+            : {};
 
         const ivRes = resultado.intervalos || {};
         _intervalosSumario = {
             acordao: _sanitizarIntervalo(ivRes.acordao || ivRes.sentenca, 'decisao')
         };
+    }
+
+    // Atualiza o sumário sem mutar botões FAB (usado pela Bridge quando necessário)
+    function atualizarSumarioSilencioso(resultado, pdfHashAtual) {
+        if (!resultado || typeof resultado !== 'object') return;
+        _hidratarEstadoSumarioPuro(resultado, pdfHashAtual);
+        reconciliarRecursosComAlfinete({ permitirPreencherAtalho: false, atualizarUI: true });
+    }
+
+    function aplicarResultadoSumario(resultado, pdfHashAtual) {
+        if (!resultado || typeof resultado !== 'object') {
+            return { preenchidos: [], recursosSemVinculo: 0 };
+        }
+
+        _hidratarEstadoSumarioPuro(resultado, pdfHashAtual);
 
         const preenchidos = [];
         if (window.ShortcutManager && resultado.atalhos) {
@@ -3747,6 +3800,25 @@ window.PecaContextManager = (function () {
         iniciarTokenAnalise,
         isTokenValido,
         aplicarResultadoSumario,
+        atualizarSumarioSilencioso,
+        obterDadosSumarioParaRelatorio: () => ({
+            analisado: _analisado,
+            encontrado: _encontrado,
+            versao: _versao,
+            primeiraPaginaSumario: _primeiraPaginaSumario,
+            totalPaginasPdf: _totalPaginasPdf,
+            fronteirasSumario: _fronteirasSumario.slice(),
+            decisoes: _decisoes.map(d => ({ ...d })),
+            agravosInstrumento: _agravosInstrumento.map(a => ({ ...a })),
+            recursosTrancados: _recursosTrancados.map(r => ({ ...r })),
+            contraminutas: _contraminutas.map(c => ({ ...c })),
+            contrarrazoes: _contrarrazoes.map(c => ({ ...c })),
+            idsPorPaginaInicio: { ..._idsPorPaginaInicio }
+        }),
+        resolverIntervaloPorFronteiras: (paginaAlvo) => {
+            const totalPags = window.PdfEngine?.getPdfDoc?.()?.numPages || _totalPaginasPdf || 0;
+            return _resolverIntervaloPorFronteiras(paginaAlvo, _fronteirasSumario, _primeiraPaginaSumario, totalPags);
+        },
         reconciliarRecursosComAlfinete,
         obterIntervaloPeca,
         obterContextoEstrelaAtivo,
@@ -4079,10 +4151,16 @@ window.PaginadorLayoutManager = (function() {
     return { init, recalcular, destroy };
 })();
 
+let _analiseSumarioEmCurso = null; // Single-Flight: { pdfDocRef, promise }
+
 function _analisarSumarioPjeSeNecessario(isRetomada) {
     if (!window.PdfEngine || !window.PecaContextManager) return;
     const pdfDoc = PdfEngine.getPdfDoc();
     if (!pdfDoc) return;
+
+    if (_analiseSumarioEmCurso && _analiseSumarioEmCurso.pdfDocRef === pdfDoc) {
+        return _analiseSumarioEmCurso.promise;
+    }
 
     const pdfHash = (window.BackupManager && typeof BackupManager.getPdfHash === 'function')
         ? BackupManager.getPdfHash()
@@ -4110,7 +4188,7 @@ function _analisarSumarioPjeSeNecessario(isRetomada) {
     const token = PecaContextManager.iniciarTokenAnalise();
     PecaContextManager.atualizarEstadoNavegacao(PdfEngine.getCurrentPage(), true);
 
-    PjeParser.analisarSumario(pdfDoc)
+    const promessaAnalise = PjeParser.analisarSumario(pdfDoc)
         .then(async (resultado) => {
             if (!PecaContextManager.isTokenValido(token, pdfDoc)) return;
 
@@ -4143,8 +4221,465 @@ function _analisarSumarioPjeSeNecessario(isRetomada) {
             if (PecaContextManager.isTokenValido(token, pdfDoc)) {
                 PecaContextManager.marcarFalhaAnalise(numPages);
             }
+        })
+        .finally(() => {
+            if (_analiseSumarioEmCurso && _analiseSumarioEmCurso.promise === promessaAnalise) {
+                _analiseSumarioEmCurso = null;
+            }
         });
+
+    _analiseSumarioEmCurso = { pdfDocRef: pdfDoc, promise: promessaAnalise };
+    return promessaAnalise;
 }
+
+/* ================================================
+   BRIDGE DESACOPLADA PARA O JURIS RELATÓRIO (MODO AI)
+   ================================================ */
+window.JurisRelatorioBridge = (function () {
+    'use strict';
+
+    /**
+     * Fonte Única de Verdade do padrão de formatação definido pelo gabinete:
+     * - Múltiplas páginas: "Id. b57e694 (fls. 300/318)"
+     * - Página única:      "Id. b57e694 (fl. 300)"
+     */
+    function formatarReferenciaPje({ pjeId, flInicio, flFim }) {
+        const ini = String(flInicio ?? '').trim();
+        const fim = String(flFim ?? ini).trim();
+        if (!ini) return pjeId ? `Id. ${pjeId}` : '';
+
+        const trechoFls = (ini === fim) ? `fl. ${ini}` : `fls. ${ini}/${fim}`;
+        return pjeId ? `Id. ${pjeId} (${trechoFls})` : trechoFls;
+    }
+
+    function _obterExtremosPecaGeral(par) {
+        if (!par) return null;
+        const pags = (Array.isArray(par.trechos) && par.trechos.length > 0)
+            ? par.trechos.flatMap(t => [t.inicio?.pagina, t.fim?.pagina])
+            : [par.inicio?.pagina, par.fim?.pagina];
+        const validas = pags.filter(n => Number.isInteger(n) && n > 0);
+        if (validas.length === 0) return null;
+        return { min: Math.min(...validas), max: Math.max(...validas) };
+    }
+
+    function _casarAncoraNoSumario(extremos, listaTipada, sumario) {
+        if (!extremos) return null;
+
+        // Camada 1: lista tipada do Sumário PJe (maior sobreposição -> início mais próximo)
+        if (Array.isArray(listaTipada) && listaTipada.length > 0) {
+            let melhor = null;
+            listaTipada.forEach(item => {
+                const fimItem = (Number.isInteger(item.fim) && item.fim >= item.inicio) ? item.fim : item.inicio;
+                const overlap = Math.min(extremos.max, fimItem) - Math.max(extremos.min, item.inicio) + 1;
+                if (overlap > 0) {
+                    const dist = Math.abs(item.inicio - extremos.min);
+                    if (!melhor || overlap > melhor.overlap || (overlap === melhor.overlap && dist < melhor.dist)) {
+                        melhor = { item, overlap, dist };
+                    }
+                }
+            });
+            if (melhor) {
+                return {
+                    inicio: melhor.item.inicio,
+                    fim: melhor.item.fim,
+                    idPje: melhor.item.idPje || sumario?.idsPorPaginaInicio?.[melhor.item.inicio] || null,
+                    origemIntervalo: 'sumario_tipado'
+                };
+            }
+        }
+
+        // Camada 2: fronteiras gerais do Sumário PJe (documento anterior -> próximo)
+        if (window.PecaContextManager?.resolverIntervaloPorFronteiras) {
+            const ivFront = PecaContextManager.resolverIntervaloPorFronteiras(extremos.min);
+            if (ivFront) {
+                return {
+                    inicio: ivFront.inicio,
+                    fim: ivFront.fim,
+                    idPje: sumario?.idsPorPaginaInicio?.[ivFront.inicio] || null,
+                    origemIntervalo: 'fronteiras_sumario'
+                };
+            }
+        }
+
+        // Camada 3: PDF sem Sumário PJe -> usa os limites da marcação direta
+        return {
+            inicio: extremos.min,
+            fim: extremos.max,
+            idPje: null,
+            origemIntervalo: 'marcacao_direta'
+        };
+    }
+
+    /**
+     * Resolve fls. oficial (com propagação consistente de offset caso uma das pontas seja imagem sem cabeçalho)
+     * e pjeId (fonte primária = carimbo da página; fallback = Sumário PJe).
+     */
+    async function _formatarPecaComMetadados(intervalo, sumario) {
+        if (!intervalo || !Number.isInteger(intervalo.inicio)) return null;
+
+        const pIni = intervalo.inicio;
+        const pFim = (Number.isInteger(intervalo.fim) && intervalo.fim >= pIni) ? intervalo.fim : pIni;
+
+        const metaInicio = await window.PdfEngine.extrairMetadadosDaPagina(pIni);
+        const metaFim = (pFim !== pIni)
+            ? await window.PdfEngine.extrairMetadadosDaPagina(pFim)
+            : metaInicio;
+
+        let flInicio = metaInicio?.flsNum || null;
+        let flFim = metaFim?.flsNum || null;
+
+        // Consistência de escala: se apenas uma fronteira possui cabeçalho "Fls.:", projeta o offset exato
+        if (flInicio && !flFim && /^\d+$/.test(flInicio)) {
+            flFim = String(parseInt(flInicio, 10) + (pFim - pIni));
+        } else if (!flInicio && flFim && /^\d+$/.test(flFim)) {
+            const projetada = parseInt(flFim, 10) - (pFim - pIni);
+            if (projetada > 0) flInicio = String(projetada);
+        }
+
+        if (!flInicio) flInicio = String(window.PdfEngine.getDisplayLabel(pIni));
+        if (!flFim) flFim = String(window.PdfEngine.getDisplayLabel(pFim));
+
+        const pjeId = metaInicio?.pjeId
+            || metaFim?.pjeId
+            || intervalo.idPje
+            || sumario?.idsPorPaginaInicio?.[pIni]
+            || null;
+
+        return {
+            inicio: pIni,
+            fim: pFim,
+            flInicio,
+            flFim,
+            pjeId,
+            texto: formatarReferenciaPje({ pjeId, flInicio, flFim })
+        };
+    }
+
+    function _comporGrupoPartes(autoraFmt, re1Fmt, re2Fmt) {
+        const temAutora = Boolean(autoraFmt);
+        const temRe = Boolean(re1Fmt || re2Fmt);
+        if (!temAutora && !temRe) return { codigoParte: null, nomeParte: null, textoFls: null, qtdMapeadas: 0 };
+
+        let codigoParte = '1';
+        let nomeParte = 'Parte reclamante';
+        if (temAutora && temRe) {
+            codigoParte = '3';
+            nomeParte = 'Ambas as partes';
+        } else if (temRe) {
+            codigoParte = '2';
+            nomeParte = 'Parte reclamada';
+        }
+
+        const entradas = [];
+        if (autoraFmt) entradas.push({ rotulo: 'Autora', texto: autoraFmt.texto });
+        if (re1Fmt && re2Fmt) {
+            entradas.push({ rotulo: 'Ré 1', texto: re1Fmt.texto });
+            entradas.push({ rotulo: 'Ré 2', texto: re2Fmt.texto });
+        } else if (re1Fmt) {
+            entradas.push({ rotulo: 'Ré', texto: re1Fmt.texto });
+        } else if (re2Fmt) {
+            entradas.push({ rotulo: 'Ré 2', texto: re2Fmt.texto });
+        }
+
+        // Peça única: padrão puro ("Id. b57e694 (fls. 300/318)"); múltiplas peças: identifica a parte antes do padrão
+        const textoFls = entradas.length === 1
+            ? entradas[0].texto
+            : entradas.map(e => `${e.rotulo}: ${e.texto}`).join('; ');
+
+        return { codigoParte, nomeParte, textoFls, qtdMapeadas: entradas.length };
+    }
+
+    async function _obterSumarioSeguro() {
+        const pdfDoc = window.PdfEngine?.getPdfDoc?.();
+        if (!pdfDoc || !window.PecaContextManager) return null;
+
+        // 1. Reaproveita promessa em voo da análise de fundo (zero corrida e zero trabalho duplicado)
+        if (_analiseSumarioEmCurso && _analiseSumarioEmCurso.pdfDocRef === pdfDoc) {
+            await _analiseSumarioEmCurso.promise;
+        }
+
+        const pdfHash = window.BackupManager?.getPdfHash?.() || null;
+
+        // 2. Se ainda não estiver na versão atual (ex.: backup legado), analisa sem mutar botões FAB
+        if (PecaContextManager.precisaReanalisar(pdfHash, pdfDoc.numPages) && window.PjeParser?.analisarSumario) {
+            const promessaBridge = PjeParser.analisarSumario(pdfDoc)
+                .then((resultado) => {
+                    if (window.PdfEngine?.getPdfDoc?.() === pdfDoc) {
+                        PecaContextManager.atualizarSumarioSilencioso(resultado, pdfHash);
+                        if (typeof salvarBackupAutomatico === 'function') salvarBackupAutomatico();
+                    }
+                })
+                .finally(() => {
+                    if (_analiseSumarioEmCurso && _analiseSumarioEmCurso.promise === promessaBridge) {
+                        _analiseSumarioEmCurso = null;
+                    }
+                });
+            _analiseSumarioEmCurso = { pdfDocRef: pdfDoc, promise: promessaBridge };
+            await promessaBridge;
+        }
+        return PecaContextManager.obterDadosSumarioParaRelatorio();
+    }
+
+    function irParaPaginaPdf(pageNum) {
+        if (!Number.isInteger(pageNum) || pageNum < 1) return;
+        if (!window.PdfEngine?.getPdfDoc?.()) return;
+        if (typeof trocarAba === 'function') trocarAba('leitura');
+        requestAnimationFrame(() => PdfEngine.goToPage(pageNum));
+    }
+
+    async function coletarDadosAI() {
+        const pdfDoc = window.PdfEngine?.getPdfDoc?.();
+        if (!pdfDoc) {
+            return {
+                ok: false,
+                motivo: 'SEM_PDF',
+                pendencias: [{ texto: 'Nenhum PDF carregado. Abra o processo na aba "Processo" antes de atualizar.' }]
+            };
+        }
+
+        const sumario = await _obterSumarioSeguro();
+        const pecasGerais = window.GeneralPinsManager ? GeneralPinsManager.obterPecasAgrupadas() : [];
+        const mapaGeral = new Map(pecasGerais.map(p => [p.docTipo, p]));
+        const shortcuts = window.ShortcutManager?.getState?.() || {};
+
+        const obterExtremosComFab = (docTipos, fabKey = null) => {
+            for (const dt of docTipos) {
+                const par = mapaGeral.get(dt);
+                const ext = _obterExtremosPecaGeral(par);
+                if (ext) return ext;
+            }
+            if (fabKey) {
+                const cfg = shortcuts[fabKey];
+                const pag = (typeof cfg === 'number') ? cfg : (!cfg?.isCustom ? cfg?.page : null);
+                if (Number.isInteger(pag) && pag > 0) return { min: pag, max: pag };
+            }
+            return null;
+        };
+
+        const pendencias = [];
+        const resumoPreenchidos = [];
+        const addPendencia = (texto, paginaAlvo = null, rotuloAcao = null) => {
+            pendencias.push({ texto, paginaAlvo, rotuloAcao });
+        };
+
+        // ── 1. AGRAVO(S) DE INSTRUMENTO [A] e [A.1] (chaves FAB legadas no AI: embargosAutora/Reu/Reu2) ──
+        const extAiAutora = obterExtremosComFab(['recurso_autora'], 'embargosAutora');
+        const extAiRe1    = obterExtremosComFab(['recurso_re'], 'embargosReu');
+        const extAiRe2    = obterExtremosComFab(['recurso_re2'], 'embargosReu2');
+
+        const [aiAutoraFmt, aiRe1Fmt, aiRe2Fmt] = await Promise.all([
+            extAiAutora ? _formatarPecaComMetadados(_casarAncoraNoSumario(extAiAutora, sumario?.agravosInstrumento, sumario), sumario) : null,
+            extAiRe1    ? _formatarPecaComMetadados(_casarAncoraNoSumario(extAiRe1, sumario?.agravosInstrumento, sumario), sumario) : null,
+            extAiRe2    ? _formatarPecaComMetadados(_casarAncoraNoSumario(extAiRe2, sumario?.agravosInstrumento, sumario), sumario) : null
+        ]);
+
+        const aiRes = _comporGrupoPartes(aiAutoraFmt, aiRe1Fmt, aiRe2Fmt);
+        if (aiRes.nomeParte) {
+            resumoPreenchidos.push('Agravo de Instrumento');
+            const totalAiSumario = sumario?.agravosInstrumento?.length || 0;
+            if (totalAiSumario > aiRes.qtdMapeadas) {
+                const iniciosMapeados = new Set([aiAutoraFmt?.inicio, aiRe1Fmt?.inicio, aiRe2Fmt?.inicio].filter(Boolean));
+                const faltante = sumario.agravosInstrumento.find(a => !iniciosMapeados.has(a.inicio));
+                addPendencia(
+                    `O Sumário PJe indica ${totalAiSumario} Agravo(s) de Instrumento, mas apenas ${aiRes.qtdMapeadas} está(ão) identificado(s) por parte.`,
+                    faltante?.inicio || null,
+                    faltante ? `Ir p/ pág. ${faltante.inicio}` : null
+                );
+            }
+        } else if ((sumario?.agravosInstrumento?.length || 0) > 0) {
+            const listaAi = await Promise.all(sumario.agravosInstrumento.map(a => _formatarPecaComMetadados(a, sumario)));
+            const primeiro = listaAi[0];
+            addPendencia(
+                `Agravo de Instrumento detectado no Sumário (${listaAi.map(x => x.texto).join('; ')}), sem parte definida — marque em Peças Gerais ou nos botões rápidos.`,
+                primeiro?.inicio || null,
+                primeiro ? `Ir p/ fl. ${primeiro.flInicio}` : null
+            );
+        } else {
+            addPendencia('Nenhum Agravo de Instrumento marcado em Peças Gerais ou nos botões rápidos.');
+        }
+
+        // ── 2. DESPACHO / DECISÃO DENEGATÓRIA [C] (FAB 'acordao' / Peça Geral 'sentenca') ──
+        const decisoesDenegatorias = (sumario?.decisoes || []).filter(d => d.subtipo === 'decisao_denegatoria');
+        const extDenegatoria = obterExtremosComFab(['sentenca'], 'acordao');
+
+        let ivDenegatoria = null;
+        if (extDenegatoria) {
+            // Prioriza lista de denegatórias; se usuário marcou manualmente outra decisão, casa com todas as decisões/fronteiras
+            ivDenegatoria = _casarAncoraNoSumario(
+                extDenegatoria,
+                decisoesDenegatorias.length > 0 ? decisoesDenegatorias : sumario?.decisoes,
+                sumario
+            );
+        } else if (decisoesDenegatorias.length > 0) {
+            // Sem marcação manual, autopreenche SOMENTE com decisão efetivamente denegatória (nunca com sentença de mérito)
+            const ultimaDen = decisoesDenegatorias[decisoesDenegatorias.length - 1];
+            ivDenegatoria = { inicio: ultimaDen.inicio, fim: ultimaDen.fim, idPje: ultimaDen.idPje || null, origemIntervalo: 'sumario_auto' };
+        }
+
+        const denegatoriaFmt = ivDenegatoria
+            ? await _formatarPecaComMetadados(ivDenegatoria, sumario)
+            : null;
+
+        if (denegatoriaFmt) {
+            resumoPreenchidos.push('Despacho Denegatório');
+        } else {
+            addPendencia('Despacho Denegatório não localizado — marque "Decisão Agravada / Sentença" em Peças Gerais ou no botão rápido.');
+        }
+
+        // Marcos temporais para evitar falsos positivos em processos multi-fase (Conhecimento + Execução)
+        const iniciosAi = [
+            aiAutoraFmt?.inicio,
+            aiRe1Fmt?.inicio,
+            aiRe2Fmt?.inicio,
+            ...(sumario?.agravosInstrumento || []).map(a => a.inicio)
+        ].filter(n => Number.isInteger(n) && n > 0);
+        const primeiroAgravoInicio = iniciosAi.length > 0 ? Math.min(...iniciosAi) : null;
+        const tetoRecursoTrancado = ivDenegatoria?.inicio || primeiroAgravoInicio || Infinity;
+        const pisoRespostas = primeiroAgravoInicio || ivDenegatoria?.inicio || 0;
+
+        // ── 3. RECURSO DENEGADO [B] (Inferência via Peças Gerais -> último Recurso Trancado anterior à denegatória) ──
+        const temRoGeral = Boolean(obterExtremosComFab(['inicial']));
+        const temApGeral = Boolean(obterExtremosComFab(['agravo_peticao_trancado', 'agravo_peticao_exequente', 'agravo_peticao_executada', 'agravo_peticao_terceiro']));
+
+        let recursoDenegado = null;
+        if (temRoGeral && temApGeral) {
+            recursoDenegado = 'Recurso Ordinário e Agravo de Petição';
+        } else if (temApGeral) {
+            recursoDenegado = 'Agravo de Petição';
+        } else if (temRoGeral) {
+            recursoDenegado = 'Recurso Ordinário';
+        } else if ((sumario?.recursosTrancados?.length || 0) > 0) {
+            const anteriores = sumario.recursosTrancados.filter(r => r.inicio < tetoRecursoTrancado);
+            const listaCandidatos = anteriores.length > 0 ? anteriores : sumario.recursosTrancados;
+            const ultimoTrancado = listaCandidatos[listaCandidatos.length - 1];
+            if (ultimoTrancado) {
+                recursoDenegado = ultimoTrancado.subtipo === 'agravo_peticao' ? 'Agravo de Petição' : 'Recurso Ordinário';
+            }
+        }
+
+        if (recursoDenegado) {
+            resumoPreenchidos.push('Recurso Denegado');
+        } else {
+            addPendencia('Tipo de Recurso Denegado [B] não identificado automaticamente — preencha manualmente ou marque o recurso trancado em Peças Gerais.');
+        }
+
+        // ── 4. CONTRAMINUTA AO AGRAVO [D] e [D.1] (chaves legadas contrarrazões_* no AI) ──
+        const extCmAutora = obterExtremosComFab(['contrarrazões_autora', 'contrarrazoes_autora']);
+        const extCmRe1    = obterExtremosComFab(['contrarrazões_re', 'contrarrazoes_re']);
+        const extCmRe2    = obterExtremosComFab(['contrarrazões_re2', 'contrarrazoes_re2']);
+
+        const [cmAutoraFmt, cmRe1Fmt, cmRe2Fmt] = await Promise.all([
+            extCmAutora ? _formatarPecaComMetadados(_casarAncoraNoSumario(extCmAutora, sumario?.contraminutas, sumario), sumario) : null,
+            extCmRe1    ? _formatarPecaComMetadados(_casarAncoraNoSumario(extCmRe1, sumario?.contraminutas, sumario), sumario) : null,
+            extCmRe2    ? _formatarPecaComMetadados(_casarAncoraNoSumario(extCmRe2, sumario?.contraminutas, sumario), sumario) : null
+        ]);
+
+        const contraminutasPosAI = pisoRespostas > 0
+            ? (sumario?.contraminutas || []).filter(c => c.inicio > pisoRespostas)
+            : (sumario?.contraminutas || []);
+
+        const cmRes = _comporGrupoPartes(cmAutoraFmt, cmRe1Fmt, cmRe2Fmt);
+        let contraminutaParte = null;
+        let contraminutaFls = null;
+
+        if (cmRes.codigoParte) {
+            contraminutaParte = cmRes.codigoParte;
+            contraminutaFls = cmRes.textoFls;
+            resumoPreenchidos.push('Contraminuta');
+            if (contraminutasPosAI.length > cmRes.qtdMapeadas) {
+                const iniciosCm = new Set([cmAutoraFmt?.inicio, cmRe1Fmt?.inicio, cmRe2Fmt?.inicio].filter(Boolean));
+                const faltanteCm = contraminutasPosAI.find(c => !iniciosCm.has(c.inicio));
+                addPendencia(
+                    `O Sumário PJe indica ${contraminutasPosAI.length} Contraminuta(s) após o Agravo, mas apenas ${cmRes.qtdMapeadas} está(ão) marcada(s) em Peças Gerais.`,
+                    faltanteCm?.inicio || null,
+                    faltanteCm ? `Ir p/ pág. ${faltanteCm.inicio}` : null
+                );
+            }
+        } else if (contraminutasPosAI.length > 0) {
+            const cmsSum = await Promise.all(contraminutasPosAI.map(c => _formatarPecaComMetadados(c, sumario)));
+            const primeiraCm = cmsSum[0];
+            addPendencia(
+                `Contraminuta detectada no Sumário (${cmsSum.map(x => x.texto).join('; ')}), sem parte marcada em Peças Gerais.`,
+                primeiraCm?.inicio || null,
+                primeiraCm ? `Ir p/ fl. ${primeiraCm.flInicio}` : null
+            );
+        } else if (sumario?.encontrado) {
+            contraminutaParte = '0';
+            resumoPreenchidos.push('Contraminuta (Não ofertada)');
+        }
+
+        // ── 5. CONTRARRAZÕES AO RECURSO PRINCIPAL [E] e [E.1] (chaves dedicadas contrarrazoes_recurso_*) ──
+        const extCrAutora = obterExtremosComFab(['contrarrazoes_recurso_autora']);
+        const extCrRe1    = obterExtremosComFab(['contrarrazoes_recurso_re']);
+        const extCrRe2    = obterExtremosComFab(['contrarrazoes_recurso_re2']);
+
+        const [crAutoraFmt, crRe1Fmt, crRe2Fmt] = await Promise.all([
+            extCrAutora ? _formatarPecaComMetadados(_casarAncoraNoSumario(extCrAutora, sumario?.contrarrazoes, sumario), sumario) : null,
+            extCrRe1    ? _formatarPecaComMetadados(_casarAncoraNoSumario(extCrRe1, sumario?.contrarrazoes, sumario), sumario) : null,
+            extCrRe2    ? _formatarPecaComMetadados(_casarAncoraNoSumario(extCrRe2, sumario?.contrarrazoes, sumario), sumario) : null
+        ]);
+
+        const contrarrazoesPosAI = pisoRespostas > 0
+            ? (sumario?.contrarrazoes || []).filter(c => c.inicio > pisoRespostas)
+            : (sumario?.contrarrazoes || []);
+
+        const crRes = _comporGrupoPartes(crAutoraFmt, crRe1Fmt, crRe2Fmt);
+        let contrarrazoesParte = null;
+        let contrarrazoesFls = null;
+
+        if (crRes.codigoParte) {
+            contrarrazoesParte = crRes.codigoParte;
+            contrarrazoesFls = crRes.textoFls;
+            resumoPreenchidos.push('Contrarrazões ao Recurso');
+            if (contrarrazoesPosAI.length > crRes.qtdMapeadas) {
+                const iniciosCr = new Set([crAutoraFmt?.inicio, crRe1Fmt?.inicio, crRe2Fmt?.inicio].filter(Boolean));
+                const faltanteCr = contrarrazoesPosAI.find(c => !iniciosCr.has(c.inicio));
+                addPendencia(
+                    `O Sumário PJe indica ${contrarrazoesPosAI.length} peça(s) de Contrarrazões após o Agravo, mas apenas ${crRes.qtdMapeadas} está(ão) marcada(s) em Peças Gerais.`,
+                    faltanteCr?.inicio || null,
+                    faltanteCr ? `Ir p/ pág. ${faltanteCr.inicio}` : null
+                );
+            }
+        } else if (contrarrazoesPosAI.length > 0) {
+            const crsSum = await Promise.all(contrarrazoesPosAI.map(c => _formatarPecaComMetadados(c, sumario)));
+            const primeiraCr = crsSum[0];
+            addPendencia(
+                `Contrarrazões ao Recurso Principal detectadas no Sumário (${crsSum.map(x => x.texto).join('; ')}), sem parte marcada em Peças Gerais.`,
+                primeiraCr?.inicio || null,
+                primeiraCr ? `Ir p/ fl. ${primeiraCr.flInicio}` : null
+            );
+        } else if (sumario?.encontrado) {
+            contrarrazoesParte = '0';
+            resumoPreenchidos.push('Contrarrazões (Não ofertadas)');
+        }
+
+        if (!sumario?.encontrado) {
+            addPendencia('Sumário PJe não localizado neste PDF: folhas calculadas diretamente a partir dos marcadores selecionados.');
+        }
+
+        return {
+            ok: true,
+            campos: {
+                agravante: aiRes.nomeParte,
+                agravoFls: aiRes.textoFls,
+                recursoDenegado,
+                despachoDenegatorio: denegatoriaFmt ? denegatoriaFmt.texto : null,
+                contraminutaParte,
+                contraminutaFls,
+                contrarrazoesParte,
+                contrarrazoesFls
+            },
+            resumoPreenchidos,
+            pendencias
+        };
+    }
+
+    return {
+        coletarDadosAI,
+        irParaPaginaPdf,
+        formatarReferenciaPje
+    };
+})();
 
 /* ================================================
    GATE FAIL-CLOSED DE SEGURANÇA LGPD (EXPORTAÇÕES E IA)

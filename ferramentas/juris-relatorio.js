@@ -163,6 +163,9 @@ ${DOM.lbl('lbl-g3')}: ${DOM.v('jr-embargos-sentenca')}`;
         if (modo === 'ED' && typeof window.JurisRelatorioBridge?.coletarDadosED === 'function') {
             return window.JurisRelatorioBridge.coletarDadosED;
         }
+        if (modo === 'AI' && typeof window.JurisRelatorioBridge?.coletarDadosAI === 'function') {
+            return window.JurisRelatorioBridge.coletarDadosAI;
+        }
         return null;
     }
 
@@ -297,11 +300,14 @@ ${DOM.lbl('lbl-g3')}: ${DOM.v('jr-embargos-sentenca')}`;
         const exibir = Boolean(_obterColetorModo(modoAtual));
         syncBar.style.display = exibir ? 'block' : 'none';
 
+        const DESCRICOES_SYNC = {
+            RO: 'Atualiza Magistrado, Vara, Sentença, Recurso Ordinário, Embargos e Contrarrazões.',
+            ED: 'Atualiza Embargante, Embargos de Declaração, Acórdão Embargado e Contraditório.',
+            AI: 'Atualiza Agravante, Agravo de Instrumento, Recurso Denegado, Despacho Denegatório, Contraminuta e Contrarrazões.'
+        };
         const descEl = document.getElementById('jr-sync-bar-desc');
         if (descEl && exibir) {
-            descEl.textContent = modoAtual === 'ED'
-                ? 'Atualiza Embargante, Embargos de Declaração, Acórdão Embargado e Contraditório.'
-                : 'Atualiza Magistrado, Vara, Sentença, Recurso Ordinário, Embargos e Contrarrazões.';
+            descEl.textContent = DESCRICOES_SYNC[modoAtual] || 'Atualiza automaticamente os campos mapeados a partir do PDF.';
         }
         if (!exibir) _limparFeedbackSync();
     }
@@ -350,6 +356,26 @@ ${DOM.lbl('lbl-g3')}: ${DOM.v('jr-embargos-sentenca')}`;
         }
     }
 
+    function _aplicarCamposAI(c) {
+        // 1. Agravante [A], Agravo(s) [A.1], Recurso Denegado [B] e Despacho Denegatório [C]
+        _definirCampoMapeado('jr-ai-agravante', c.agravante);
+        _definirCampoMapeado('jr-ai-fls', c.agravoFls);
+        _definirCampoMapeado('jr-ai-recurso', c.recursoDenegado);
+        _definirCampoMapeado('jr-ai-despacho', c.despachoDenegatorio);
+
+        // 2. Selects condicionais [D] Contraminuta e [E] Contrarrazões ANTES dos subcampos [D.1] e [E.1]
+        _definirCampoMapeado('jr-ai-contraminuta', c.contraminutaParte ?? '0', c.contraminutaParte !== null);
+        _definirCampoMapeado('jr-ai-contrarraz', c.contrarrazoesParte ?? '0', c.contrarrazoesParte !== null);
+        processarCondicionais();
+
+        if (c.contraminutaParte && c.contraminutaParte !== '0') {
+            _definirCampoMapeado('jr-ai-contraminuta-fls', c.contraminutaFls);
+        }
+        if (c.contrarrazoesParte && c.contrarrazoesParte !== '0') {
+            _definirCampoMapeado('jr-ai-contrarraz-fls', c.contrarrazoesFls);
+        }
+    }
+
     async function sincronizarComPecasGerais() {
         const modoAtual = document.getElementById('jr-relatorio-form')?.getAttribute('data-active-mode');
         const coletor = _obterColetorModo(modoAtual);
@@ -381,7 +407,8 @@ ${DOM.lbl('lbl-g3')}: ${DOM.v('jr-embargos-sentenca')}`;
 
             const c = res.campos || {};
             if (modoAtual === 'ED') _aplicarCamposED(c);
-            else _aplicarCamposRO(c);
+            else if (modoAtual === 'AI') _aplicarCamposAI(c);
+            else if (modoAtual === 'RO') _aplicarCamposRO(c);
 
             generatePreview();
             salvarDados();

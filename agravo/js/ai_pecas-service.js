@@ -1,5 +1,5 @@
 /* ================================================
-   ai_pecas-service.js — v1.4.0 (Agravo de Instrumento)
+   ai_pecas-service.js — v1.5.0 (Agravo de Instrumento)
    Serviço Puro de Domínio para Peças e Marcos de Extração (SSOT)
    Sem dependência de DOM ou Storage.
    ================================================ */
@@ -22,6 +22,9 @@ window.JurisPecas = (function () {
         contrarrazoes_re2: 'Contraminuta (Ré 2)',
         inicial: 'Recurso Ordinário Trancado',
         agravo_peticao_trancado: 'Agravo de Petição Trancado',
+        contrarrazoes_recurso_autora: 'Contrarrazões ao Recurso Principal (Autora)',
+        contrarrazoes_recurso_re: 'Contrarrazões ao Recurso Principal (Ré 1)',
+        contrarrazoes_recurso_re2: 'Contrarrazões ao Recurso Principal (Ré 2)',
         embargos_declaracao: 'Embargos de Declaração',
         certidao_intimacao: 'Certidão de Intimação / Publicação',
         guia_preparo: 'Guia de Preparo (Custas / Depósito / GFIP)',
@@ -54,7 +57,10 @@ window.JurisPecas = (function () {
         'contrarrazoes_autora',
         'contrarrazoes_re',
         'contrarrazoes_re2',
-        'contraminuta_agravo'
+        'contraminuta_agravo',
+        'contrarrazoes_recurso_autora',
+        'contrarrazoes_recurso_re',
+        'contrarrazoes_recurso_re2'
     ]);
 
     function resolverNome(docTipo, docLabel = null) {
@@ -394,7 +400,10 @@ window.JurisPecas = (function () {
         contrarrazoes_re2:        Object.freeze({ docLabel: 'Contraminuta ao Agravo',               fase: 1, poloSugerido: 'Agravado',            isPoloAmbiguo: false, abrirEtapaPolo: true }),
         contraminuta_agravo:      Object.freeze({ docLabel: 'Contraminuta ao Agravo',               fase: 1, poloSugerido: 'Agravado',            isPoloAmbiguo: false, abrirEtapaPolo: true }),
         inicial:                  Object.freeze({ docLabel: 'Recurso Ordinário (Trancado)',         fase: 2, poloSugerido: 'Agravante',           isPoloAmbiguo: false, abrirEtapaPolo: true }),
-        agravo_peticao_trancado:  Object.freeze({ docLabel: 'Agravo de Petição (Trancado)',         fase: 2, poloSugerido: 'Agravante',           isPoloAmbiguo: false, abrirEtapaPolo: true }),
+        agravo_peticao_trancado:      Object.freeze({ docLabel: 'Agravo de Petição (Trancado)',         fase: 2, poloSugerido: 'Agravante',                isPoloAmbiguo: false, abrirEtapaPolo: true }),
+        contrarrazoes_recurso_autora: Object.freeze({ docLabel: 'Prova Documental Genérica',            fase: 4, poloSugerido: 'Parte Autora / Agravante', isPoloAmbiguo: false, abrirEtapaPolo: true, nomeManualSugerido: 'Contrarrazões ao Recurso Principal' }),
+        contrarrazoes_recurso_re:     Object.freeze({ docLabel: 'Prova Documental Genérica',            fase: 4, poloSugerido: 'Parte Ré / Agravada',      isPoloAmbiguo: false, abrirEtapaPolo: true, nomeManualSugerido: 'Contrarrazões ao Recurso Principal' }),
+        contrarrazoes_recurso_re2:    Object.freeze({ docLabel: 'Prova Documental Genérica',            fase: 4, poloSugerido: 'Parte Ré / Agravada',      isPoloAmbiguo: false, abrirEtapaPolo: true, nomeManualSugerido: 'Contrarrazões ao Recurso Principal' }),
         agravo_peticao_exequente: Object.freeze({ docLabel: 'Agravo de Petição (Trancado)',         fase: 2, poloSugerido: 'Agravante',           isPoloAmbiguo: false, abrirEtapaPolo: true }),
         agravo_peticao_executada: Object.freeze({ docLabel: 'Agravo de Petição (Trancado)',         fase: 2, poloSugerido: 'Agravante',           isPoloAmbiguo: false, abrirEtapaPolo: true }),
         agravo_peticao_terceiro:  Object.freeze({ docLabel: 'Agravo de Petição (Trancado)',         fase: 2, poloSugerido: null,                  isPoloAmbiguo: true,  abrirEtapaPolo: true, exigirTerceiroHint: true }),
@@ -514,12 +523,18 @@ window.JurisPecas = (function () {
             extratorDocTipo, extratorDocLabel, extratorAmbiguidade
         });
 
-        // 1. Contraminuta / Contrarrazões (sempre antes de Agravo e Recurso)
-        if (/\bCONTRAMINUTA\b|\bCONTRA[\s-]*MINUTA\b|\bCONTRARRAZOES\b|\bCONTRA[\s-]*RAZOES\b/.test(norm)) {
+        // 1. Contraminuta ao Agravo e Contrarrazões ao Recurso Principal (sempre antes de Agravo e Recurso)
+        if (/\bCONTRAMINUTA\b|\bCONTRA[\s-]*MINUTA\b/.test(norm)) {
             const p = _detectarPoloLivre(norm);
             const mapa = { autora: 'contrarrazões_autora', re: 'contrarrazões_re', re2: 'contrarrazões_re2' };
             const dt = p && mapa[p.chave] ? mapa[p.chave] : null;
             return res('Contraminuta ao Agravo', 1, 'Agravado', false, dt, null, dt ? null : 'contraminuta');
+        }
+        if (/\bCONTRARRAZOES\b|\bCONTRA[\s-]*RAZOES\b/.test(norm)) {
+            const p = _detectarPoloLivre(norm);
+            const mapa = { autora: 'contrarrazoes_recurso_autora', re: 'contrarrazoes_recurso_re', re2: 'contrarrazoes_recurso_re2' };
+            const dt = p && mapa[p.chave] ? mapa[p.chave] : null;
+            return res('Prova Documental Genérica', 4, p?.poloFlex || null, !p?.poloFlex, dt, null, dt ? null : 'contrarrazoes_recurso', 'Contrarrazões ao Recurso Principal');
         }
 
         // 2. Decisões de Admissibilidade, Denegatória, Monocrática e Acórdão (antes de RO/AP para blindar "Despacho Denegatório de RO")
