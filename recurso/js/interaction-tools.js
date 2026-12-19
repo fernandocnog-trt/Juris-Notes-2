@@ -3159,7 +3159,7 @@ async function _abrirModalGeradorContextoImpl() {
 
             extraidos.forEach(item => {
                 const bloco = `\n${item.envelopado}\n`;
-                if (item.categoria === 'decisao') sentencaXML += bloco;
+                if (item.categoria === 'decisao' || item.categoria === 'decisao_embargos') sentencaXML += bloco;
                 else if (item.categoria === 'recurso') recursoXML += bloco;
                 else outrasXML += bloco; // 'resposta' (contrarrazões/contraminuta) e 'outra' (inicial/contestação/custom_*)
             });

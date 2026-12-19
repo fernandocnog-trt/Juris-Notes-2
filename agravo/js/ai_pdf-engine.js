@@ -192,6 +192,142 @@ window.PdfEngine = (function () {
         }
     }
 
+    function _formatarNomeProprioPtBr(nomeBruto) {
+        if (!nomeBruto || typeof nomeBruto !== 'string') return '';
+        const preposicoes = new Set(['da', 'de', 'do', 'das', 'dos', 'e']);
+        return nomeBruto
+            .trim()
+            .replace(/\s+/g, ' ')
+            .toLowerCase()
+            .split(' ')
+            .map((palavra, idx) => (idx > 0 && preposicoes.has(palavra))
+                ? palavra
+                : (palavra.charAt(0).toUpperCase() + palavra.slice(1)))
+            .join(' ');
+    }
+
+    /**
+     * Reutiliza _normalizarTextContentParaLeitura (mesma engine da TextLayer) para obter linhas
+     * horizontais ordenadas, sem duplicatas de faux-bold e sem mistura com carimbos verticais laterais.
+     */
+    function _extrairLinhasHorizontaisNormalizadas(textContent, viewport) {
+        const normalizado = _normalizarTextContentParaLeitura(textContent, viewport);
+        const linhas = [];
+        let linhaAtual = '';
+
+        for (const item of (normalizado?.items || [])) {
+            if (!item || typeof item.str !== 'string' || !Array.isArray(item.transform)) continue;
+            const m = _multiplicarMatriz2D(viewport.transform, item.transform);
+            const isHorizontal = Math.abs(m[0]) >= Math.abs(m[1]) && m[0] >= 0;
+            if (!isHorizontal) continue;
+
+            linhaAtual += item.str;
+            if (item.hasEOL) {
+                const limpa = linhaAtual.replace(/\s+/g, ' ').trim();
+                if (limpa) linhas.push(limpa);
+                linhaAtual = '';
+            }
+        }
+        const restante = linhaAtual.replace(/\s+/g, ' ').trim();
+        if (restante) linhas.push(restante);
+        return linhas;
+    }
+
+    /**
+     * Extrai Vara de Origem (cabeçalho PJe acima do CNJ) e Nome do(a) Magistrado(a) (rodapé de assinatura)
+     * da primeira página da Sentença (com fallback na última página para a assinatura).
+     */
+    async function extrairDadosCabecalhoSentenca(pageInicio, pageFim = null) {
+        if (!_pdfDoc || !Number.isInteger(pageInicio) || pageInicio < 1 || pageInicio > _pdfDoc.numPages) {
+            return { magistrado: null, vara: null, pjeId: null, flsNum: null };
+        }
+
+        // Cobre "por NOME, em DD/MM/AAAA", "por NOME, DD/MM/AAAA" e "por NOME em DD/MM/AAAA"
+        const REGEX_ASSINATURA_MAGISTRADO = /(?:Documento\s+assinado\s+eletronicamente\s+por|Assinado\s+(?:digitalmente|eletronicamente)\s+por)\s+([^,
+]+?)\s*(?:,\s*(?:em\s+)?|\s+em\s+)\d{1,2}\/\d{2}\/\d{4}/i;
+        const REGEX_LINHA_PJE = /PJE\s*[-–]\s*PROCESSO\s+JUDICIAL\s+ELETR[ÔO]NICO/i;
+        const REGEX_LINHA_CNJ = /\b\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}\b/;
+        const REGEX_VARA_FALLBACK = /(?:\d+[ªº°]?\s*)?(?:VARA\s+DO\s+TRABALHO\s+DE|POSTO\s+AVAN[ÇC]ADO(?:\s+DA\s+JUSTI[ÇC]A\s+DO\s+TRABALHO)?\s+DE)\s+[^,
+]+/i;
+
+        let magistrado = null;
+        let vara = null;
+        let metaInicio = { pjeId: null, flsNum: null };
+
+        let page = null;
+        try {
+            page = await _pdfDoc.getPage(pageInicio);
+            const viewport = page.getViewport({ scale: 1.0 });
+            const textContent = await page.getTextContent();
+            metaInicio = await extrairMetadadosDaPagina(pageInicio, textContent);
+
+            const linhas = _extrairLinhasHorizontaisNormalizadas(textContent, viewport);
+            const textoUnificado = linhas.join('
+');
+
+            // 1. Vara de Origem: bloco entre "PJE - PROCESSO JUDICIAL ELETRÔNICO" e a linha do CNJ
+            const idxPje = linhas.findIndex(l => REGEX_LINHA_PJE.test(l));
+            if (idxPje !== -1) {
+                const idxCnj = linhas.findIndex((l, idx) => idx > idxPje && idx <= idxPje + 6 && REGEX_LINHA_CNJ.test(l));
+                if (idxCnj > idxPje + 1) {
+                    const trechoVara = linhas
+                        .slice(idxPje + 1, idxCnj)
+                        .map(l => l.replace(/\bfls\.?\s*:\s*\d+\b/gi, '').trim())
+                        .filter(Boolean)
+                        .join(' ')
+                        .replace(/\s+/g, ' ')
+                        .trim();
+                    if (trechoVara) vara = trechoVara;
+                }
+            }
+            if (!vara) {
+                const matchVara = linhas.slice(0, 18).join('
+').match(REGEX_VARA_FALLBACK);
+                if (matchVara) vara = matchVara[0].replace(/\bfls\.?\s*:\s*\d+\b/gi, '').trim();
+            }
+
+            // 2. Magistrado(a): rodapé da 1ª página
+            const matchMag = textoUnificado.match(REGEX_ASSINATURA_MAGISTRADO);
+            if (matchMag && matchMag[1]) {
+                magistrado = _formatarNomeProprioPtBr(matchMag[1]);
+            }
+        } catch (err) {
+            console.warn('[PdfEngine] Falha ao extrair cabeçalho/rodapé da sentença:', err);
+        } finally {
+            if (page && typeof page.cleanup === 'function') {
+                try { page.cleanup(); } catch (_) {}
+            }
+        }
+
+        // Fallback: busca a assinatura na última página da Sentença caso a 1ª página esteja sem rodapé
+        if (!magistrado && Number.isInteger(pageFim) && pageFim !== pageInicio && pageFim >= 1 && pageFim <= _pdfDoc.numPages) {
+            let pageFinal = null;
+            try {
+                pageFinal = await _pdfDoc.getPage(pageFim);
+                const viewportFim = pageFinal.getViewport({ scale: 1.0 });
+                const tcFim = await pageFinal.getTextContent();
+                const textoFim = _extrairLinhasHorizontaisNormalizadas(tcFim, viewportFim).join('
+');
+                const matchMagFim = textoFim.match(REGEX_ASSINATURA_MAGISTRADO);
+                if (matchMagFim && matchMagFim[1]) {
+                    magistrado = _formatarNomeProprioPtBr(matchMagFim[1]);
+                }
+            } catch (_) {
+            } finally {
+                if (pageFinal && typeof pageFinal.cleanup === 'function') {
+                    try { pageFinal.cleanup(); } catch (_) {}
+                }
+            }
+        }
+
+        return {
+            magistrado,
+            vara,
+            pjeId: metaInicio.pjeId,
+            flsNum: metaInicio.flsNum
+        };
+    }
+
     const _footerBoundaryCache = new Map();
 
     /**
@@ -1669,6 +1805,7 @@ window.PdfEngine = (function () {
         obterRotuloPagina,
         getDisplayLabel,
         extrairMetadadosDaPagina,
+        extrairDadosCabecalhoSentenca,
         extrairTextoPorRegiao,
         obterLimiteRodape,
         resolverPagina,

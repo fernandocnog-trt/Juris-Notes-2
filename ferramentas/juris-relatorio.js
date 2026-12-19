@@ -127,9 +127,261 @@ ${DOM.lbl('lbl-g3')}: ${DOM.v('jr-embargos-sentenca')}`;
         }
     };
 
+    const MAX_PROCESS_DRAFTS = 30;
+    const DRAFT_INDEX_KEY = 'juris_relatorio_draft_index';
+    let _sincronizando = false;
+    let _snapshotPreSync = null;
+
     function getNamespaceKey() {
         const moduloAtivo = getCurrentModule();
-        return `juris_relatorio_draft_${moduloAtivo}`;
+        const procCurto = (typeof window.getNumeroProcessoCurto === 'function' && window.getNumeroProcessoCurto())
+            || (typeof window.BackupManager?.getProcessoId === 'function' && window.BackupManager.getProcessoId())
+            || '';
+        const sufixo = procCurto ? `_${String(procCurto).replace(/[^a-zA-Z0-9_-]/g, '_')}` : '';
+        return `juris_relatorio_draft_${moduloAtivo}${sufixo}`;
+    }
+
+    function _registrarUsoChaveDraft(chave) {
+        try {
+            const lista = JSON.parse(localStorage.getItem(DRAFT_INDEX_KEY) || '[]');
+            const filtrada = Array.isArray(lista) ? lista.filter(k => k !== chave) : [];
+            filtrada.push(chave);
+            while (filtrada.length > MAX_PROCESS_DRAFTS) {
+                const maisAntiga = filtrada.shift();
+                if (maisAntiga) localStorage.removeItem(maisAntiga);
+            }
+            localStorage.setItem(DRAFT_INDEX_KEY, JSON.stringify(filtrada));
+        } catch (_) {}
+    }
+
+    function _temBridgeRO() {
+        return typeof window.JurisRelatorioBridge?.coletarDadosRO === 'function';
+    }
+
+    function _limparFeedbackSync() {
+        const box = document.getElementById('jr-sync-feedback');
+        if (!box) return;
+        box.hidden = true;
+        box.className = 'jr-sync-feedback';
+        box.replaceChildren();
+    }
+
+    function _capturarSnapshotFormulario() {
+        const snap = {};
+        document.querySelectorAll('#jr-relatorio-form input:not(:disabled), #jr-relatorio-form select:not(:disabled)').forEach(el => {
+            if (el.type === 'radio') {
+                if (el.checked) snap[el.name] = el.value;
+            } else if (el.id) {
+                snap[el.id] = el.value;
+            }
+        });
+        return snap;
+    }
+
+    function _restaurarSnapshotPreSync() {
+        if (!_snapshotPreSync) return;
+        const snap = _snapshotPreSync;
+        _snapshotPreSync = null;
+
+        // 1. Restaura selects condicionais primeiro para reabrir blocos ocultados antes de preencher filhos
+        ['jr-embargos', 'jr-contrarrazoes'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el && snap[id] !== undefined) el.value = snap[id];
+        });
+        processarCondicionais();
+
+        // 2. Restaura todos os demais valores
+        Object.entries(snap).forEach(([key, val]) => {
+            if (key === 'jr_tipo' || key === 'jr-embargos' || key === 'jr-contrarrazoes') return;
+            const el = document.getElementById(key);
+            if (el) el.value = val;
+        });
+
+        processarCondicionais();
+        salvarDados();
+        _limparFeedbackSync();
+        if (typeof window.exibirToast === 'function') {
+            window.exibirToast('Campos restaurados ao estado anterior à sincronização.', 'info');
+        }
+    }
+
+    function _renderizarFeedbackSync(tipo, titulo, pendencias = [], permitirDesfazer = false) {
+        const box = document.getElementById('jr-sync-feedback');
+        if (!box) return;
+
+        box.replaceChildren();
+        box.className = `jr-sync-feedback jr-sync-feedback--${tipo}`;
+
+        const frag = document.createDocumentFragment();
+        const header = document.createElement('div');
+        header.className = 'jr-sync-feedback__header';
+
+        const titleEl = document.createElement('div');
+        titleEl.className = 'jr-sync-feedback__title';
+        titleEl.textContent = titulo;
+        header.appendChild(titleEl);
+
+        if (permitirDesfazer && _snapshotPreSync) {
+            const btnUndo = document.createElement('button');
+            btnUndo.type = 'button';
+            btnUndo.className = 'jr-sync-undo-btn';
+            btnUndo.textContent = '↶ Desfazer';
+            btnUndo.title = 'Restaurar os valores anteriores do formulário';
+            btnUndo.addEventListener('click', _restaurarSnapshotPreSync);
+            header.appendChild(btnUndo);
+        }
+        frag.appendChild(header);
+
+        if (Array.isArray(pendencias) && pendencias.length > 0) {
+            const ul = document.createElement('ul');
+            pendencias.forEach(item => {
+                const texto = typeof item === 'string' ? item : item?.texto;
+                if (!texto) return;
+
+                const li = document.createElement('li');
+                const span = document.createElement('span');
+                span.textContent = texto;
+                li.appendChild(span);
+
+                if (item && Number.isInteger(item.paginaAlvo) && typeof window.JurisRelatorioBridge?.irParaPaginaPdf === 'function') {
+                    const chip = document.createElement('button');
+                    chip.type = 'button';
+                    chip.className = 'jr-sync-jump-chip';
+                    chip.textContent = item.rotuloAcao || `Ir p/ pág. ${item.paginaAlvo}`;
+                    chip.addEventListener('click', () => {
+                        fecharModal();
+                        window.JurisRelatorioBridge.irParaPaginaPdf(item.paginaAlvo);
+                    });
+                    li.appendChild(chip);
+                }
+                ul.appendChild(li);
+            });
+            frag.appendChild(ul);
+        }
+
+        box.appendChild(frag);
+        box.hidden = false;
+    }
+
+    function _definirCampoMapeado(id, valor, destacar = true) {
+        const el = document.getElementById(id);
+        if (!el) return;
+
+        if (valor === null || valor === undefined || valor === '') {
+            if (el.tagName === 'SELECT') el.selectedIndex = 0;
+            else el.value = '';
+            return;
+        }
+
+        el.value = valor;
+        if (destacar) {
+            el.classList.remove('jr-field-synced');
+            void el.offsetWidth;
+            el.classList.add('jr-field-synced');
+            setTimeout(() => el.classList.remove('jr-field-synced'), 1600);
+        }
+    }
+
+    function _atualizarVisibilidadeSyncBar() {
+        const syncBar = document.getElementById('jr-sync-bar');
+        if (!syncBar) return;
+        const modoAtual = document.getElementById('jr-relatorio-form')?.getAttribute('data-active-mode');
+        const exibir = modoAtual === 'RO' && _temBridgeRO();
+        syncBar.style.display = exibir ? 'block' : 'none';
+        if (!exibir) _limparFeedbackSync();
+    }
+
+    async function sincronizarComPecasGerais() {
+        if (_sincronizando || !_temBridgeRO()) return;
+
+        const modoAtual = document.getElementById('jr-relatorio-form')?.getAttribute('data-active-mode');
+        if (modoAtual !== 'RO') return;
+
+        const btn = document.getElementById('jr-btn-sincronizar-pecas');
+        const btnText = btn?.querySelector('.jr-btn-sync__text');
+        _sincronizando = true;
+
+        if (btn) {
+            btn.disabled = true;
+            btn.classList.add('is-loading');
+        }
+        if (btnText) btnText.textContent = 'Analisando PDF...';
+
+        try {
+            const res = await window.JurisRelatorioBridge.coletarDadosRO();
+            if (!res || !res.ok) {
+                const avisos = res?.pendencias || [{ texto: 'Não foi possível coletar os dados do processo.' }];
+                _renderizarFeedbackSync('error', 'Não foi possível sincronizar:', avisos, false);
+                if (typeof window.exibirToast === 'function') {
+                    window.exibirToast(typeof avisos[0] === 'string' ? avisos[0] : avisos[0].texto, 'aviso');
+                }
+                return;
+            }
+
+            // Captura snapshot antes da sobrescrita total dos campos mapeados (permite 1-click Undo)
+            _snapshotPreSync = _capturarSnapshotFormulario();
+
+            const c = res.campos || {};
+
+            // 1. Campos de cabeçalho e Sentença (sobrescrita determinística; campos manuais [B] e [E] permanecem intactos)
+            _definirCampoMapeado('jr-magistrado', c.magistrado);
+            _definirCampoMapeado('jr-vara', c.vara);
+            _definirCampoMapeado('jr-sentenca', c.sentenca);
+
+            // 2. Recurso Ordinário [F] e [F.1]
+            _definirCampoMapeado('jr-recurso', c.recursoParte);
+            _definirCampoMapeado('jr-recurso-fls', c.recursoFls);
+
+            // 3. Selects condicionais [G] e [H] ANTES dos subcampos:
+            //    Nota: quando o valor vai para '0', DOM.show(false) oculta e limpa automaticamente
+            //    os subcampos filhos (inclusive #jr-embargos-resultado). Quando permanece != '0',
+            //    #jr-embargos-resultado (manual) é preservado.
+            _definirCampoMapeado('jr-embargos', c.embargosParte ?? '0', c.embargosParte !== null);
+            _definirCampoMapeado('jr-contrarrazoes', c.contrarrazoesParte ?? '0', c.contrarrazoesParte !== null);
+            processarCondicionais();
+
+            if (c.embargosParte && c.embargosParte !== '0') {
+                _definirCampoMapeado('jr-embargos-fls', c.embargosFls);
+                _definirCampoMapeado('jr-embargos-sentenca', c.embargosSentenca);
+            }
+            if (c.contrarrazoesParte && c.contrarrazoesParte !== '0') {
+                _definirCampoMapeado('jr-contrarrazoes-fls', c.contrarrazoesFls);
+            }
+
+            generatePreview();
+            salvarDados();
+
+            const temPendencias = Array.isArray(res.pendencias) && res.pendencias.length > 0;
+            const qtdAtualizados = res.resumoPreenchidos?.length || 0;
+            const resumoTxt = qtdAtualizados > 0
+                ? `Campos sincronizados (${res.resumoPreenchidos.join(', ')}).`
+                : 'Nenhum campo mapeado pôde ser preenchido automaticamente.';
+
+            _renderizarFeedbackSync(
+                temPendencias ? 'warning' : 'success',
+                temPendencias ? `${resumoTxt} Pendências:` : resumoTxt,
+                res.pendencias,
+                true
+            );
+
+            if (typeof window.exibirToast === 'function') {
+                window.exibirToast(
+                    temPendencias ? 'Relatório atualizado com pendências — verifique os avisos.' : 'Juris Relatório atualizado com sucesso!',
+                    temPendencias ? 'info' : 'sucesso'
+                );
+            }
+        } catch (err) {
+            console.error('[JurisRelatorio] Erro ao sincronizar com Peças Gerais:', err);
+            _renderizarFeedbackSync('error', 'Erro ao ler dados do PDF.', [{ texto: 'Verifique se o PDF está íntegro e tente novamente.' }], false);
+            if (typeof window.exibirToast === 'function') window.exibirToast('Erro ao sincronizar dados do processo.', 'erro');
+        } finally {
+            _sincronizando = false;
+            if (btn) {
+                btn.disabled = false;
+                btn.classList.remove('is-loading');
+            }
+            if (btnText) btnText.textContent = 'Atualizar com Peças Gerais';
+        }
     }
 
     function initEvents() {
@@ -150,6 +402,7 @@ ${DOM.lbl('lbl-g3')}: ${DOM.v('jr-embargos-sentenca')}`;
         document.getElementById('jr-btn-fechar').addEventListener('click', fecharModal);
         document.getElementById('jr-btn-limpar')?.addEventListener('click', limparFormulario);
         document.getElementById('jr-btn-copiar').addEventListener('click', copiarTexto);
+        document.getElementById('jr-btn-sincronizar-pecas')?.addEventListener('click', sincronizarComPecasGerais);
 
         isInitialized = true;
     }
@@ -187,6 +440,7 @@ ${DOM.lbl('lbl-g3')}: ${DOM.v('jr-embargos-sentenca')}`;
         }
 
         processarCondicionais();
+        _atualizarVisibilidadeSyncBar();
     }
 
     function processarCondicionais() {
@@ -217,7 +471,9 @@ ${DOM.lbl('lbl-g3')}: ${DOM.v('jr-embargos-sentenca')}`;
                     data[el.id] = el.value;
                 }
             });
-            localStorage.setItem(getNamespaceKey(), JSON.stringify(data));
+            const chave = getNamespaceKey();
+            localStorage.setItem(chave, JSON.stringify(data));
+            _registrarUsoChaveDraft(chave);
         } catch (e) {
             console.warn("Juris Relatório: Erro ao salvar rascunho.", e);
         }
@@ -264,6 +520,9 @@ ${DOM.lbl('lbl-g3')}: ${DOM.v('jr-embargos-sentenca')}`;
 
     function abrirModal() {
         initEvents();
+        _snapshotPreSync = null;
+        _limparFeedbackSync();
+        document.getElementById('jr-relatorio-form')?.reset();
         document.getElementById('backdrop-juris-relatorio').classList.add('active');
         document.getElementById('modal-juris-relatorio').style.display = 'block';
         carregarDados();
@@ -281,6 +540,9 @@ ${DOM.lbl('lbl-g3')}: ${DOM.v('jr-embargos-sentenca')}`;
         const form = document.getElementById('jr-relatorio-form');
         if (!form) return;
         
+        _snapshotPreSync = null;
+        _limparFeedbackSync();
+
         // Purga os dados salvos em memória
         localStorage.removeItem(getNamespaceKey());
         
