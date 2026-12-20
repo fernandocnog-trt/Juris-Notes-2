@@ -1945,9 +1945,25 @@ window.salvarMarcadorExtracao = function() {
     if (isGeral) {
         continuaEfetiva = Boolean(GeneralPinsManager.salvarMarco(payload));
         GeneralPinsManager.registrarUltimoMarcoSalvo(destinoId, docTipo, docLabel, fronteira, continuaEfetiva);
+
+        // 1. Sincroniza Favoritos ANTES da reconciliação (evita acoplamento circular e duplo paint)
+        const favAuto = window.FavoritosPanelManager?.sincronizarComAlfinete
+            ? window.FavoritosPanelManager.sincronizarComAlfinete(docTipo, {
+                forcarReativacao: true,
+                atualizarUI: false
+            })
+            : null;
+
+        // 2. Reconcilia intervalos e realiza 1 única atualização visual dos FABs + Estrela
         const resultadoCruzamento = window.PecaContextManager
             ? window.PecaContextManager.reconciliarRecursosComAlfinete({ docTipoFoco: docTipo })
             : null;
+
+        // Garante pintura do badge da estrela mesmo se _intervalos não tiver mudado
+        if (favAuto && (favAuto.acao === 'criado' || favAuto.acao === 'atualizado') && !resultadoCruzamento?.atualizouIntervalo) {
+            window.FavoritosPanelManager?.atualizarBotaoEstrela?.();
+        }
+
         cancelarMarcadorExtracao();
 
         if (continuaEfetiva) {
@@ -1957,6 +1973,13 @@ window.salvarMarcadorExtracao = function() {
                 .map(info => `${info.rotulo} (fl. ${info.page})`)
                 .join(', ');
             exibirToast(`Marco de ${fronteira} salvo! Atalho(s) definido(s): ${resumo}.`, 'sucesso');
+        } else if (favAuto && favAuto.acao === 'criado' && favAuto.item) {
+            const avisoOutro = favAuto.alertaManualOutraPagina
+                ? ` (mantido marcador manual "${favAuto.alertaManualOutraPagina.nome}" na fl. ${favAuto.alertaManualOutraPagina.rotulo})`
+                : '';
+            exibirToast(`Marco de ${fronteira} salvo! "${favAuto.item.nome}" (fl. ${favAuto.item.rotulo}) incluído nos Favoritos ⭐${avisoOutro}.`, 'sucesso');
+        } else if (favAuto && favAuto.acao === 'atualizado' && favAuto.item) {
+            exibirToast(`Marco de ${fronteira} salvo! Favorito "${favAuto.item.nome}" atualizado para fl. ${favAuto.item.rotulo} ⭐.`, 'sucesso');
         } else {
             exibirToast(`Marco de ${fronteira}${resolucao.ordemVisual > 1 ? ` (Trecho ${resolucao.ordemVisual})` : ''} salvo em "Peças Gerais"!`, 'sucesso');
         }

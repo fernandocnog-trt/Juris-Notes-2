@@ -329,7 +329,20 @@ window.GeneralPinsManager = (function () {
         delete marco.continua;
         limparSugestaoSeCorresponder(GENERAL_ID, docTipo);
 
-        exibirToast('Continuação encerrada: peça pronta para exportação.', 'sucesso');
+        const favAuto = window.FavoritosPanelManager?.sincronizarComAlfinete
+            ? window.FavoritosPanelManager.sincronizarComAlfinete(docTipo, {
+                forcarReativacao: true,
+                atualizarUI: false
+            })
+            : null;
+
+        const msgToast = (favAuto && favAuto.acao === 'criado' && favAuto.item)
+            ? `Continuação encerrada! "${favAuto.item.nome}" (fl. ${favAuto.item.rotulo}) incluído nos Favoritos ⭐.`
+            : (favAuto && favAuto.acao === 'atualizado' && favAuto.item)
+                ? `Continuação encerrada! Favorito "${favAuto.item.nome}" atualizado para fl. ${favAuto.item.rotulo} ⭐.`
+                : 'Continuação encerrada: peça pronta para exportação.';
+        exibirToast(msgToast, 'sucesso');
+
         atualizarIndicadoresUI();
 
         const modalGeral = document.getElementById('modal-extrator-geral');
@@ -338,7 +351,13 @@ window.GeneralPinsManager = (function () {
         }
         if (window.sincronizarHighlightsGerais) window.sincronizarHighlightsGerais();
         if (window.atualizarStatusBotaoExtrator) window.atualizarStatusBotaoExtrator();
-        if (window.PecaContextManager) window.PecaContextManager.reconciliarRecursosComAlfinete();
+
+        const resRec = window.PecaContextManager
+            ? window.PecaContextManager.reconciliarRecursosComAlfinete({ docTipoFoco: docTipo })
+            : null;
+        if (favAuto && (favAuto.acao === 'criado' || favAuto.acao === 'atualizado') && !resRec?.atualizouIntervalo) {
+            window.FavoritosPanelManager?.atualizarBotaoEstrela?.();
+        }
         if (typeof salvarBackupAutomatico === 'function') salvarBackupAutomatico();
 
         const hubModal = document.getElementById('modal-exportacao-avancada');
@@ -551,12 +570,32 @@ window.GeneralPinsManager = (function () {
                 }
             }
 
-            exibirToast(`Marco de ${fronteiraLabel}${trechoLabel} removido de Peças Gerais.`, 'sucesso');
+            const favSync = window.FavoritosPanelManager?.sincronizarComAlfinete
+                ? window.FavoritosPanelManager.sincronizarComAlfinete(docTipo, {
+                    removerSeAusente: true,
+                    forcarReativacao: false,
+                    atualizarUI: false
+                })
+                : null;
+
+            const sufixoFav = (favSync && favSync.acao === 'removido')
+                ? ' Marcador automático removido dos Favoritos.'
+                : (favSync && favSync.acao === 'atualizado' && favSync.item)
+                    ? ` Favorito atualizado para fl. ${favSync.item.rotulo}.`
+                    : '';
+
+            exibirToast(`Marco de ${fronteiraLabel}${trechoLabel} removido de Peças Gerais.${sufixoFav}`, 'sucesso');
             atualizarIndicadoresUI();
             renderizarListaModal({ preservarSelecao: true });
             if (window.sincronizarHighlightsGerais) window.sincronizarHighlightsGerais();
             if (window.atualizarStatusBotaoExtrator) window.atualizarStatusBotaoExtrator();
-            if (window.PecaContextManager) window.PecaContextManager.reconciliarRecursosComAlfinete();
+
+            const resRecDel = window.PecaContextManager
+                ? window.PecaContextManager.reconciliarRecursosComAlfinete()
+                : null;
+            if (favSync && ['removido', 'desvinculado', 'atualizado'].includes(favSync.acao) && !resRecDel?.atualizouIntervalo) {
+                window.FavoritosPanelManager?.atualizarBotaoEstrela?.();
+            }
             if (typeof salvarBackupAutomatico === 'function') salvarBackupAutomatico();
 
             const hubModal = document.getElementById('modal-exportacao-avancada');

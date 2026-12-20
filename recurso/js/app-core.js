@@ -1572,6 +1572,10 @@ window.FavoritosPanelManager = (function () {
     let _armingDeleteTimer = null;
     let _trashSvgProto = null;
     let _checkSvgProto = null;
+    let _editingId = null;
+    let _autoDescartados = new Set();
+    let _editSvgProto = null;
+    let _cancelSvgProto = null;
 
     function _gerarId() {
         return 'fav-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
@@ -1681,6 +1685,60 @@ window.FavoritosPanelManager = (function () {
         return _checkSvgProto.cloneNode(true);
     }
 
+    function _criarIconeEditarSvg() {
+        if (!_editSvgProto) {
+            const svg = document.createElementNS(SVG_NS, 'svg');
+            svg.setAttribute('viewBox', '0 0 24 24');
+            svg.setAttribute('width', '14');
+            svg.setAttribute('height', '14');
+            svg.setAttribute('fill', 'none');
+            svg.setAttribute('stroke', 'currentColor');
+            svg.setAttribute('stroke-width', '2');
+            svg.setAttribute('stroke-linecap', 'round');
+            svg.setAttribute('stroke-linejoin', 'round');
+            svg.setAttribute('aria-hidden', 'true');
+
+            const p1 = document.createElementNS(SVG_NS, 'path');
+            p1.setAttribute('d', 'M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7');
+            svg.appendChild(p1);
+
+            const p2 = document.createElementNS(SVG_NS, 'path');
+            p2.setAttribute('d', 'M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z');
+            svg.appendChild(p2);
+
+            _editSvgProto = svg;
+        }
+        return _editSvgProto.cloneNode(true);
+    }
+
+    function _criarIconeCancelarSvg() {
+        if (!_cancelSvgProto) {
+            const svg = document.createElementNS(SVG_NS, 'svg');
+            svg.setAttribute('viewBox', '0 0 24 24');
+            svg.setAttribute('width', '14');
+            svg.setAttribute('height', '14');
+            svg.setAttribute('fill', 'none');
+            svg.setAttribute('stroke', 'currentColor');
+            svg.setAttribute('stroke-width', '2.2');
+            svg.setAttribute('stroke-linecap', 'round');
+            svg.setAttribute('stroke-linejoin', 'round');
+            svg.setAttribute('aria-hidden', 'true');
+
+            const l1 = document.createElementNS(SVG_NS, 'line');
+            l1.setAttribute('x1', '18'); l1.setAttribute('y1', '6');
+            l1.setAttribute('x2', '6');  l1.setAttribute('y2', '18');
+            svg.appendChild(l1);
+
+            const l2 = document.createElementNS(SVG_NS, 'line');
+            l2.setAttribute('x1', '6');  l2.setAttribute('y1', '6');
+            l2.setAttribute('x2', '18'); l2.setAttribute('y2', '18');
+            svg.appendChild(l2);
+
+            _cancelSvgProto = svg;
+        }
+        return _cancelSvgProto.cloneNode(true);
+    }
+
     function _sanitizarItem(raw) {
         if (!raw || typeof raw !== 'object') return null;
         const page = Number.isInteger(raw.page) ? raw.page : parseInt(raw.page, 10);
@@ -1697,7 +1755,13 @@ window.FavoritosPanelManager = (function () {
             ? raw.criadoEm
             : Date.now();
 
-        return { id, nome, page, rotulo, criadoEm };
+        const origem = (raw.origem === 'alfinete') ? 'alfinete' : 'manual';
+        const autoDocTipo = (typeof raw.autoDocTipo === 'string' && raw.autoDocTipo.trim())
+            ? raw.autoDocTipo.trim()
+            : null;
+        const editadoManualmente = Boolean(raw.editadoManualmente);
+
+        return { id, nome, page, rotulo, criadoEm, origem, autoDocTipo, editadoManualmente };
     }
 
     function _itemCorrespondeBusca(item, termoNorm) {
@@ -1883,6 +1947,14 @@ window.FavoritosPanelManager = (function () {
                 } else if (action === 'jump') {
                     const id = btn.dataset.favId || btn.closest('[data-fav-id]')?.dataset.favId;
                     if (id) navegarPara(id);
+                } else if (action === 'edit') {
+                    const id = btn.dataset.favId || btn.closest('[data-fav-id]')?.dataset.favId;
+                    if (id) iniciarEdicao(id);
+                } else if (action === 'save-edit') {
+                    const id = btn.dataset.favId || btn.closest('[data-fav-id]')?.dataset.favId;
+                    if (id) confirmarEdicao(id);
+                } else if (action === 'cancel-edit') {
+                    cancelarEdicao(true);
                 }
             });
 
@@ -2047,6 +2119,7 @@ window.FavoritosPanelManager = (function () {
 
         document.removeEventListener('keydown', _handleDocumentEscape, true);
         _limparConfirmacaoExclusao();
+        _editingId = null;
 
         if (_barraInclusaoAberta) {
             fecharBarraInclusao(false);
@@ -2093,6 +2166,10 @@ window.FavoritosPanelManager = (function () {
     }
 
     function tratarEscape() {
+        if (_editingId) {
+            cancelarEdicao(true);
+            return;
+        }
         if (_armingDeleteId) {
             _limparConfirmacaoExclusao();
             return;
@@ -2133,6 +2210,10 @@ window.FavoritosPanelManager = (function () {
         }
 
         _limparConfirmacaoExclusao();
+        if (_editingId) {
+            _editingId = null;
+            renderizarLista();
+        }
 
         const rotulo = _obterRotuloPagina(page);
         _paginaPendente = page;
@@ -2210,7 +2291,10 @@ window.FavoritosPanelManager = (function () {
             nome,
             page,
             rotulo,
-            criadoEm: Date.now()
+            criadoEm: Date.now(),
+            origem: 'manual',
+            autoDocTipo: null,
+            editadoManualmente: false
         };
 
         _items.push(novoItem);
@@ -2293,6 +2377,8 @@ window.FavoritosPanelManager = (function () {
         if (idx === -1) return;
 
         const [removido] = _items.splice(idx, 1);
+        if (removido.autoDocTipo) _autoDescartados.add(removido.autoDocTipo);
+        if (_editingId === id) _editingId = null;
         renderizarLista();
         const resRec = window.PecaContextManager?.reconciliarRecursosComAlfinete?.({ permitirPreencherAtalho: false });
         if (!resRec?.atualizouIntervalo) {
@@ -2343,6 +2429,7 @@ window.FavoritosPanelManager = (function () {
 
     function filtrar(val = '') {
         _limparConfirmacaoExclusao();
+        _editingId = null;
         _termoBusca = String(val ?? '');
 
         const searchInput = document.getElementById('favoritos-search-input');
@@ -2360,6 +2447,7 @@ window.FavoritosPanelManager = (function () {
 
     function limparBusca() {
         _limparConfirmacaoExclusao();
+        _editingId = null;
         _termoBusca = '';
         const searchInput = document.getElementById('favoritos-search-input');
         const btnLimpar = document.getElementById('btn-fav-limpar-busca');
@@ -2373,6 +2461,232 @@ window.FavoritosPanelManager = (function () {
         if (btnLimpar) btnLimpar.hidden = true;
 
         renderizarLista();
+    }
+
+    function iniciarEdicao(id) {
+        const item = _items.find(it => it.id === id);
+        if (!item) return;
+
+        _limparConfirmacaoExclusao();
+        if (_barraInclusaoAberta) fecharBarraInclusao(false);
+        _editingId = id;
+        renderizarLista();
+
+        requestAnimationFrame(() => {
+            if (!_aberto || _editingId !== id) return;
+            const itemEl = _obterItemElementoPorId(id);
+            const input = itemEl ? itemEl.querySelector('.favoritos-item__edit-input') : null;
+            if (input) {
+                input.focus({ preventScroll: true });
+                const fim = input.value.length;
+                input.setSelectionRange(fim, fim);
+            }
+        });
+    }
+
+    function cancelarEdicao(focarItem = false) {
+        if (!_editingId) return;
+        const idAnterior = _editingId;
+        _editingId = null;
+        renderizarLista();
+
+        if (focarItem && _aberto) {
+            const itemEl = _obterItemElementoPorId(idAnterior);
+            const alvoFoco = itemEl?.querySelector('button[data-action="edit"]')
+                || document.getElementById('favoritos-search-input');
+            alvoFoco?.focus({ preventScroll: true });
+        }
+    }
+
+    async function confirmarEdicao(id) {
+        const item = _items.find(it => it.id === id);
+        if (!item) {
+            cancelarEdicao(false);
+            return;
+        }
+
+        const itemEl = _obterItemElementoPorId(id);
+        const input = itemEl ? itemEl.querySelector('.favoritos-item__edit-input') : null;
+        const novoNome = input ? input.value.trim().slice(0, MAX_NOME_LEN) : '';
+
+        if (!novoNome) {
+            if (typeof exibirToast === 'function') exibirToast('O nome do marcador não pode ficar vazio.', 'aviso');
+            if (input) input.focus({ preventScroll: true });
+            return;
+        }
+
+        const mudou = novoNome !== item.nome;
+        item.nome = novoNome;
+        if (mudou) item.editadoManualmente = true;
+
+        _editingId = null;
+        renderizarLista();
+
+        if (mudou) {
+            const resRec = window.PecaContextManager?.reconciliarRecursosComAlfinete?.({ permitirPreencherAtalho: false });
+            if (!resRec?.atualizouIntervalo) atualizarBotaoEstrela();
+            if (typeof exibirToast === 'function') exibirToast(`Marcador atualizado para "${novoNome}".`, 'sucesso');
+            if (typeof salvarBackupAutomatico === 'function') await salvarBackupAutomatico();
+        }
+
+        if (_aberto) {
+            const elAtualizado = _obterItemElementoPorId(id);
+            const alvoFoco = elAtualizado?.querySelector('button[data-action="jump"]')
+                || document.getElementById('favoritos-search-input')
+                || document.getElementById('btn-fav-abrir-inclusao');
+            alvoFoco?.focus({ preventScroll: true });
+        }
+    }
+
+    function _obterPaginaInicialPeca(par) {
+        if (!par) return null;
+        const pags = (Array.isArray(par.trechos) && par.trechos.length > 0)
+            ? par.trechos.flatMap(t => [t.inicio?.pagina, t.fim?.pagina])
+            : [par.inicio?.pagina, par.fim?.pagina];
+        const validas = pags.filter(n => Number.isInteger(n) && n > 0);
+        return validas.length > 0 ? Math.min(...validas) : null;
+    }
+
+    function _itemCorrespondeAoDocTipo(item, docTipo, nomePadrao, docTipoCanonico = null) {
+        if (item.autoDocTipo === docTipo) return true;
+        if (_normalizarTexto(item.nome) === _normalizarTexto(nomePadrao)) return true;
+        const cl = window.JurisPecas?.classificarNomeLivre?.(item.nome);
+        return Boolean(
+            cl && (cl.extratorDocTipo === docTipo || (docTipoCanonico && cl.extratorDocTipo === docTipoCanonico))
+        );
+    }
+
+    /**
+     * Ponto de entrada explícito chamado por interaction-tools.js e general-pins-manager.js
+     * ANTES de PecaContextManager.reconciliarRecursosComAlfinete(), garantindo 1 único ciclo de paint.
+     *
+     * @param {string} docTipo
+     * @param {{ pecasGerais?: Array, removerSeAusente?: boolean, forcarReativacao?: boolean, atualizarUI?: boolean }} [opcoes]
+     */
+    function sincronizarComAlfinete(docTipo, opcoes = {}) {
+        const opts = (opcoes && typeof opcoes === 'object') ? opcoes : {};
+        const removerSeAusente = Boolean(opts.removerSeAusente);
+        const forcarReativacao = opts.forcarReativacao !== false;
+        const atualizarUI = opts.atualizarUI !== false;
+
+        if (!docTipo) return { acao: 'invalido', item: null };
+
+        const pecasGerais = Array.isArray(opts.pecasGerais)
+            ? opts.pecasGerais
+            : (window.GeneralPinsManager?.obterPecasAgrupadas?.() || []);
+        const par = pecasGerais.find(p => p && p.docTipo === docTipo) || null;
+        const regra = window.JurisPecas?.obterRegraFavoritoAuto?.(docTipo, par?.docLabel || null) || null;
+
+        const finalizar = (resultado) => {
+            if (_aberto) renderizarLista();
+            if (atualizarUI) atualizarBotaoEstrela();
+            return resultado;
+        };
+
+        // CASO A: Todos os marcos desta peça foram removidos de Peças Gerais
+        if (!par) {
+            if (!removerSeAusente) return { acao: 'ausente', item: null };
+            const idxExistente = _items.findIndex(it => it.autoDocTipo === docTipo);
+            if (idxExistente === -1) return { acao: 'nenhum_vinculo', item: null };
+
+            const existente = _items[idxExistente];
+            if (existente.origem === 'alfinete' && !existente.editadoManualmente) {
+                const [removido] = _items.splice(idxExistente, 1);
+                if (_editingId === removido.id) _editingId = null;
+                return finalizar({ acao: 'removido', item: { ...removido } });
+            }
+
+            // Item manual ou renomeado pelo usuário: preserva e converte para independente
+            existente.origem = 'manual';
+            existente.autoDocTipo = null;
+            return finalizar({ acao: 'desvinculado', item: { ...existente } });
+        }
+
+        // CASO B: Peça não pertence às 4 elegíveis
+        if (!regra) return { acao: 'nao_elegivel', item: null };
+
+        // CASO C: Peça ainda incompleta ou fora do limite do PDF atual
+        if (!par.completa || par.invalida) {
+            if (!removerSeAusente) return { acao: 'incompleta', item: null };
+            const idxIncomp = _items.findIndex(
+                it => it.autoDocTipo === docTipo && it.origem === 'alfinete' && !it.editadoManualmente
+            );
+            if (idxIncomp !== -1) {
+                const [removido] = _items.splice(idxIncomp, 1);
+                if (_editingId === removido.id) _editingId = null;
+                return finalizar({ acao: 'removido', item: { ...removido } });
+            }
+            // Se editadoManualmente === true e ainda resta 1 marco (ex.: trocando Início), preserva vínculo intacto
+            return { acao: 'incompleta_preservada', item: null };
+        }
+
+        // CASO D: Peça completa e válida — aplica critério da página inicial marcada no Alfinete (ext.min)
+        if (forcarReativacao) {
+            _autoDescartados.delete(docTipo);
+        } else if (_autoDescartados.has(docTipo)) {
+            return { acao: 'descartado', item: null };
+        }
+
+        const page = _obterPaginaInicialPeca(par);
+        if (!Number.isInteger(page) || page <= 0) return { acao: 'invalido', item: null };
+
+        const rotuloFinal = _obterRotuloPagina(page);
+        const nomeBase = String(par.docLabel || regra.rotuloPadrao || par.nome || docTipo)
+            .trim()
+            .slice(0, MAX_NOME_LEN);
+
+        // 1. Já existe favorito vinculado a este docTipo -> atualiza página e preserva nome manual/editado
+        const vinculado = _items.find(it => it.autoDocTipo === docTipo);
+        if (vinculado) {
+            const mudouPagina = vinculado.page !== page;
+            const preservarNome = (vinculado.origem === 'manual' || vinculado.editadoManualmente);
+
+            vinculado.page = page;
+            vinculado.rotulo = rotuloFinal;
+            if (!preservarNome && nomeBase) {
+                vinculado.nome = nomeBase;
+            }
+            _ordenarItens();
+            return finalizar({
+                acao: mudouPagina ? 'atualizado' : 'inalterado',
+                item: { ...vinculado }
+            });
+        }
+
+        // 2. Já existe favorito manual equivalente na mesma página -> vincula sem forjar editadoManualmente nem duplicar
+        const manualNaMesmaPagina = _items.find(
+            it => it.page === page && _itemCorrespondeAoDocTipo(it, docTipo, nomeBase, regra.docTipo)
+        );
+        if (manualNaMesmaPagina) {
+            manualNaMesmaPagina.autoDocTipo = docTipo;
+            return finalizar({ acao: 'vinculado_existente', item: { ...manualNaMesmaPagina } });
+        }
+
+        // 3. Verifica se há marcador manual equivalente em outra página apenas para aviso transparente no toast
+        const manualEmOutraPagina = _items.find(
+            it => it.page !== page && _itemCorrespondeAoDocTipo(it, docTipo, nomeBase, regra.docTipo)
+        );
+
+        const novoItem = {
+            id: _gerarId(),
+            nome: nomeBase,
+            page,
+            rotulo: rotuloFinal,
+            criadoEm: Date.now(),
+            origem: 'alfinete',
+            autoDocTipo: docTipo,
+            editadoManualmente: false
+        };
+
+        _items.push(novoItem);
+        _ordenarItens();
+        return finalizar({
+            acao: 'criado',
+            item: { ...novoItem },
+            alertaManualOutraPagina: manualEmOutraPagina
+                ? { nome: manualEmOutraPagina.nome, rotulo: _resolverRotuloExibicao(manualEmOutraPagina) }
+                : null
+        });
     }
 
     function renderizarLista() {
@@ -2403,6 +2717,58 @@ window.FavoritosPanelManager = (function () {
                 itemEl.classList.add('is-current-page');
             }
 
+            if (item.id === _editingId) {
+                itemEl.classList.add('is-editing');
+
+                const inputEdit = document.createElement('input');
+                inputEdit.type = 'text';
+                inputEdit.className = 'favoritos-input favoritos-item__edit-input';
+                inputEdit.value = item.nome;
+                inputEdit.maxLength = MAX_NOME_LEN;
+                inputEdit.setAttribute('aria-label', `Novo nome para marcador na fl. ${rotuloExibicao}`);
+                inputEdit.addEventListener('keydown', (ev) => {
+                    if (ev.key === 'Enter' && !ev.isComposing) {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        confirmarEdicao(item.id);
+                    }
+                });
+
+                const pageSpanEdit = document.createElement('span');
+                pageSpanEdit.className = 'favoritos-item__page';
+                pageSpanEdit.textContent = `fl. ${rotuloExibicao}`;
+
+                const actionsEdit = document.createElement('div');
+                actionsEdit.className = 'favoritos-item__edit-actions';
+
+                const btnSave = document.createElement('button');
+                btnSave.type = 'button';
+                btnSave.className = 'favoritos-icon-btn favoritos-icon-btn--confirm';
+                btnSave.dataset.action = 'save-edit';
+                btnSave.dataset.favId = item.id;
+                btnSave.setAttribute('aria-label', 'Salvar novo nome do marcador');
+                btnSave.title = 'Salvar (Enter)';
+                btnSave.appendChild(_criarIconeCheckSvg());
+
+                const btnCancel = document.createElement('button');
+                btnCancel.type = 'button';
+                btnCancel.className = 'favoritos-icon-btn favoritos-icon-btn--cancel';
+                btnCancel.dataset.action = 'cancel-edit';
+                btnCancel.dataset.favId = item.id;
+                btnCancel.setAttribute('aria-label', 'Cancelar edição');
+                btnCancel.title = 'Cancelar (Esc)';
+                btnCancel.appendChild(_criarIconeCancelarSvg());
+
+                actionsEdit.appendChild(btnSave);
+                actionsEdit.appendChild(btnCancel);
+
+                itemEl.appendChild(inputEdit);
+                itemEl.appendChild(pageSpanEdit);
+                itemEl.appendChild(actionsEdit);
+                fragment.appendChild(itemEl);
+                return;
+            }
+
             const btnJump = document.createElement('button');
             btnJump.type = 'button';
             btnJump.className = 'favoritos-item__jump';
@@ -2416,6 +2782,15 @@ window.FavoritosPanelManager = (function () {
             nomeSpan.className = 'favoritos-item__name';
             nomeSpan.textContent = item.nome;
             nomeSpan.title = item.nome;
+            btnJump.appendChild(nomeSpan);
+
+            if (item.origem === 'alfinete') {
+                const autoBadge = document.createElement('span');
+                autoBadge.className = 'favoritos-item__auto-badge';
+                autoBadge.textContent = 'Auto';
+                autoBadge.title = 'Incluído automaticamente pelo Alfinete (Peças Gerais)';
+                btnJump.appendChild(autoBadge);
+            }
 
             const pageSpan = document.createElement('span');
             pageSpan.className = 'favoritos-item__page';
@@ -2423,9 +2798,16 @@ window.FavoritosPanelManager = (function () {
             if (rotuloExibicao !== String(item.page)) {
                 pageSpan.title = `Página física ${item.page}`;
             }
-
-            btnJump.appendChild(nomeSpan);
             btnJump.appendChild(pageSpan);
+
+            const btnEdit = document.createElement('button');
+            btnEdit.type = 'button';
+            btnEdit.className = 'favoritos-icon-btn favoritos-icon-btn--edit';
+            btnEdit.dataset.action = 'edit';
+            btnEdit.dataset.favId = item.id;
+            btnEdit.setAttribute('aria-label', `Renomear marcador ${item.nome}`);
+            btnEdit.title = 'Renomear marcador (ex.: acrescentar tema entre parênteses)';
+            btnEdit.appendChild(_criarIconeEditarSvg());
 
             const btnDelete = document.createElement('button');
             btnDelete.type = 'button';
@@ -2437,6 +2819,7 @@ window.FavoritosPanelManager = (function () {
             btnDelete.appendChild(_criarIconeLixeiraSvg());
 
             itemEl.appendChild(btnJump);
+            itemEl.appendChild(btnEdit);
             itemEl.appendChild(btnDelete);
             fragment.appendChild(itemEl);
         });
@@ -2518,6 +2901,8 @@ window.FavoritosPanelManager = (function () {
 
     function setState(lista, favoritoLegado = null) {
         _limparConfirmacaoExclusao();
+        _editingId = null;
+        _autoDescartados.clear();
         if (_aberto) fechar(false);
         else if (_barraInclusaoAberta) fecharBarraInclusao(false);
 
@@ -2568,7 +2953,10 @@ window.FavoritosPanelManager = (function () {
                     nome: nomeLegado,
                     page: pageLegada,
                     rotulo: String(pageLegada),
-                    criadoEm: criadoEmLegado
+                    criadoEm: criadoEmLegado,
+                    origem: 'manual',
+                    autoDocTipo: null,
+                    editadoManualmente: false
                 }]
                 : [];
         } else {
@@ -2581,6 +2969,8 @@ window.FavoritosPanelManager = (function () {
 
     function reset() {
         _limparConfirmacaoExclusao();
+        _editingId = null;
+        _autoDescartados.clear();
         if (_aberto) fechar(false);
         else if (_barraInclusaoAberta) fecharBarraInclusao(false);
 
@@ -2610,6 +3000,10 @@ window.FavoritosPanelManager = (function () {
         abrirBarraInclusao,
         fecharBarraInclusao,
         confirmarInclusao,
+        iniciarEdicao,
+        confirmarEdicao,
+        cancelarEdicao,
+        sincronizarComAlfinete,
         solicitarExclusao,
         excluir,
         navegarPara,
@@ -3020,9 +3414,13 @@ window.PecaContextManager = (function () {
         });
 
         // ── D) MARCADORES FAVORITOS RESOLVIDOS (Tier 3 — Estrela Âmbar) ──
+        // Evita intervalo duplicado/divergente quando a peça já possui trechos exatos no Tier 2 (Peças Gerais)
+        const docTiposCobertosNoTier2 = new Set(secundariosGerais.map(s => s.docTipo));
         const favoritosResolvidos = [];
+
         (Array.isArray(favoritos) ? favoritos : []).forEach(fav => {
             if (!fav || typeof fav !== 'object') return;
+            if (fav.autoDocTipo && docTiposCobertosNoTier2.has(fav.autoDocTipo)) return;
             const page = Number(fav.page);
             const nome = typeof fav.nome === 'string' ? fav.nome.trim() : '';
             if (!Number.isInteger(page) || page <= 0 || !nome) return;
