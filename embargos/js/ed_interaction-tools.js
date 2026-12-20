@@ -1493,7 +1493,9 @@ const _ALIASES_COLISAO_EXTRATOR = Object.freeze({
     ata_de_audiencia: 'ata_audiencia',
     impugnacao_a_contestacao: 'impugnacao_contestacao',
     defesa_a_reconvencao: 'defesa_reconvencao',
-    inicial: 'peticao_inicial'
+    inicial: 'peticao_inicial',
+    alegacoes_finais: 'razoes_finais',
+    memoriais: 'razoes_finais'
 });
 
 function _obterDocTipoSelecionadoExtrator() {
@@ -1685,7 +1687,8 @@ function _atualizarBannerAutoDeteccaoExtrator(sugestao, contextoPagina) {
         contestacao_polo:      `📌 Contestação nesta página${faixaTxt} — selecione o polo (Ré 1 ou Ré 2).`,
         contrarrazoes_polo:    `📌 Contrarrazões nesta página${faixaTxt} — selecione o polo (Autora, Ré 1 ou Ré 2).`,
         contraminuta_polo:     `📌 Contraminuta aos EDs nesta página${faixaTxt} — selecione o polo (Autora, Ré 1 ou Ré 2).`,
-        impugnacao_laudo_polo: `📌 Impugnação ao Laudo nesta página${faixaTxt} — selecione o polo (Autora, Ré 1 ou Ré 2).`
+        impugnacao_laudo_polo: `📌 Impugnação ao Laudo nesta página${faixaTxt} — selecione o polo (Autora, Ré 1 ou Ré 2).`,
+        razoes_finais_polo:    `📌 Razões Finais nesta página${faixaTxt} — selecione o polo (Autora, Ré 1 ou Ré 2).`
     };
 
     if (sugestao.origemSugestao === 'pagina' && contextoPagina.docTipo && contextoPagina.polo) {
@@ -1772,7 +1775,8 @@ function _aplicarSugestaoNoModalExtrator(paginaAlvo) {
     const exigeEscolhaPeca = sugestao.origemSugestao !== 'pendencia' && contextoPagina?.ambiguidade === 'decisao_secundaria';
     const exigeEscolhaPolo = sugestao.origemSugestao !== 'pendencia' && [
         'embargos_polo', 'recurso_polo', 'contestacao_polo',
-        'contrarrazoes_polo', 'contraminuta_polo', 'impugnacao_laudo_polo'
+        'contrarrazoes_polo', 'contraminuta_polo', 'impugnacao_laudo_polo',
+        'razoes_finais_polo'
     ].includes(contextoPagina?.ambiguidade);
 
     if (selectDoc) {
@@ -2060,12 +2064,29 @@ window.salvarMarcadorExtracao = function() {
     if (isGeral) {
         continuaEfetiva = Boolean(GeneralPinsManager.salvarMarco(payload));
         GeneralPinsManager.registrarUltimoMarcoSalvo(destinoId, docTipo, docLabel, fronteira, poloSelecionado, continuaEfetiva);
+
+        // 1. Sincroniza Favoritos ANTES da reconciliação (evita acoplamento circular e duplo paint)
+        const favAuto = window.FavoritosPanelManager?.sincronizarComAlfinete
+            ? window.FavoritosPanelManager.sincronizarComAlfinete(docTipo, {
+                polo: poloSelecionado,
+                forcarReativacao: true,
+                atualizarUI: false
+            })
+            : null;
+
+        // 2. Reconcilia intervalos e realiza 1 única atualização visual dos FABs + Estrela
         const resultadoCruzamento = window.PecaContextManager && typeof window.PecaContextManager.reconciliarEmbargosComAlfinete === 'function'
             ? window.PecaContextManager.reconciliarEmbargosComAlfinete({
                 docTipoFoco: docTipo,
                 poloFoco: poloSelecionado
             })
             : null;
+
+        // Garante pintura do badge da estrela mesmo se _intervalos não tiver mudado
+        if (favAuto && (favAuto.acao === 'criado' || favAuto.acao === 'atualizado') && !resultadoCruzamento?.atualizouIntervalo) {
+            window.FavoritosPanelManager?.atualizarBotaoEstrela?.();
+        }
+
         cancelarMarcadorExtracao();
 
         if (continuaEfetiva) {
@@ -2080,6 +2101,13 @@ window.salvarMarcadorExtracao = function() {
                     .join(', ');
                 exibirToast(`Marco de ${fronteira} salvo! Atalhos definidos: ${resumo}.`, 'sucesso');
             }
+        } else if (favAuto && favAuto.acao === 'criado' && favAuto.item) {
+            const avisoOutro = favAuto.alertaManualOutraPagina
+                ? ` (mantido marcador manual "${favAuto.alertaManualOutraPagina.nome}" na fl. ${favAuto.alertaManualOutraPagina.rotulo})`
+                : '';
+            exibirToast(`Marco de ${fronteira} salvo! "${favAuto.item.nome}" (fl. ${favAuto.item.rotulo}) incluído nos Favoritos ⭐${avisoOutro}.`, 'sucesso');
+        } else if (favAuto && favAuto.acao === 'atualizado' && favAuto.item) {
+            exibirToast(`Marco de ${fronteira} salvo! Favorito "${favAuto.item.nome}" atualizado para fl. ${favAuto.item.rotulo} ⭐.`, 'sucesso');
         } else {
             exibirToast(`Marco de ${fronteira}${resolucao.ordemVisual > 1 ? ` (Trecho ${resolucao.ordemVisual})` : ''} salvo em "Peças Gerais"!`, 'sucesso');
         }

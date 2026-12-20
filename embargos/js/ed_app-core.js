@@ -1573,12 +1573,21 @@ window.FavoritosPanelManager = (function () {
             : Date.now();
 
         const origem = (raw.origem === 'alfinete') ? 'alfinete' : 'manual';
-        const autoDocTipo = (typeof raw.autoDocTipo === 'string' && raw.autoDocTipo.trim())
+        const autoDocTipoBruto = (typeof raw.autoDocTipo === 'string' && raw.autoDocTipo.trim())
             ? raw.autoDocTipo.trim()
             : null;
+        const autoChaveBruta = (typeof raw.autoChave === 'string' && raw.autoChave.trim())
+            ? raw.autoChave.trim()
+            : (autoDocTipoBruto && autoDocTipoBruto.includes('|') ? autoDocTipoBruto : null);
+        const autoChave = autoChaveBruta
+            ? (window.JurisPecas?.normalizarChave ? JurisPecas.normalizarChave(autoChaveBruta) : autoChaveBruta)
+            : null;
+        const autoDocTipo = (autoDocTipoBruto && autoDocTipoBruto.includes('|') && window.JurisPecas?.parseChaveComposta)
+            ? JurisPecas.parseChaveComposta(autoDocTipoBruto).docTipo
+            : autoDocTipoBruto;
         const editadoManualmente = Boolean(raw.editadoManualmente);
 
-        return { id, nome, page, rotulo, criadoEm, origem, autoDocTipo, editadoManualmente };
+        return { id, nome, page, rotulo, criadoEm, origem, autoDocTipo, autoChave, editadoManualmente };
     }
 
     function _itemCorrespondeBusca(item, termoNorm) {
@@ -2098,6 +2107,7 @@ window.FavoritosPanelManager = (function () {
             criadoEm: Date.now(),
             origem: 'manual',
             autoDocTipo: null,
+            autoChave: null,
             editadoManualmente: false
         };
 
@@ -2181,7 +2191,8 @@ window.FavoritosPanelManager = (function () {
         if (idx === -1) return;
 
         const [removido] = _items.splice(idx, 1);
-        if (removido.autoDocTipo) _autoDescartados.add(removido.autoDocTipo);
+        const chaveDescarte = removido.autoChave || removido.autoDocTipo;
+        if (chaveDescarte) _autoDescartados.add(chaveDescarte);
         if (_editingId === id) _editingId = null;
         renderizarLista();
         const resRec = window.PecaContextManager?.reconciliarEmbargosComAlfinete?.({ preencherAtalhos: false });
@@ -2327,7 +2338,7 @@ window.FavoritosPanelManager = (function () {
         renderizarLista();
 
         if (mudou) {
-            const resRec = window.PecaContextManager?.reconciliarRecursosComAlfinete?.({ permitirPreencherAtalho: false });
+            const resRec = window.PecaContextManager?.reconciliarEmbargosComAlfinete?.({ preencherAtalhos: false });
             if (!resRec?.atualizouIntervalo) atualizarBotaoEstrela();
             if (typeof exibirToast === 'function') exibirToast(`Marcador atualizado para "${novoNome}".`, 'sucesso');
             if (typeof salvarBackupAutomatico === 'function') await salvarBackupAutomatico();
@@ -2351,35 +2362,87 @@ window.FavoritosPanelManager = (function () {
         return validas.length > 0 ? Math.min(...validas) : null;
     }
 
-    function _itemCorrespondeAoDocTipo(item, docTipo, nomePadrao, docTipoCanonico = null) {
-        if (item.autoDocTipo === docTipo) return true;
+    function _obterChaveVinculoItem(item) {
+        if (!item) return null;
+        if (item.autoChave) return item.autoChave;
+        if (item.autoDocTipo && item.autoDocTipo.includes('|')) {
+            return window.JurisPecas?.normalizarChave
+                ? JurisPecas.normalizarChave(item.autoDocTipo)
+                : item.autoDocTipo;
+        }
+        return null;
+    }
+
+    function _buscarIndiceVinculado(chave, docTipo) {
+        const exato = _items.findIndex(it => _obterChaveVinculoItem(it) === chave);
+        if (exato !== -1) return exato;
+        return _items.findIndex(it => !_obterChaveVinculoItem(it) && it.autoDocTipo === docTipo);
+    }
+
+    function _itemCorrespondeAoDocTipo(item, chave, docTipo, nomePadrao, docTipoCanonico = null, polo = 'Comum') {
+        const itemChave = _obterChaveVinculoItem(item);
+        if (itemChave) return itemChave === chave;
+        if (item.autoDocTipo && item.autoDocTipo === docTipo) return true;
+
+        const poloNorm = window.JurisPecas?.normalizarPolo ? JurisPecas.normalizarPolo(polo) : (polo || 'Comum');
         if (_normalizarTexto(item.nome) === _normalizarTexto(nomePadrao)) return true;
+
         const cl = window.JurisPecas?.classificarNomeLivre?.(item.nome);
-        return Boolean(
+        const bateDoc = Boolean(
             cl && (cl.extratorDocTipo === docTipo || (docTipoCanonico && cl.extratorDocTipo === docTipoCanonico))
         );
+        if (!bateDoc) return false;
+
+        const poloItem = cl.extratorPolo || null;
+        if (poloNorm !== 'Comum' && poloItem && poloItem !== 'Comum' && poloItem !== poloNorm) {
+            return false;
+        }
+        return true;
     }
 
     /**
-     * Ponto de entrada explícito chamado por interaction-tools.js e general-pins-manager.js
-     * ANTES de PecaContextManager.reconciliarRecursosComAlfinete(), garantindo 1 único ciclo de paint.
+     * Ponto de entrada explícito chamado por ed_interaction-tools.js e ed_general-pins-manager.js
+     * ANTES de PecaContextManager.reconciliarEmbargosComAlfinete(), garantindo 1 único ciclo de paint.
+     * Ciente de chave composta (`docTipo|polo`) do módulo ED.
      *
-     * @param {string} docTipo
-     * @param {{ pecasGerais?: Array, removerSeAusente?: boolean, forcarReativacao?: boolean, atualizarUI?: boolean }} [opcoes]
+     * @param {string} chaveOuDocTipo
+     * @param {{ polo?: string, pecasGerais?: Array, removerSeAusente?: boolean, forcarReativacao?: boolean, atualizarUI?: boolean }} [opcoes]
      */
-    function sincronizarComAlfinete(docTipo, opcoes = {}) {
+    function sincronizarComAlfinete(chaveOuDocTipo, opcoes = {}) {
         const opts = (opcoes && typeof opcoes === 'object') ? opcoes : {};
         const removerSeAusente = Boolean(opts.removerSeAusente);
         const forcarReativacao = opts.forcarReativacao !== false;
         const atualizarUI = opts.atualizarUI !== false;
 
+        if (!chaveOuDocTipo) return { acao: 'invalido', item: null };
+
+        const parsed = window.JurisPecas?.parseChaveComposta
+            ? JurisPecas.parseChaveComposta(
+                opts.polo !== undefined && opts.polo !== null
+                    ? JurisPecas.gerarChaveComposta(
+                        JurisPecas.parseChaveComposta(chaveOuDocTipo).docTipo,
+                        opts.polo
+                    )
+                    : chaveOuDocTipo
+            )
+            : {
+                docTipo: String(chaveOuDocTipo).split('|')[0].trim(),
+                polo: String(opts.polo || String(chaveOuDocTipo).split('|')[1] || 'Comum').trim() || 'Comum',
+                chave: `${String(chaveOuDocTipo).split('|')[0].trim()}|${String(opts.polo || String(chaveOuDocTipo).split('|')[1] || 'Comum').trim() || 'Comum'}`
+            };
+
+        const { docTipo, polo, chave } = parsed;
         if (!docTipo) return { acao: 'invalido', item: null };
 
         const pecasGerais = Array.isArray(opts.pecasGerais)
             ? opts.pecasGerais
             : (window.GeneralPinsManager?.obterPecasAgrupadas?.() || []);
-        const par = pecasGerais.find(p => p && p.docTipo === docTipo) || null;
-        const regra = window.JurisPecas?.obterRegraFavoritoAuto?.(docTipo, par?.docLabel || null) || null;
+        const par = pecasGerais.find(p => {
+            if (!p) return false;
+            const pChave = p.chave || (window.JurisPecas?.gerarChaveComposta ? JurisPecas.gerarChaveComposta(p.docTipo, p.polo) : `${p.docTipo}|${p.polo || 'Comum'}`);
+            return pChave === chave;
+        }) || null;
+        const regra = window.JurisPecas?.obterRegraFavoritoAuto?.(chave, par?.docLabel || null) || null;
 
         const finalizar = (resultado) => {
             if (_aberto) renderizarLista();
@@ -2387,10 +2450,10 @@ window.FavoritosPanelManager = (function () {
             return resultado;
         };
 
-        // CASO A: Todos os marcos desta peça foram removidos de Peças Gerais
+        // CASO A: Todos os marcos desta peça (docTipo|polo) foram removidos de Peças Gerais
         if (!par) {
             if (!removerSeAusente) return { acao: 'ausente', item: null };
-            const idxExistente = _items.findIndex(it => it.autoDocTipo === docTipo);
+            const idxExistente = _buscarIndiceVinculado(chave, docTipo);
             if (idxExistente === -1) return { acao: 'nenhum_vinculo', item: null };
 
             const existente = _items[idxExistente];
@@ -2403,6 +2466,7 @@ window.FavoritosPanelManager = (function () {
             // Item manual ou renomeado pelo usuário: preserva e converte para independente
             existente.origem = 'manual';
             existente.autoDocTipo = null;
+            existente.autoChave = null;
             return finalizar({ acao: 'desvinculado', item: { ...existente } });
         }
 
@@ -2412,10 +2476,8 @@ window.FavoritosPanelManager = (function () {
         // CASO C: Peça ainda incompleta ou fora do limite do PDF atual
         if (!par.completa || par.invalida) {
             if (!removerSeAusente) return { acao: 'incompleta', item: null };
-            const idxIncomp = _items.findIndex(
-                it => it.autoDocTipo === docTipo && it.origem === 'alfinete' && !it.editadoManualmente
-            );
-            if (idxIncomp !== -1) {
+            const idxIncomp = _buscarIndiceVinculado(chave, docTipo);
+            if (idxIncomp !== -1 && _items[idxIncomp].origem === 'alfinete' && !_items[idxIncomp].editadoManualmente) {
                 const [removido] = _items.splice(idxIncomp, 1);
                 if (_editingId === removido.id) _editingId = null;
                 return finalizar({ acao: 'removido', item: { ...removido } });
@@ -2426,8 +2488,9 @@ window.FavoritosPanelManager = (function () {
 
         // CASO D: Peça completa e válida — aplica critério da página inicial marcada no Alfinete (ext.min)
         if (forcarReativacao) {
+            _autoDescartados.delete(chave);
             _autoDescartados.delete(docTipo);
-        } else if (_autoDescartados.has(docTipo)) {
+        } else if (_autoDescartados.has(chave) || _autoDescartados.has(docTipo)) {
             return { acao: 'descartado', item: null };
         }
 
@@ -2435,18 +2498,26 @@ window.FavoritosPanelManager = (function () {
         if (!Number.isInteger(page) || page <= 0) return { acao: 'invalido', item: null };
 
         const rotuloFinal = _obterRotuloPagina(page);
-        const nomeBase = String(par.docLabel || regra.rotuloPadrao || par.nome || docTipo)
-            .trim()
-            .slice(0, MAX_NOME_LEN);
+        const temMultiplosPolosDoDocTipo = pecasGerais.filter(p => p && p.docTipo === docTipo).length > 1;
+        const baseRotulo = String(par.docLabel || regra.rotuloPadrao || par.nomeBase || docTipo).trim();
+        const deveAnexarPolo = Boolean(
+            (regra.incluirPoloNoRotulo || temMultiplosPolosDoDocTipo) &&
+            polo !== 'Comum' &&
+            !baseRotulo.toLowerCase().includes(polo.toLowerCase())
+        );
+        const nomeBase = (deveAnexarPolo ? `${baseRotulo} (${polo})` : baseRotulo).slice(0, MAX_NOME_LEN);
 
-        // 1. Já existe favorito vinculado a este docTipo -> atualiza página e preserva nome manual/editado
-        const vinculado = _items.find(it => it.autoDocTipo === docTipo);
-        if (vinculado) {
+        // 1. Já existe favorito vinculado a esta chave -> atualiza página e preserva nome manual/editado
+        const idxVinc = _buscarIndiceVinculado(chave, docTipo);
+        if (idxVinc !== -1) {
+            const vinculado = _items[idxVinc];
             const mudouPagina = vinculado.page !== page;
             const preservarNome = (vinculado.origem === 'manual' || vinculado.editadoManualmente);
 
             vinculado.page = page;
             vinculado.rotulo = rotuloFinal;
+            vinculado.autoDocTipo = docTipo;
+            vinculado.autoChave = chave;
             if (!preservarNome && nomeBase) {
                 vinculado.nome = nomeBase;
             }
@@ -2457,18 +2528,21 @@ window.FavoritosPanelManager = (function () {
             });
         }
 
-        // 2. Já existe favorito manual equivalente na mesma página -> vincula sem forjar editadoManualmente nem duplicar
+        // 2. Já existe favorito manual sem vínculo equivalente na mesma página -> vincula sem forjar editadoManualmente
         const manualNaMesmaPagina = _items.find(
-            it => it.page === page && _itemCorrespondeAoDocTipo(it, docTipo, nomeBase, regra.docTipo)
+            it => !_obterChaveVinculoItem(it) && !it.autoDocTipo && it.page === page &&
+                _itemCorrespondeAoDocTipo(it, chave, docTipo, nomeBase, regra.docTipo, polo)
         );
         if (manualNaMesmaPagina) {
             manualNaMesmaPagina.autoDocTipo = docTipo;
+            manualNaMesmaPagina.autoChave = chave;
             return finalizar({ acao: 'vinculado_existente', item: { ...manualNaMesmaPagina } });
         }
 
-        // 3. Verifica se há marcador manual equivalente em outra página apenas para aviso transparente no toast
+        // 3. Verifica se há marcador manual sem vínculo equivalente em outra página apenas para aviso transparente no toast
         const manualEmOutraPagina = _items.find(
-            it => it.page !== page && _itemCorrespondeAoDocTipo(it, docTipo, nomeBase, regra.docTipo)
+            it => !_obterChaveVinculoItem(it) && !it.autoDocTipo && it.page !== page &&
+                _itemCorrespondeAoDocTipo(it, chave, docTipo, nomeBase, regra.docTipo, polo)
         );
 
         const novoItem = {
@@ -2479,6 +2553,7 @@ window.FavoritosPanelManager = (function () {
             criadoEm: Date.now(),
             origem: 'alfinete',
             autoDocTipo: docTipo,
+            autoChave: chave,
             editadoManualmente: false
         };
 
@@ -2760,6 +2835,7 @@ window.FavoritosPanelManager = (function () {
                     criadoEm: criadoEmLegado,
                     origem: 'manual',
                     autoDocTipo: null,
+                    autoChave: null,
                     editadoManualmente: false
                 }]
                 : [];
@@ -3215,13 +3291,18 @@ window.PecaContextManager = (function () {
         });
 
         // ── D) MARCADORES FAVORITOS RESOLVIDOS (Tier 3 — Estrela Âmbar) ──
-        // Evita intervalo duplicado/divergente quando a peça já possui trechos exatos no Tier 2 (Peças Gerais)
+        // Evita intervalo duplicado/divergente quando a peça (docTipo|polo) já possui trechos exatos no Tier 2 (Peças Gerais)
+        const chavesCobertasNoTier2 = new Set(secundariosGerais.map(s => s.chave));
         const docTiposCobertosNoTier2 = new Set(secundariosGerais.map(s => s.docTipo));
         const favoritosResolvidos = [];
 
         (Array.isArray(favoritos) ? favoritos : []).forEach(fav => {
             if (!fav || typeof fav !== 'object') return;
-            if (fav.autoDocTipo && docTiposCobertosNoTier2.has(fav.autoDocTipo)) return;
+            if (fav.autoChave) {
+                if (chavesCobertasNoTier2.has(fav.autoChave)) return;
+            } else if (fav.autoDocTipo && docTiposCobertosNoTier2.has(fav.autoDocTipo)) {
+                return;
+            }
             const page = Number(fav.page);
             const nome = typeof fav.nome === 'string' ? fav.nome.trim() : '';
             if (!Number.isInteger(page) || page <= 0 || !nome) return;

@@ -39,7 +39,7 @@
 <link rel="stylesheet" href="ed_juris-core.css?v=2.11.1">
 
 <!-- 2. Ferramentas Globais, PDF, Áudio e Modais (Ferramentas de Entrada) -->
-<link rel="stylesheet" href="ed_juris-reader-tools.css?v=4.5.1">
+<link rel="stylesheet" href="ed_juris-reader-tools.css?v=4.6.0">
 
 <!-- 3. Fichário, Timeline, Fases Metodológicas e Acervo (Síntese e Saída) -->
 <link rel="stylesheet" href="ed_juris-timeline-cards.css?v=3.4.0">
@@ -1150,7 +1150,7 @@
                 : null;
 
             try {
-                const APP_VERSION = '3.25.0'; // Sincronização inteligente Juris Relatório ED + Parser v5 + Single-Flight
+                const APP_VERSION = '3.26.0'; // Sincronização inteligente Juris Relatório ED + Parser v5 + Single-Flight
                 const SHARED_TOOLS_VERSIONS = {
                     relatorio: '1.4.0', // Versionamento independente de ../ferramentas/juris-relatorio.*
                     prompts:   '2.2.0', // Mantém a mesma URL entre módulos para reaproveitar cache HTTP
@@ -1253,6 +1253,9 @@
                     'JurisPecas.gerarDocTipoCustom',
                     'JurisPecas.mapearDocTipoParaClassificacao',
                     'JurisPecas.classificarNomeLivre',
+                    'JurisPecas.obterRegrasFavoritosAuto',
+                    'JurisPecas.obterRegraFavoritoAuto',
+                    'JurisPecas.ehElegivelFavoritoAuto',
                     'GeneralPinsManager.getMarcos',
                     'GeneralPinsManager.contarVinculos',
                     'GeneralPinsManager.encerrarContinuacao',
@@ -1303,6 +1306,10 @@
                     'FavoritosPanelManager.init',
                     'FavoritosPanelManager.getState',
                     'FavoritosPanelManager.setState',
+                    'FavoritosPanelManager.iniciarEdicao',
+                    'FavoritosPanelManager.confirmarEdicao',
+                    'FavoritosPanelManager.cancelarEdicao',
+                    'FavoritosPanelManager.sincronizarComAlfinete',
                     'AbaAnotacoesIndicator.init',
                     'AbaAnotacoesIndicator.atualizar',
                     'AbaAnotacoesIndicator.ocultar',

@@ -5058,6 +5058,60 @@ body.fab-layout-vertical .scroll-fab-container {
     color: #ffffff;
 }
 
+.favoritos-item__auto-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 0.62rem;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    background: #eef2ff;
+    color: #3730a3;
+    border: 1px solid #c7d2fe;
+    flex-shrink: 0;
+}
+
+.favoritos-icon-btn--edit {
+    width: 30px;
+    height: 30px;
+    color: #64748b;
+}
+
+.favoritos-icon-btn--edit:hover:not(:disabled),
+.favoritos-icon-btn--edit:focus-visible {
+    background: rgba(26, 58, 92, 0.1);
+    color: var(--trt-blue);
+}
+
+.favoritos-item.is-editing,
+.favoritos-item.is-editing:hover,
+.favoritos-item.is-current-page.is-editing,
+.favoritos-item.is-current-page.is-editing:hover {
+    padding: 6px 6px 6px 8px;
+    background: #ffffff;
+    border-color: var(--trt-blue-mid);
+    box-shadow: 0 0 0 2px rgba(26, 58, 92, 0.12);
+}
+
+.favoritos-item__edit-input {
+    height: 30px;
+    font-size: 0.82rem;
+}
+
+.favoritos-item__edit-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+.favoritos-item__edit-actions .favoritos-icon-btn {
+    width: 28px;
+    height: 28px;
+}
+
 .favoritos-empty-state {
     margin: 4px 14px 14px;
     padding: 22px 16px;

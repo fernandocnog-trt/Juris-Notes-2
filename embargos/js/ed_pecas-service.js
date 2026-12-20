@@ -18,6 +18,7 @@ window.JurisPecas = (function () {
         impugnacao_contestacao: 'Impugnação à Contestação',
         reconvencao: 'Reconvenção',
         defesa_reconvencao: 'Defesa à Reconvenção',
+        razoes_finais: 'Razões Finais',
         audiencia_instrucao: 'Audiência de Instrução',
         ata_audiencia: 'Ata de Audiência',
         sentenca_primeiro_grau: 'Sentença de 1º Grau (Origem)',
@@ -438,6 +439,7 @@ window.JurisPecas = (function () {
         impugnacao_contestacao: Object.freeze({ docLabel: 'Impugnação à Contestação',       fase: 2, poloFixo: 'Parte Autora',        aceitaPoloPeca: false }),
         reconvencao:            Object.freeze({ docLabel: 'Reconvenção',                    fase: 2, poloFixo: 'Parte Ré',            aceitaPoloPeca: false }),
         defesa_reconvencao:     Object.freeze({ docLabel: 'Defesa à Reconvenção',           fase: 2, poloFixo: 'Parte Autora',        aceitaPoloPeca: false }),
+        razoes_finais:          Object.freeze({ docLabel: 'Razões Finais',                  fase: 2, poloFixo: null,                  aceitaPoloPeca: true }),
         audiencia_instrucao:    Object.freeze({ docLabel: 'Audiência de Instrução',         fase: 2, poloFixo: null,                  aceitaPoloPeca: true }),
         sentenca_primeiro_grau: Object.freeze({ docLabel: 'Sentença de 1º Grau (Origem)',   fase: 3, poloFixo: 'Juízo',               aceitaPoloPeca: false }),
         ata_audiencia:          Object.freeze({ docLabel: 'Ata de Audiência',               fase: 4, poloFixo: null,                  aceitaPoloPeca: true }),
@@ -648,6 +650,15 @@ window.JurisPecas = (function () {
             return res('Petição Inicial', 2, 'Parte Autora', false, 'peticao_inicial', 'Parte Autora');
         }
 
+        // 13.5. Razões Finais / Alegações Finais / Memoriais (Fase 2 no ED)
+        if (/\b(RAZOES\s+FINAIS|ALEGACOES\s+FINAIS|MEMORIAIS)\b/.test(norm)) {
+            const p = _detectarPoloLivre(norm);
+            const isPoloValido = Boolean(p && ['autora', 're', 're2'].includes(p.chave));
+            const poloPop = isPoloValido ? p.poloPopup : null;
+            const poloExt = isPoloValido ? p.poloExtrator : null;
+            return res('Razões Finais', 2, poloPop, !poloPop, 'razoes_finais', poloExt, null, poloExt ? null : 'razoes_finais_polo');
+        }
+
         // 14. Contrarrazões ao RO (Fase 2 no ED)
         if (/\bCONTRARRAZOES\b|\bCONTRA[\s-]*RAZOES\b/.test(norm)) {
             const p = _detectarPoloLivre(norm);
@@ -726,6 +737,48 @@ window.JurisPecas = (function () {
         return res('Documento (Prova Pré-constituída)', 4, null, false, slugCustom, 'Comum', textoOriginal, null, textoOriginal);
     }
 
+    // Catálogo Declarativo de Peças Auto-Favoritáveis via Alfinete (ED — SSOT extensível)
+    const FAVORITOS_AUTO_CONFIG = Object.freeze([
+        Object.freeze({ docTipo: 'peticao_inicial',        rotuloPadrao: 'Petição Inicial',          incluirPoloNoRotulo: false, ativo: true }),
+        Object.freeze({ docTipo: 'impugnacao_contestacao', rotuloPadrao: 'Impugnação à Contestação', incluirPoloNoRotulo: false, ativo: true }),
+        Object.freeze({ docTipo: 'laudo_pericial',         rotuloPadrao: 'Laudo Pericial',           incluirPoloNoRotulo: false, ativo: true }),
+        Object.freeze({ docTipo: 'razoes_finais',          rotuloPadrao: 'Razões Finais',            incluirPoloNoRotulo: true,  ativo: true })
+        // Expansão futura: bastará incluir novos descritores (ex.: CCT/ACT, Holerite) com `ativo: true`
+    ]);
+
+    const MAPA_FAVORITOS_AUTO = new Map(FAVORITOS_AUTO_CONFIG.map(cfg => [cfg.docTipo, cfg]));
+
+    function obterRegrasFavoritosAuto() {
+        return FAVORITOS_AUTO_CONFIG.filter(cfg => cfg.ativo);
+    }
+
+    /**
+     * Resolve se um docTipo ou chave composta (`docTipo|polo`, incluindo `custom_*` compatível)
+     * pertence às peças configuradas para inclusão automática na lista de Favoritos via Alfinete.
+     */
+    function obterRegraFavoritoAuto(chaveOuDocTipo, docLabel = null) {
+        if (!chaveOuDocTipo) return null;
+        const { docTipo } = parseChaveComposta(chaveOuDocTipo);
+        if (!docTipo) return null;
+
+        const direta = MAPA_FAVORITOS_AUTO.get(docTipo);
+        if (direta && direta.ativo) return direta;
+
+        // Compatibilidade com peças custom_* de backups anteriores (ex.: custom_razoes_finais|Parte Autora)
+        if (docTipo.startsWith('custom_')) {
+            const cl = classificarNomeLivre(resolverNome(docTipo, docLabel));
+            if (cl && cl.extratorDocTipo) {
+                const viaLivre = MAPA_FAVORITOS_AUTO.get(cl.extratorDocTipo);
+                if (viaLivre && viaLivre.ativo) return viaLivre;
+            }
+        }
+        return null;
+    }
+
+    function ehElegivelFavoritoAuto(chaveOuDocTipo, docLabel = null) {
+        return Boolean(obterRegraFavoritoAuto(chaveOuDocTipo, docLabel));
+    }
+
     return {
         DOC_NOMES,
         normalizarPolo,
@@ -743,6 +796,10 @@ window.JurisPecas = (function () {
         normalizarChaveSlug,
         gerarDocTipoCustom,
         mapearDocTipoParaClassificacao,
-        classificarNomeLivre
+        classificarNomeLivre,
+        FAVORITOS_AUTO_CONFIG,
+        obterRegrasFavoritosAuto,
+        obterRegraFavoritoAuto,
+        ehElegivelFavoritoAuto
     };
 })();
