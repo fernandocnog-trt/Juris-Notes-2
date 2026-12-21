@@ -6500,19 +6500,105 @@ details.export-editorial-bar[open] .export-editorial-chevron svg {
     line-height: 1.4;
 }
 
-.popup-polo-footer-actions {
-    display: flex;
-    gap: 8px;
-    margin-top: 4px;
+/* Isolamento de empilhamento por página: permite que <canvas> (multiply) mescle
+   com o fundo Jasmine e com os traços abaixo dele, mantendo letras pretas 100% nítidas */
+.pdf-page-container {
+    isolation: isolate;
 }
 
-.popup-polo-footer-actions .chip-btn {
-    flex: 1 1 0;
+.pdf-page-container > .drawingLayer {
+    z-index: 1;
+    mix-blend-mode: normal;
 }
 
-@media (max-width: 440px) {
-    .popup-polo-footer-actions {
-        flex-direction: column;
+.pdf-page-container > canvas:not(.pdf-redaction-canvas) {
+    z-index: 2;
+    mix-blend-mode: multiply;
+    pointer-events: none;
+}
+
+.pdf-page-container > .textLayer {
+    z-index: 3;
+}
+
+.pdf-page-container > .highlightLayer {
+    z-index: 4;
+}
+
+/* Mantém links clicáveis no topo sem bloquear a seleção de texto nas demais áreas da página */
+.pdf-page-container > .annotationLayer {
+    z-index: 5;
+    pointer-events: none;
+}
+
+.pdf-page-container > .annotationLayer section,
+.pdf-page-container > .annotationLayer .linkAnnotation > a {
+    pointer-events: auto;
+}
+
+.drawingLayer .pdf-drawing-stroke {
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+    transition: opacity 0.14s ease, filter 0.14s ease;
+}
+
+/* Pré-visualização de arraste do Retângulo Arredondado (inspirada na ferramenta de recorte) */
+.drawingLayer .pdf-drawing-stroke.is-rect-preview {
+    fill: var(--preview-rect-fill, transparent);
+    fill-opacity: 0.10;
+    stroke-dasharray: 6 4;
+}$1/* ── ESCOPO 1: ABA PROCESSO (PDF) — neutraliza todas as camadas acima durante o modo desenho ── */
+body.modo-desenho-ativo[data-active-tab="leitura"] .pdf-page-container > .textLayer,
+body.modo-desenho-ativo[data-active-tab="leitura"] .pdf-page-container > .annotationLayer,
+body.modo-desenho-ativo[data-active-tab="leitura"] .pdf-page-container > .annotationLayer section,
+body.modo-desenho-ativo[data-active-tab="leitura"] .pdf-page-container > .annotationLayer .linkAnnotation > a,
+body.modo-desenho-ativo[data-active-tab="leitura"] .pdf-page-container > .highlightLayer .pdf-annotation-badge,
+body.modo-desenho-ativo[data-active-tab="leitura"] .pdf-page-container > .highlightLayer .pdf-extrator-pin {
+    pointer-events: none;
+    user-select: none;
+}
+
+/* Mantém .drawingLayer em z-index: 1 (abaixo do <canvas>) mesmo desenhando,
+   preservando o texto preto legível em tempo real durante o arraste */
+body.modo-desenho-ativo[data-active-tab="leitura"] .pdf-page-container > .drawingLayer {
+    pointer-events: auto;
+    z-index: 1;
+    cursor: var(--drawing-cursor, crosshair);
+}
+
+body.modo-desenho-ativo.modo-desenho-borracha[data-active-tab="leitura"] .pdf-page-container > .drawingLayer {
+    cursor: default;
+}
+
+body.modo-desenho-ativo.modo-desenho-borracha[data-active-tab="leitura"] .pdf-page-container > .drawingLayer .pdf-drawing-hit {
+    pointer-events: stroke;
+    cursor: pointer;
+}
+
+body.modo-desenho-ativo.modo-desenho-borracha[data-active-tab="leitura"] .pdf-page-container > .drawingLayer .pdf-drawing-item:hover .pdf-drawing-stroke {
+    opacity: 0.38;
+    stroke-dasharray: 6 4;
+    filter: drop-shadow(0 0 2px rgba(239, 68, 68, 0.75));
+}$2    gap: 6px;
+    max-width: calc(100% - 140px);
+    padding: 6px 9px;$3.drawing-dock-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}$4/* Swatches das 6 cores */
+.drawing-color-swatch {
+    width: 20px;
+    height: 20px;$5@media (max-width: 900px) {
+    .drawing-dock-sep {
+        display: none;
+    }
+}
+
+@media (max-width: 768px) {
+    .pdf-drawing-dock {
+        max-width: calc(100% - 24px);
     }
 }
 
