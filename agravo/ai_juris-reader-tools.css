@@ -3690,23 +3690,47 @@ MINI PLAYER DE ÁUDIO — MODAL FOCADO (AI CONTEXT)
     isolation: isolate;
 }
 
-.pdf-page-container > .drawingLayer {
+/* Desmonta o stacking context de .highlightLayer (z-index: auto) para que os sublinhados
+   fiquem abaixo dos desenhos (z:1 < z:2), enquanto badges (z:6), alfinetes (z:10) e tarjas LGPD (z:5)
+   permanecem acima de <canvas> (z:3) e .textLayer (z:4) */
+.pdf-page-container > .highlightLayer {
+    z-index: auto;
+}
+
+.pdf-page-container > .highlightLayer .pdf-highlight-rect {
     z-index: 1;
     mix-blend-mode: normal;
 }
 
-.pdf-page-container > canvas:not(.pdf-redaction-canvas) {
+.pdf-page-container > .drawingLayer {
     z-index: 2;
+    mix-blend-mode: normal;
+}
+
+.pdf-page-container > canvas:not(.pdf-redaction-canvas) {
+    z-index: 3;
     mix-blend-mode: multiply;
     pointer-events: none;
 }
 
 .pdf-page-container > .textLayer {
-    z-index: 3;
+    z-index: 4;
 }
 
-.pdf-page-container > .highlightLayer {
-    z-index: 4;
+.pdf-page-container .pdf-redaction-canvas {
+    z-index: 5;
+}
+
+.pdf-page-container .pdf-redaction-focus-ring {
+    z-index: 6;
+}
+
+.pdf-page-container > .highlightLayer .pdf-annotation-badge {
+    z-index: 6;
+}
+
+.pdf-page-container > .highlightLayer .pdf-annotation-badge:hover {
+    z-index: 10;
 }
 
 /* Mantém links clicáveis no topo sem bloquear a seleção de texto nas demais áreas da página */
@@ -3763,11 +3787,11 @@ body.modo-desenho-ativo[data-active-tab="leitura"] .pdf-page-container > .highli
     user-select: none;
 }
 
-/* Mantém .drawingLayer em z-index: 1 (abaixo do <canvas>) mesmo desenhando,
+/* Mantém .drawingLayer em z-index: 2 (acima dos sublinhados e abaixo do <canvas>) mesmo desenhando,
    preservando o texto preto legível em tempo real durante o arraste */
 body.modo-desenho-ativo[data-active-tab="leitura"] .pdf-page-container > .drawingLayer {
     pointer-events: auto;
-    z-index: 1;
+    z-index: 2;
     cursor: var(--drawing-cursor, crosshair);
 }
 
