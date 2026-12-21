@@ -337,16 +337,31 @@ window.GeneralPinsManager = (function () {
         }
         limparSugestaoSeCorresponder(GENERAL_ID, docTipo);
 
+        const favAuto = window.FavoritosPanelManager?.sincronizarComAlfinete
+            ? window.FavoritosPanelManager.sincronizarComAlfinete(docTipo, {
+                forcarReativacao: true,
+                atualizarUI: false
+            })
+            : null;
+
         const parAtualizado = window.JurisPecas
             ? JurisPecas.agruparPares(_marcosGerais).find(p => p.docTipo === docTipo)
             : null;
         const aindaIncompleta = Boolean(parAtualizado && !parAtualizado.completa);
-        _notificar(
-            aindaIncompleta
-                ? 'Continuação encerrada. Complete os trechos pendentes para liberar a exportação.'
-                : 'Continuação encerrada: peça pronta para exportação.',
-            aindaIncompleta ? 'info' : 'sucesso'
-        );
+
+        let msgToast;
+        const tipoToast = aindaIncompleta ? 'info' : 'sucesso';
+        if (aindaIncompleta) {
+            msgToast = 'Continuação encerrada. Complete os trechos pendentes para liberar a exportação.';
+        } else if (favAuto && favAuto.acao === 'criado' && favAuto.item) {
+            msgToast = `Continuação encerrada! "${favAuto.item.nome}" (fl. ${favAuto.item.rotulo}) incluído nos Favoritos ⭐.`;
+        } else if (favAuto && favAuto.acao === 'atualizado' && favAuto.item) {
+            msgToast = `Continuação encerrada! Favorito "${favAuto.item.nome}" atualizado para fl. ${favAuto.item.rotulo} ⭐.`;
+        } else {
+            msgToast = 'Continuação encerrada: peça pronta para exportação.';
+        }
+        _notificar(msgToast, tipoToast);
+
         atualizarIndicadoresUI();
 
         const modalGeral = document.getElementById('modal-extrator-geral');
@@ -355,7 +370,13 @@ window.GeneralPinsManager = (function () {
         }
         if (window.sincronizarHighlightsGerais) window.sincronizarHighlightsGerais();
         if (window.atualizarStatusBotaoExtrator) window.atualizarStatusBotaoExtrator();
-        if (window.PecaContextManager) window.PecaContextManager.reconciliarRecursosComAlfinete();
+
+        const resRec = window.PecaContextManager
+            ? window.PecaContextManager.reconciliarRecursosComAlfinete({ docTipoFoco: docTipo })
+            : null;
+        if (favAuto && (favAuto.acao === 'criado' || favAuto.acao === 'atualizado') && !resRec?.atualizouIntervalo) {
+            window.FavoritosPanelManager?.atualizarBotaoEstrela?.();
+        }
         if (typeof salvarBackupAutomatico === 'function') salvarBackupAutomatico();
 
         const hubModal = document.getElementById('modal-exportacao-avancada');
@@ -573,12 +594,32 @@ window.GeneralPinsManager = (function () {
                 }
             }
 
-            _notificar(`Marco de ${fronteiraLabel}${trechoLabel} removido de Peças Gerais.`, 'sucesso');
+            const favSync = window.FavoritosPanelManager?.sincronizarComAlfinete
+                ? window.FavoritosPanelManager.sincronizarComAlfinete(docTipo, {
+                    removerSeAusente: true,
+                    forcarReativacao: false,
+                    atualizarUI: false
+                })
+                : null;
+
+            const sufixoFav = (favSync && favSync.acao === 'removido')
+                ? ' Marcador automático removido dos Favoritos.'
+                : (favSync && favSync.acao === 'atualizado' && favSync.item)
+                    ? ` Favorito atualizado para fl. ${favSync.item.rotulo}.`
+                    : '';
+
+            _notificar(`Marco de ${fronteiraLabel}${trechoLabel} removido de Peças Gerais.${sufixoFav}`, 'sucesso');
             atualizarIndicadoresUI();
             renderizarListaModal({ preservarSelecao: true });
             if (window.sincronizarHighlightsGerais) window.sincronizarHighlightsGerais();
             if (window.atualizarStatusBotaoExtrator) window.atualizarStatusBotaoExtrator();
-            if (window.PecaContextManager) window.PecaContextManager.reconciliarRecursosComAlfinete();
+
+            const resRecDel = window.PecaContextManager
+                ? window.PecaContextManager.reconciliarRecursosComAlfinete()
+                : null;
+            if (favSync && ['removido', 'desvinculado', 'atualizado'].includes(favSync.acao) && !resRecDel?.atualizouIntervalo) {
+                window.FavoritosPanelManager?.atualizarBotaoEstrela?.();
+            }
             if (typeof salvarBackupAutomatico === 'function') salvarBackupAutomatico();
 
             const hubModal = document.getElementById('modal-exportacao-avancada');

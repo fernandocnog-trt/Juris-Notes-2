@@ -637,6 +637,62 @@ window.JurisPecas = (function () {
         return res('Prova Documental Genérica', 4, pLivre?.poloFlex || null, false, slugCustom, textoOriginal, null, textoOriginal);
     }
 
+    // Catálogo Declarativo de Peças Auto-Favoritáveis via Alfinete — Módulo AI (Opção A: peças-tronco sem FAB dedicado)
+    const FAVORITOS_AUTO_CONFIG = Object.freeze([
+        Object.freeze({ docTipo: 'decisao_originaria',           rotuloPadrao: 'Sentença / Decisão Originária',              ativo: true }),
+        Object.freeze({ docTipo: 'inicial',                      rotuloPadrao: 'Recurso Ordinário Trancado',                 ativo: true }),
+        Object.freeze({ docTipo: 'agravo_peticao_trancado',      rotuloPadrao: 'Agravo de Petição Trancado',                 ativo: true }),
+        Object.freeze({ docTipo: 'contrarrazões_autora',         rotuloPadrao: 'Contraminuta (Autora)',                      ativo: true, aliases: Object.freeze(['contrarrazoes_autora']) }),
+        Object.freeze({ docTipo: 'contrarrazões_re',             rotuloPadrao: 'Contraminuta (Ré 1)',                        ativo: true, aliases: Object.freeze(['contrarrazoes_re']) }),
+        Object.freeze({ docTipo: 'contrarrazões_re2',            rotuloPadrao: 'Contraminuta (Ré 2)',                        ativo: true, aliases: Object.freeze(['contrarrazoes_re2']) }),
+        Object.freeze({ docTipo: 'contrarrazoes_recurso_autora', rotuloPadrao: 'Contrarrazões ao Recurso Principal (Autora)', ativo: true }),
+        Object.freeze({ docTipo: 'contrarrazoes_recurso_re',     rotuloPadrao: 'Contrarrazões ao Recurso Principal (Ré 1)',   ativo: true }),
+        Object.freeze({ docTipo: 'contrarrazoes_recurso_re2',    rotuloPadrao: 'Contrarrazões ao Recurso Principal (Ré 2)',   ativo: true }),
+        Object.freeze({ docTipo: 'embargos_declaracao',          rotuloPadrao: 'Embargos de Declaração',                     ativo: true }),
+        // Provas de pressupostos preparadas para eventual ativação futura (`ativo: true`)
+        Object.freeze({ docTipo: 'certidao_intimacao',           rotuloPadrao: 'Certidão de Intimação / Publicação',         ativo: false }),
+        Object.freeze({ docTipo: 'guia_preparo',                 rotuloPadrao: 'Guia de Preparo (Custas / Depósito / GFIP)', ativo: false }),
+        Object.freeze({ docTipo: 'comprovante_bancario',         rotuloPadrao: 'Comprovante Bancário / Seguro Garantia',     ativo: false }),
+        Object.freeze({ docTipo: 'procuracao_mandato',           rotuloPadrao: 'Procuração / Substabelecimento',             ativo: false })
+    ]);
+
+    const MAPA_FAVORITOS_AUTO = new Map();
+    FAVORITOS_AUTO_CONFIG.forEach(cfg => {
+        MAPA_FAVORITOS_AUTO.set(cfg.docTipo, cfg);
+        if (Array.isArray(cfg.aliases)) {
+            cfg.aliases.forEach(alias => MAPA_FAVORITOS_AUTO.set(alias, cfg));
+        }
+    });
+
+    function obterRegrasFavoritosAuto() {
+        return FAVORITOS_AUTO_CONFIG.filter(cfg => cfg.ativo);
+    }
+
+    /**
+     * Resolve se um docTipo (canônico, alias sem acento ou custom_* compatível) pertence às peças
+     * configuradas para inclusão automática na lista de Favoritos via Alfinete no Módulo AI.
+     */
+    function obterRegraFavoritoAuto(docTipo, docLabel = null) {
+        if (!docTipo) return null;
+        const chave = String(docTipo).trim();
+        const direta = MAPA_FAVORITOS_AUTO.get(chave);
+        if (direta && direta.ativo) return direta;
+
+        // Compatibilidade com peças custom_* de backups anteriores
+        if (chave.startsWith('custom_')) {
+            const cl = classificarNomeLivre(resolverNome(chave, docLabel));
+            if (cl && cl.extratorDocTipo) {
+                const viaLivre = MAPA_FAVORITOS_AUTO.get(cl.extratorDocTipo);
+                if (viaLivre && viaLivre.ativo) return viaLivre;
+            }
+        }
+        return null;
+    }
+
+    function ehElegivelFavoritoAuto(docTipo, docLabel = null) {
+        return Boolean(obterRegraFavoritoAuto(docTipo, docLabel));
+    }
+
     return {
         DOC_NOMES,
         resolverNome,
@@ -650,6 +706,10 @@ window.JurisPecas = (function () {
         normalizarChaveSlug,
         gerarDocTipoCustom,
         mapearDocTipoParaClassificacao,
-        classificarNomeLivre
+        classificarNomeLivre,
+        FAVORITOS_AUTO_CONFIG,
+        obterRegrasFavoritosAuto,
+        obterRegraFavoritoAuto,
+        ehElegivelFavoritoAuto
     };
 })();
