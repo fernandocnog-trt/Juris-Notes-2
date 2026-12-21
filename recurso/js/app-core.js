@@ -6055,12 +6055,40 @@ window.JurisIndexUtils = (function() {
         return mapa;
     }
 
+    /**
+     * Validador estrito e único (SSOT) para conversão de número visual de grupo
+     * em índice físico no array topico.anotacoes (ignorando checkpoints).
+     * Rejeita decimais ("1.5"), zeros à esquerda ("01"), notação científica ("1e2")
+     * e valores fora do intervalo real de grupos válidos.
+     */
+    function resolverIndiceAgrupamento(anotacoes, valorBruto) {
+        const validos = obterIndicesReaisValidos(anotacoes);
+        const texto = String(valorBruto ?? '').trim();
+
+        if (!/^[1-9]\d*$/.test(texto)) {
+            return { valido: false, numeroVisual: null, realIndex: -1, total: validos.length };
+        }
+
+        const numeroVisual = Number(texto);
+        if (!Number.isSafeInteger(numeroVisual) || numeroVisual > validos.length) {
+            return { valido: false, numeroVisual, realIndex: -1, total: validos.length };
+        }
+
+        return {
+            valido: true,
+            numeroVisual,
+            realIndex: validos[numeroVisual - 1],
+            total: validos.length
+        };
+    }
+
     return {
         ehCheckpoint,
         obterIndicesReaisValidos,
         visualParaReal,
         realParaVisual,
-        construirMapaVisual
+        construirMapaVisual,
+        resolverIndiceAgrupamento
     };
 })();
 

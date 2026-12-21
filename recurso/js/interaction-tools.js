@@ -613,39 +613,493 @@ function renderizarFasesModais(context) {
     });
 }
 
+/* ================================================
+   CONTROLADOR: SELETOR VISUAL DE GRUPOS DE IDEIAS (V2 — REVISADO)
+   ================================================ */
+const IdeaGroupPicker = (function () {
+    'use strict';
+
+    const MARGEM_VIEWPORT = 12;
+    const GAP_VERTICAL = 10;
+    const MARGEM_SETA = 14;
+    const TECLAS_BLOQUEADAS_INT = new Set(['.', ',', 'e', 'E', '+', '-']);
+
+    const _contextos = {
+        popup: {
+            pickerId: 'agrupamento-picker-popup',
+            inputId: 'input-ideia-popup',
+            listId: 'idea-circles-popup',
+            radioName: 'modo_agrupar_popup'
+        },
+        wizard: {
+            pickerId: 'agrupamento-picker-wizard',
+            inputId: 'input-ideia-wizard',
+            listId: 'idea-circles-wizard',
+            radioName: 'modo_agrupar_wizard'
+        }
+    };
+
+    const _estado = {
+        popup: { topicoId: null, total: 0 },
+        wizard: { topicoId: null, total: 0 }
+    };
+
+    const _metaPorBotao = new WeakMap();
+    let _tooltipEl = null;
+    let _tooltipDotEl = null;
+    let _tooltipKickerEl = null;
+    let _tooltipThesisEl = null;
+    let _tooltipTargetBtn = null;
+    let _tooltipRafId = null;
+    let _eventosGlobaisBound = false;
+
+    function _obterElementos(context) {
+        const cfg = _contextos[context];
+        if (!cfg) return null;
+        return {
+            cfg,
+            pickerEl: document.getElementById(cfg.pickerId),
+            inputEl: document.getElementById(cfg.inputId),
+            listEl: document.getElementById(cfg.listId),
+            radioNova: document.querySelector(`input[name="${cfg.radioName}"][value="nova"]`),
+            radioAgrupar: document.querySelector(`input[name="${cfg.radioName}"][value="agrupar"]`)
+        };
+    }
+
+    /**
+     * Resolve o índice físico de forma idêntica à persistência (SSOT).
+     * Delega para window.JurisIndexUtils.resolverIndiceAgrupamento com fallback idêntico.
+     */
+    function resolverIndiceParaTopico(topicoId, valorBruto, badInput = false) {
+        const listaTopicos = (typeof topicos !== 'undefined' && Array.isArray(topicos)) ? topicos : [];
+        const topico = topicoId ? listaTopicos.find(t => t.id === topicoId) : null;
+        const anotacoes = (topico && Array.isArray(topico.anotacoes)) ? topico.anotacoes : [];
+
+        if (badInput) {
+            const total = window.JurisIndexUtils
+                ? window.JurisIndexUtils.obterIndicesReaisValidos(anotacoes).length
+                : anotacoes.filter(a => a && !(typeof a.tipo === 'string' && a.tipo.startsWith('checkpoint'))).length;
+            return { valido: false, numeroVisual: null, realIndex: -1, total };
+        }
+
+        if (window.JurisIndexUtils && typeof window.JurisIndexUtils.resolverIndiceAgrupamento === 'function') {
+            return window.JurisIndexUtils.resolverIndiceAgrupamento(anotacoes, valorBruto);
+        }
+
+        // Fallback portável (idêntico à regra SSOT, útil para módulos futuros)
+        const validos = anotacoes
+            .map((an, idx) => (an && !(typeof an.tipo === 'string' && an.tipo.startsWith('checkpoint'))) ? idx : -1)
+            .filter(idx => idx !== -1);
+        const texto = String(valorBruto ?? '').trim();
+        if (!/^[1-9]\d*$/.test(texto)) {
+            return { valido: false, numeroVisual: null, realIndex: -1, total: validos.length };
+        }
+        const num = Number(texto);
+        if (!Number.isSafeInteger(num) || num > validos.length) {
+            return { valido: false, numeroVisual: num, realIndex: -1, total: validos.length };
+        }
+        return { valido: true, numeroVisual: num, realIndex: validos[num - 1], total: validos.length };
+    }
+
+    function _obterGruposDoTopico(topicoId) {
+        const listaTopicos = (typeof topicos !== 'undefined' && Array.isArray(topicos)) ? topicos : [];
+        const topico = topicoId ? listaTopicos.find(t => t.id === topicoId) : null;
+        if (!topico || !Array.isArray(topico.anotacoes)) {
+            return { cor: '#1a3a5c', corTexto: '#ffffff', grupos: [] };
+        }
+
+        const cor = topico.cor || '#1a3a5c';
+        const corTexto = (window.TopicsManager && typeof TopicsManager.obterCorContraste === 'function')
+            ? TopicsManager.obterCorContraste(cor)
+            : '#ffffff';
+
+        const indicesValidos = window.JurisIndexUtils
+            ? window.JurisIndexUtils.obterIndicesReaisValidos(topico.anotacoes)
+            : topico.anotacoes
+                .map((an, idx) => (an && !(typeof an.tipo === 'string' && an.tipo.startsWith('checkpoint'))) ? idx : -1)
+                .filter(idx => idx !== -1);
+
+        const grupos = indicesValidos.map((realIndex, pos) => {
+            const an = topico.anotacoes[realIndex];
+            let documento = an.documento || an.polo || 'Elemento Probatório';
+            if (an.tipo === 'audio' && window.TopicsManager?.obterDadosAudioSeguros) {
+                const dadosAudio = TopicsManager.obterDadosAudioSeguros(an);
+                if (dadosAudio && !dadosAudio.isCorrompido) {
+                    documento = `Oitiva: ${dadosAudio.orador}`;
+                }
+            }
+            const qtdCorrelacionados = Array.isArray(an.itensCorrelacionados) ? an.itensCorrelacionados.length : 0;
+
+            return {
+                numeroVisual: pos + 1,
+                realIndex,
+                tese: typeof an.tese === 'string' ? an.tese.trim() : '',
+                documento,
+                pagina: an.pagina ? String(an.pagina).trim() : '',
+                qtdPecas: 1 + qtdCorrelacionados,
+                cor
+            };
+        });
+
+        return { cor, corTexto, grupos };
+    }
+
+    function _garantirTooltipDOM() {
+        if (_tooltipEl && document.body.contains(_tooltipEl)) return _tooltipEl;
+
+        let el = document.getElementById('idea-picker-tooltip');
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'idea-picker-tooltip';
+            el.className = 'idea-picker-tooltip';
+            el.setAttribute('role', 'tooltip');
+            el.setAttribute('aria-hidden', 'true');
+
+            const dot = document.createElement('span');
+            dot.className = 'idea-picker-tooltip__dot';
+            dot.setAttribute('aria-hidden', 'true');
+
+            const body = document.createElement('div');
+            body.className = 'idea-picker-tooltip__body';
+
+            const kicker = document.createElement('span');
+            kicker.className = 'idea-picker-tooltip__kicker';
+
+            const thesis = document.createElement('span');
+            thesis.className = 'idea-picker-tooltip__thesis';
+
+            body.appendChild(kicker);
+            body.appendChild(thesis);
+            el.appendChild(dot);
+            el.appendChild(body);
+            document.body.appendChild(el);
+        }
+
+        _tooltipEl = el;
+        _tooltipDotEl = el.querySelector('.idea-picker-tooltip__dot');
+        _tooltipKickerEl = el.querySelector('.idea-picker-tooltip__kicker');
+        _tooltipThesisEl = el.querySelector('.idea-picker-tooltip__thesis');
+
+        if (!_eventosGlobaisBound) {
+            document.addEventListener('scroll', ocultarTooltip, { capture: true, passive: true });
+            window.addEventListener('resize', ocultarTooltip, { passive: true });
+            window.addEventListener('blur', ocultarTooltip);
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') ocultarTooltip();
+            }, { passive: true });
+            document.addEventListener('pointerdown', (e) => {
+                if (_tooltipTargetBtn && !(e.target instanceof Element && e.target.closest('.idea-circle-btn'))) {
+                    ocultarTooltip();
+                }
+            }, { capture: true, passive: true });
+            _eventosGlobaisBound = true;
+        }
+
+        return _tooltipEl;
+    }
+
+    function ocultarTooltip() {
+        if (_tooltipRafId !== null) {
+            cancelAnimationFrame(_tooltipRafId);
+            _tooltipRafId = null;
+        }
+        if (_tooltipTargetBtn) {
+            _tooltipTargetBtn.removeAttribute('aria-describedby');
+            _tooltipTargetBtn = null;
+        }
+        if (_tooltipEl) {
+            _tooltipEl.classList.remove('is-visible', 'is-flipped');
+            _tooltipEl.setAttribute('aria-hidden', 'true');
+        }
+    }
+
+    function _agendarTooltip(btn) {
+        const meta = _metaPorBotao.get(btn);
+        if (!meta) return;
+
+        const tooltip = _garantirTooltipDOM();
+        if (_tooltipRafId !== null) {
+            cancelAnimationFrame(_tooltipRafId);
+            _tooltipRafId = null;
+        }
+        if (_tooltipTargetBtn && _tooltipTargetBtn !== btn) {
+            _tooltipTargetBtn.removeAttribute('aria-describedby');
+        }
+        _tooltipTargetBtn = btn;
+
+        const sufixoRef = meta.qtdPecas > 1
+            ? `${meta.qtdPecas} peças`
+            : `${meta.documento}${meta.pagina ? ` (fl. ${meta.pagina})` : ''}`;
+
+        _tooltipDotEl.style.backgroundColor = meta.cor;
+        _tooltipKickerEl.textContent = `Ideia ${meta.numeroVisual} · ${sufixoRef}`;
+
+        if (meta.tese) {
+            _tooltipThesisEl.textContent = meta.tese;
+            _tooltipThesisEl.classList.remove('is-empty');
+        } else {
+            _tooltipThesisEl.textContent = `Sem tese nomeada (${meta.documento}${meta.pagina ? `, fl. ${meta.pagina}` : ''})`;
+            _tooltipThesisEl.classList.add('is-empty');
+        }
+
+        _tooltipRafId = requestAnimationFrame(() => {
+            _tooltipRafId = null;
+            if (!btn.isConnected || _tooltipTargetBtn !== btn) return;
+
+            // Fase 1 — Leituras geométricas em lote (FastDOM)
+            const btnRect = btn.getBoundingClientRect();
+            const tipW = tooltip.offsetWidth;
+            const tipH = tooltip.offsetHeight;
+            const vw = window.innerWidth;
+            if (btnRect.width === 0 || tipW === 0) return;
+
+            let dynamicZ = null;
+            if (window.JurisBackdrop && window.JurisBackdrop.isOpen()) {
+                const topModal = window.JurisBackdrop.getTop();
+                if (topModal && Number.isFinite(topModal.appliedModalZ)) {
+                    const tipZ = parseInt(getComputedStyle(tooltip).zIndex, 10) || 0;
+                    if (tipZ <= topModal.appliedModalZ) {
+                        dynamicZ = String(topModal.appliedModalZ + 2);
+                    }
+                }
+            }
+
+            const centerX = btnRect.left + (btnRect.width / 2);
+            const left = Math.max(
+                MARGEM_VIEWPORT,
+                Math.min(centerX - (tipW / 2), vw - tipW - MARGEM_VIEWPORT)
+            );
+
+            let top = btnRect.top - tipH - GAP_VERTICAL;
+            let flipped = false;
+            if (top < MARGEM_VIEWPORT) {
+                top = btnRect.bottom + GAP_VERTICAL;
+                flipped = true;
+            }
+            const arrowLeft = Math.max(MARGEM_SETA, Math.min(centerX - left, tipW - MARGEM_SETA));
+
+            // Fase 2 — Escritas em lote
+            if (dynamicZ !== null) tooltip.style.zIndex = dynamicZ;
+            tooltip.style.left = `${Math.round(left)}px`;
+            tooltip.style.top = `${Math.round(top)}px`;
+            tooltip.style.setProperty('--tooltip-arrow-left', `${Math.round(arrowLeft)}px`);
+            tooltip.classList.toggle('is-flipped', flipped);
+            tooltip.classList.add('is-visible');
+            tooltip.setAttribute('aria-hidden', 'false');
+            btn.setAttribute('aria-describedby', 'idea-picker-tooltip');
+        });
+    }
+
+    function _garantirEventosContexto(context) {
+        const els = _obterElementos(context);
+        if (!els) return;
+
+        if (els.listEl && els.listEl.dataset.pickerBound !== 'true') {
+            els.listEl.dataset.pickerBound = 'true';
+
+            els.listEl.addEventListener('click', (e) => {
+                const btn = e.target.closest('.idea-circle-btn');
+                if (!btn) return;
+                e.stopPropagation();
+                const numero = parseInt(btn.dataset.numeroVisual, 10);
+                if (!isNaN(numero)) {
+                    selecionarPorCirculo(context, numero);
+                    ocultarTooltip();
+                }
+            });
+
+            els.listEl.addEventListener('pointerover', (e) => {
+                if (e.pointerType === 'touch') return;
+                const btn = e.target.closest('.idea-circle-btn');
+                if (btn) _agendarTooltip(btn);
+            });
+
+            els.listEl.addEventListener('pointerout', (e) => {
+                const btn = e.target.closest('.idea-circle-btn');
+                if (btn && (!e.relatedTarget || !btn.contains(e.relatedTarget))) {
+                    ocultarTooltip();
+                }
+            });
+
+            els.listEl.addEventListener('focusin', (e) => {
+                const btn = e.target.closest('.idea-circle-btn');
+                if (btn && btn.matches(':focus-visible')) _agendarTooltip(btn);
+            });
+
+            els.listEl.addEventListener('focusout', (e) => {
+                if (e.target.closest('.idea-circle-btn')) ocultarTooltip();
+            });
+
+            els.listEl.addEventListener('scroll', ocultarTooltip, { passive: true });
+        }
+
+        if (els.inputEl && els.inputEl.dataset.pickerBound !== 'true') {
+            els.inputEl.dataset.pickerBound = 'true';
+
+            els.inputEl.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || TECLAS_BLOQUEADAS_INT.has(e.key)) {
+                    e.preventDefault();
+                }
+            });
+
+            els.inputEl.addEventListener('input', () => {
+                const hasBadInput = Boolean(els.inputEl.validity && els.inputEl.validity.badInput);
+                if ((els.inputEl.value.trim() !== '' || hasBadInput) && els.radioAgrupar) {
+                    els.radioAgrupar.checked = true;
+                }
+                sincronizarUI(context);
+            });
+        }
+    }
+
+    /**
+     * Seleção estritamente idempotente: clicar em um círculo SEMPRE seleciona
+     * o grupo e ativa "Agrupar a Existente" (duplo clique nunca desfaz a escolha).
+     */
+    function selecionarPorCirculo(context, numeroVisual) {
+        const els = _obterElementos(context);
+        if (!els || !els.inputEl) return;
+
+        if (els.radioAgrupar) els.radioAgrupar.checked = true;
+        els.inputEl.value = String(numeroVisual);
+        sincronizarUI(context);
+    }
+
+    function sincronizarUI(context) {
+        const els = _obterElementos(context);
+        if (!els || !els.pickerEl || !els.inputEl || !els.listEl) return;
+
+        const estadoCtx = _estado[context] || { topicoId: null, total: 0 };
+        const isAgrupar = Boolean(els.radioAgrupar && els.radioAgrupar.checked);
+        const total = estadoCtx.total || 0;
+
+        // Já visível na abertura quando há grupos; oculto apenas em tópico vazio no modo "Nova Ideia"
+        els.pickerEl.hidden = (total === 0 && !isAgrupar);
+        els.pickerEl.classList.toggle('is-agrupar-active', isAgrupar);
+
+        const valorBruto = els.inputEl.value;
+        const hasBadInput = Boolean(els.inputEl.validity && els.inputEl.validity.badInput);
+        const validacao = resolverIndiceParaTopico(estadoCtx.topicoId, valorBruto, hasBadInput);
+
+        const temSelecaoValida = isAgrupar && validacao.valido;
+        const entradaInvalida = isAgrupar && (hasBadInput || valorBruto.trim() !== '') && !validacao.valido;
+
+        els.inputEl.classList.toggle('is-invalid', entradaInvalida);
+        els.listEl.classList.toggle('has-selection', temSelecaoValida);
+
+        els.listEl.querySelectorAll('.idea-circle-btn').forEach(btn => {
+            const ativo = temSelecaoValida && Number(btn.dataset.numeroVisual) === validacao.numeroVisual;
+            btn.classList.toggle('is-selected', ativo);
+            btn.setAttribute('aria-pressed', String(ativo));
+        });
+    }
+
+    function renderizar(context, topicoId) {
+        const els = _obterElementos(context);
+        if (!els || !els.listEl || !els.inputEl) return;
+
+        ocultarTooltip();
+        _garantirEventosContexto(context);
+
+        const { cor, corTexto, grupos } = _obterGruposDoTopico(topicoId);
+        _estado[context] = { topicoId: topicoId || null, total: grupos.length };
+
+        els.inputEl.max = grupos.length > 0 ? String(grupos.length) : '';
+        els.inputEl.disabled = grupos.length === 0;
+
+        const fragment = document.createDocumentFragment();
+
+        if (grupos.length === 0) {
+            const emptySpan = document.createElement('span');
+            emptySpan.className = 'idea-circles-empty';
+            emptySpan.textContent = 'Nenhum grupo criado ainda neste tópico.';
+            fragment.appendChild(emptySpan);
+        } else {
+            grupos.forEach(grupo => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'idea-circle-btn';
+                btn.textContent = String(grupo.numeroVisual);
+                btn.dataset.numeroVisual = String(grupo.numeroVisual);
+                btn.style.setProperty('--idea-circle-bg', cor);
+                btn.style.setProperty('--idea-circle-fg', corTexto);
+                btn.setAttribute('aria-pressed', 'false');
+                btn.setAttribute(
+                    'aria-label',
+                    grupo.tese
+                        ? `Agrupar à Ideia ${grupo.numeroVisual}: ${grupo.tese}`
+                        : `Agrupar à Ideia ${grupo.numeroVisual} (${grupo.documento}${grupo.pagina ? `, fl. ${grupo.pagina}` : ''})`
+                );
+
+                _metaPorBotao.set(btn, grupo);
+                fragment.appendChild(btn);
+            });
+        }
+
+        els.listEl.replaceChildren(fragment);
+        sincronizarUI(context);
+    }
+
+    function limpar(context) {
+        ocultarTooltip();
+        const els = _obterElementos(context);
+        _estado[context] = { topicoId: null, total: 0 };
+        if (!els) return;
+
+        if (els.listEl) els.listEl.replaceChildren();
+        if (els.pickerEl) {
+            els.pickerEl.hidden = true;
+            els.pickerEl.classList.remove('is-agrupar-active');
+        }
+        if (els.inputEl) {
+            els.inputEl.value = '';
+            els.inputEl.classList.remove('is-invalid');
+        }
+    }
+
+    /** Permite que outros módulos (ex.: AudioManager) reutilizem o mesmo motor sem duplicação. */
+    function registrarContexto(context, cfg) {
+        if (!context || !cfg) return;
+        _contextos[context] = { ...cfg };
+        _estado[context] = { topicoId: null, total: 0 };
+    }
+
+    return {
+        renderizar,
+        sincronizarUI,
+        selecionarPorCirculo,
+        resolverIndiceParaTopico,
+        registrarContexto,
+        limpar,
+        ocultarTooltip,
+        obterTopicoAtual: (context) => _estado[context]?.topicoId || null
+    };
+})();
+window.IdeaGroupPicker = IdeaGroupPicker;
+
 function toggleAgruparPopup() {
     const radioChecked = document.querySelector('input[name="modo_agrupar_popup"]:checked');
-    const agrupar = radioChecked && radioChecked.value === 'agrupar';
+    const agrupar = Boolean(radioChecked && radioChecked.value === 'agrupar');
     const input = document.getElementById('input-ideia-popup');
-    if (!input) return;
-
-    input.style.display = agrupar ? 'block' : 'none';
-    if (agrupar) {
-        input.focus();
-    } else {
-        input.value = '';
-    }
+    if (!agrupar && input) input.value = '';
+    // Sem foco automático no input para não abrir teclado virtual e privilegiar o clique nos círculos
+    IdeaGroupPicker.sincronizarUI('popup');
 }
 
 function toggleAgruparWizard() {
     const radioChecked = document.querySelector('input[name="modo_agrupar_wizard"]:checked');
-    const agrupar = radioChecked && radioChecked.value === 'agrupar';
+    const agrupar = Boolean(radioChecked && radioChecked.value === 'agrupar');
     const input = document.getElementById('input-ideia-wizard');
-    if (!input) return;
-
-    input.style.display = agrupar ? 'block' : 'none';
-    if (agrupar) {
-        input.focus();
-    } else {
-        input.value = '';
-    }
+    if (!agrupar && input) input.value = '';
+    IdeaGroupPicker.sincronizarUI('wizard');
 }
 
 function processarAgrupamento(topicoId, inputId) {
     const isWizard = inputId.includes('wizard');
+    const context = isWizard ? 'wizard' : 'popup';
     const radioName = isWizard ? 'modo_agrupar_wizard' : 'modo_agrupar_popup';
     const radioChecked = document.querySelector(`input[name="${radioName}"]:checked`);
-    
+
     if (radioChecked && radioChecked.value === 'agrupar') {
         const topico = topicos.find(t => t.id === topicoId);
         if (!topico || !Array.isArray(topico.anotacoes)) {
@@ -654,18 +1108,22 @@ function processarAgrupamento(topicoId, inputId) {
         }
 
         const inputEl = document.getElementById(inputId);
-        const numeroVisual = parseInt(inputEl ? inputEl.value.trim() : '', 10);
-        
-        const indicesValidos = window.JurisIndexUtils 
-            ? window.JurisIndexUtils.obterIndicesReaisValidos(topico.anotacoes)
-            : topico.anotacoes.map((_, i) => i);
+        const badInput = Boolean(inputEl?.validity?.badInput);
+        const res = IdeaGroupPicker.resolverIndiceParaTopico(topicoId, inputEl ? inputEl.value : '', badInput);
 
-        if (isNaN(numeroVisual) || numeroVisual < 1 || numeroVisual > indicesValidos.length) {
-            exibirToast(`Número inválido. O tópico tem ${indicesValidos.length} ideia(s).`, 'erro');
-            if (inputEl) inputEl.focus();
+        if (res.total === 0) {
+            exibirToast('Este tópico ainda não possui grupos de ideias. Escolha "Nova Ideia".', 'aviso');
             return false;
         }
-        return indicesValidos[numeroVisual - 1]; // Retorna o índice físico exato no array (0 para Ideia 1)
+
+        if (!res.valido) {
+            exibirToast(`Selecione um círculo numerado ou informe um número inteiro entre 1 e ${res.total}.`, 'erro');
+            const primeiroCirculo = document.querySelector(`#idea-circles-${context} .idea-circle-btn`);
+            if (primeiroCirculo) primeiroCirculo.focus({ preventScroll: true });
+            else if (inputEl) inputEl.focus();
+            return false;
+        }
+        return res.realIndex;
     }
     return null;
 }
@@ -1088,12 +1546,25 @@ function abrirConfirmacaoRecorteWizard() {
     // Se o usuário veio de "Refazer Área", restaura os campos que ele já havia preenchido
     if (_wizardRascunhoRefazer) {
         if (commentInput) commentInput.value = _wizardRascunhoRefazer.comentario || '';
-        const radioAlvo = document.querySelector(`input[name="modo_agrupar_wizard"][value="${_wizardRascunhoRefazer.modo}"]`);
+
+        // Preserva fielmente a intenção do usuário ('agrupar' nunca vira 'nova' sozinho)
+        const modoOriginal = _wizardRascunhoRefazer.modo === 'agrupar' ? 'agrupar' : 'nova';
+        const radioAlvo = document.querySelector(`input[name="modo_agrupar_wizard"][value="${modoOriginal}"]`);
         if (radioAlvo) radioAlvo.checked = true;
-        toggleAgruparWizard();
-        if (_wizardRascunhoRefazer.modo === 'agrupar' && ideiaInput) {
-            ideiaInput.value = _wizardRascunhoRefazer.numeroIdeia || '';
+
+        if (ideiaInput) {
+            if (modoOriginal === 'agrupar') {
+                const check = IdeaGroupPicker.resolverIndiceParaTopico(
+                    _wizardTopicoSelecionado,
+                    _wizardRascunhoRefazer.numeroIdeia
+                );
+                // Se o número anterior deixou de ser válido, limpa sem mudar o modo (fail-closed)
+                ideiaInput.value = check.valido ? String(check.numeroVisual) : '';
+            } else {
+                ideiaInput.value = '';
+            }
         }
+
         _wizardNomeManualPendente = _wizardRascunhoRefazer.nomeManual || '';
         _wizardRascunhoRefazer = null;
     } else {
@@ -1101,9 +1572,10 @@ function abrirConfirmacaoRecorteWizard() {
         if (ideiaInput) ideiaInput.value = '';
         const radioNova = document.querySelector('input[name="modo_agrupar_wizard"][value="nova"]');
         if (radioNova) radioNova.checked = true;
-        toggleAgruparWizard();
         _wizardNomeManualPendente = '';
     }
+
+    IdeaGroupPicker.renderizar('wizard', _wizardTopicoSelecionado);
     
     renderizarFasesModais('wizard');
     const tabsWizard = document.getElementById('wizard-phase-tabs');
@@ -1151,6 +1623,7 @@ function refazerRecorteArea() {
         nomeManual:  manualInput  ? manualInput.value.trim() : ''
     };
 
+    IdeaGroupPicker.ocultarTooltip();
     resetarSubEtapasWizardPasso2();
     const step2 = document.getElementById('crop-wizard-step2');
     if (step2) step2.style.display = 'none';
@@ -1193,11 +1666,7 @@ function fecharTudoWizard() {
     const commentInput = document.getElementById('crop-comment-input');
     if (commentInput) commentInput.value = '';
 
-    const ideiaInput = document.getElementById('input-ideia-wizard');
-    if (ideiaInput) {
-        ideiaInput.value = '';
-        ideiaInput.style.display = 'none';
-    }
+    IdeaGroupPicker.limpar('wizard');
 
     const radioNova = document.querySelector('input[name="modo_agrupar_wizard"][value="nova"]');
     if (radioNova) radioNova.checked = true;
@@ -1242,8 +1711,7 @@ function fecharPopupClassificacao() {
     if (stepPolo) stepPolo.style.display = 'none';
     if (stepDoc) stepDoc.style.display = 'block';
 
-    const inputIdeia = document.getElementById('input-ideia-popup');
-    if (inputIdeia) inputIdeia.value = '';
+    IdeaGroupPicker.limpar('popup');
 
     const poloBoxPopup = document.getElementById('popup-polo-buttons-container');
     if (poloBoxPopup) poloBoxPopup.innerHTML = '';
@@ -1346,8 +1814,10 @@ function exibirPopupClassificacao(tipo, conteudo) {
     }
 
     document.getElementById('agrupamento-popup-box').style.display = 'none';
-    document.querySelector('input[name="modo_agrupar_popup"][value="nova"]').checked = true;
-    toggleAgruparPopup();
+    const radioNovaInit = document.querySelector('input[name="modo_agrupar_popup"][value="nova"]');
+    if (radioNovaInit) radioNovaInit.checked = true;
+    const inputIdeiaInit = document.getElementById('input-ideia-popup');
+    if (inputIdeiaInit) inputIdeiaInit.value = '';
 
     DropdownManager.renderizar('seletor-topico', topicos, topicoMaisAEsquerdaId, () => {
         if (destinoHint) {
@@ -1429,15 +1899,28 @@ document.getElementById('seletor-topico').addEventListener('change', (e) => {
         }
     }
 
-    // 1. Controla exibição do agrupamento
     const box = document.getElementById('agrupamento-popup-box');
-    box.style.display = e.target.value ? 'flex' : 'none';
-    
-    // 2. Controla o feedback visual de cor desacoplado (lê data-cor injetado na option)
+    const topicoId = e.target.value;
+    const mudouTopico = topicoId !== IdeaGroupPicker.obterTopicoAtual('popup');
+    box.style.display = topicoId ? 'flex' : 'none';
+
+    if (mudouTopico) {
+        const radioNovaPopup = document.querySelector('input[name="modo_agrupar_popup"][value="nova"]');
+        if (radioNovaPopup) radioNovaPopup.checked = true;
+        const inputIdeiaPopup = document.getElementById('input-ideia-popup');
+        if (inputIdeiaPopup) inputIdeiaPopup.value = '';
+    }
+
+    if (topicoId) {
+        IdeaGroupPicker.renderizar('popup', topicoId);
+    } else {
+        IdeaGroupPicker.limpar('popup');
+    }
+
     const header = document.getElementById('popup-topic-color-feedback');
     const selectedOpt = e.target.options[e.target.selectedIndex];
-    
-    if (e.target.value && selectedOpt.dataset.cor) {
+
+    if (topicoId && selectedOpt && selectedOpt.dataset.cor) {
         header.style.backgroundColor = selectedOpt.dataset.cor;
         header.style.height = '6px';
     } else {

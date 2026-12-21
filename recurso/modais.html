@@ -38,17 +38,32 @@
 
     <textarea id="comentario-input" class="popup-textarea" rows="2" placeholder="Descreva o que esta imagem mostra (opcional)..."></textarea>
     
-    <div id="agrupamento-popup-box" style="display:none; flex-direction:column; gap:6px; margin-bottom: 8px;">
-        <p class="popup-label">Modo de Inserção:</p>
-        <div style="display:flex; gap:10px;">
-            <label style="font-size:0.8rem; cursor:pointer;">
+    <div id="agrupamento-popup-box" class="agrupamento-box" style="display:none;">
+        <p class="popup-label" style="margin:0;">Modo de Inserção:</p>
+        <div class="agrupamento-radio-row">
+            <label class="agrupamento-radio-label">
                 <input type="radio" name="modo_agrupar_popup" value="nova" checked onchange="toggleAgruparPopup()"> Nova Ideia
             </label>
-            <label style="font-size:0.8rem; cursor:pointer;">
+            <label class="agrupamento-radio-label">
                 <input type="radio" name="modo_agrupar_popup" value="agrupar" onchange="toggleAgruparPopup()"> Agrupar a Existente
             </label>
         </div>
-        <input type="number" id="input-ideia-popup" class="topic-select" style="display:none;" placeholder="Nº da Ideia (ex: 1)" min="1">
+        <div id="agrupamento-picker-popup" class="idea-group-picker" hidden>
+            <input type="number"
+                   id="input-ideia-popup"
+                   class="topic-select idea-manual-input"
+                   placeholder="Nº"
+                   min="1"
+                   step="1"
+                   inputmode="numeric"
+                   aria-label="Número da ideia existente (preenchimento manual)"
+                   title="Preenchimento manual do nº da ideia (ou clique em um círculo ao lado)">
+            <span class="idea-picker-divider" aria-hidden="true"></span>
+            <div id="idea-circles-popup"
+                 class="idea-circles-list"
+                 role="group"
+                 aria-label="Grupos de ideias existentes neste tópico"></div>
+        </div>
     </div>
 
     <!-- Zona unificada de feedback da peça detectada (colapsa automaticamente quando oculta) -->
@@ -276,13 +291,32 @@
     <p class="popup-label" style="margin-top: 8px;">Descrição (opcional):</p>
     <textarea id="crop-comment-input" class="popup-textarea" rows="2" style="display: block;" placeholder="Ex.: Valor indicado fl. 302..."></textarea>
     
-    <div id="agrupamento-wizard-box" style="display:flex; flex-direction:column; gap:6px; margin: 8px 0;">
-        <p class="popup-label">Modo de Inserção:</p>
-        <div style="display:flex; gap:10px;">
-            <label style="font-size:0.8rem; cursor:pointer;"><input type="radio" name="modo_agrupar_wizard" value="nova" checked onchange="toggleAgruparWizard()"> Nova Ideia</label>
-            <label style="font-size:0.8rem; cursor:pointer;"><input type="radio" name="modo_agrupar_wizard" value="agrupar" onchange="toggleAgruparWizard()"> Agrupar a Existente</label>
+    <div id="agrupamento-wizard-box" class="agrupamento-box" style="margin: 8px 0;">
+        <p class="popup-label" style="margin:0;">Modo de Inserção:</p>
+        <div class="agrupamento-radio-row">
+            <label class="agrupamento-radio-label">
+                <input type="radio" name="modo_agrupar_wizard" value="nova" checked onchange="toggleAgruparWizard()"> Nova Ideia
+            </label>
+            <label class="agrupamento-radio-label">
+                <input type="radio" name="modo_agrupar_wizard" value="agrupar" onchange="toggleAgruparWizard()"> Agrupar a Existente
+            </label>
         </div>
-        <input type="number" id="input-ideia-wizard" class="topic-select" style="display:none;" placeholder="Nº da Ideia (ex: 1)" min="1">
+        <div id="agrupamento-picker-wizard" class="idea-group-picker" hidden>
+            <input type="number"
+                   id="input-ideia-wizard"
+                   class="topic-select idea-manual-input"
+                   placeholder="Nº"
+                   min="1"
+                   step="1"
+                   inputmode="numeric"
+                   aria-label="Número da ideia existente (preenchimento manual)"
+                   title="Preenchimento manual do nº da ideia (ou clique em um círculo ao lado)">
+            <span class="idea-picker-divider" aria-hidden="true"></span>
+            <div id="idea-circles-wizard"
+                 class="idea-circles-list"
+                 role="group"
+                 aria-label="Grupos de ideias existentes neste tópico"></div>
+        </div>
     </div>
 
     <div id="wizard-topic-color-feedback" style="height: 0; border-radius: 4px 4px 0 0; margin-bottom: 8px; transition: height 0.2s, background-color 0.2s;"></div>
