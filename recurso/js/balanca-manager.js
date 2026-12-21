@@ -5,8 +5,90 @@
 window.BalancaManager = (function() {
     'use strict';
     
+    const MAX_LEGACY_HTML_BYTES = 10 * 1024 * 1024; // 10 MB
+
     let htmlState = null;
     let pendingTasksCount = 0;
+    let iframeContentReady = false;
+    let iframeNeedsReload = true;
+    let iframeLoadSeq = 0;
+    let pendingLoadListener = null;
+
+    function _obterTargetOrigin() {
+        return (window.location.origin && window.location.origin !== 'null')
+            ? window.location.origin
+            : '*';
+    }
+
+    function _limparLoadListener(iframe) {
+        if (iframe && pendingLoadListener) {
+            iframe.removeEventListener('load', pendingLoadListener);
+            pendingLoadListener = null;
+        }
+    }
+
+    function _iframePossuiConteudoValido(iframe) {
+        try {
+            const doc = iframe?.contentDocument || iframe?.contentWindow?.document;
+            return Boolean(doc && doc.readyState === 'complete' && doc.body && doc.body.childElementCount > 0);
+        } catch (_) {
+            return false;
+        }
+    }
+
+    /**
+     * Carrega um Dossiê em iframe.srcdoc uma única vez, controlando prontidão real via sequência monotônica.
+     */
+    function _carregarSrcdoc(iframe, conteudoHtml, { rolarParaTrilha = false } = {}) {
+        if (!iframe || !conteudoHtml) return;
+
+        _limparLoadListener(iframe);
+        iframeContentReady = false;
+        iframeNeedsReload = false;
+        const seq = ++iframeLoadSeq;
+
+        const onLoad = () => {
+            if (pendingLoadListener === onLoad) pendingLoadListener = null;
+            if (seq !== iframeLoadSeq) return;
+
+            if (_iframePossuiConteudoValido(iframe)) {
+                iframeContentReady = true;
+            }
+            sincronizarContextoDossie(typeof topicos !== 'undefined' ? topicos : []);
+            if (rolarParaTrilha) {
+                aguardarDomERolarParaTrilha(iframe);
+            }
+        };
+
+        pendingLoadListener = onLoad;
+        iframe.addEventListener('load', onLoad, { once: true });
+
+        iframe.removeAttribute('src');
+        iframe.removeAttribute('srcdoc');
+        void iframe.offsetWidth; // garante novo ciclo de navegação ao reatribuir srcdoc
+        iframe.srcdoc = conteudoHtml;
+    }
+
+    function _carregarGerador(iframe) {
+        if (!iframe) return;
+
+        _limparLoadListener(iframe);
+        iframeContentReady = false;
+        iframeNeedsReload = true;
+        const seq = ++iframeLoadSeq;
+
+        const onLoad = () => {
+            if (pendingLoadListener === onLoad) pendingLoadListener = null;
+            if (seq !== iframeLoadSeq) return;
+            sincronizarContextoDossie(typeof topicos !== 'undefined' ? topicos : []);
+        };
+
+        pendingLoadListener = onLoad;
+        iframe.addEventListener('load', onLoad, { once: true });
+
+        iframe.removeAttribute('srcdoc');
+        iframe.src = urlDoGerador();
+    }
 
     function obterTemaModulo() {
         const metaModulo = document.querySelector('meta[name="juris-module"]');
@@ -70,12 +152,10 @@ window.BalancaManager = (function() {
 
         if (event.data && event.data.type === 'DOSSIE_GENERATED') {
             htmlState = garantirTemaNoHtml(event.data.html);
-            
-            iframe.removeAttribute('src'); // Limpa URL do gerador
-            iframe.srcdoc = htmlState;     // Injeta Dossiê renderizado
+            _carregarSrcdoc(iframe, htmlState, { rolarParaTrilha: false });
 
             atualizarInterface();
-            
+
             if (typeof window.salvarBackupAutomatico === 'function') {
                 window.salvarBackupAutomatico();
             }
@@ -104,30 +184,18 @@ window.BalancaManager = (function() {
         }
 
         const iframe = document.getElementById('balanca-iframe');
-        const irParaTrilha = !!htmlState; // só tenta scroll se já existir dossiê carregado
-
-        // Listener seguro que se auto-destrói para evitar memory leak
-        const onIframeLoad = () => {
-            sincronizarContextoDossie(typeof topicos !== 'undefined' ? topicos : []);
-
-            if (irParaTrilha) {
-                aguardarDomERolarParaTrilha(iframe);
-            }
-
-            iframe.removeEventListener('load', onIframeLoad);
-        };
-        iframe.addEventListener('load', onIframeLoad);
+        if (!iframe) return;
 
         if (htmlState) {
-            // Força o navegador a tratar como nova navegação, garantindo que
-            // o evento 'load' dispare mesmo se o conteúdo for idêntico ao anterior.
-            iframe.removeAttribute('srcdoc');
-            iframe.removeAttribute('src');
-            void iframe.offsetWidth; // reflow síncrono necessário antes de reatribuir o mesmo srcdoc
-            iframe.srcdoc = htmlState;
+            // Reaproveita o iframe já carregado sem flicker nem nova janela de corrida
+            if (!iframeNeedsReload && iframeContentReady && _iframePossuiConteudoValido(iframe)) {
+                sincronizarContextoDossie(typeof topicos !== 'undefined' ? topicos : []);
+                rolarParaTrilhaDeJulgamento(iframe.contentDocument);
+            } else {
+                _carregarSrcdoc(iframe, htmlState, { rolarParaTrilha: true });
+            }
         } else {
-            iframe.removeAttribute('srcdoc');
-            iframe.src = urlDoGerador(); 
+            _carregarGerador(iframe);
         }
     }
 
@@ -181,37 +249,36 @@ window.BalancaManager = (function() {
     function sincronizarContextoDossie(topicosInjetados) {
         const iframe = document.getElementById('balanca-iframe');
         if (iframe && iframe.contentWindow) {
-            // Resolve o "Scoping Trap": Usa o array injetado. Se não houver, tenta o escopo local com segurança.
             const arrayReferencia = topicosInjetados || (typeof topicos !== 'undefined' ? topicos : []);
-            
-            // Mapeamento limpo dos tópicos atuais da matriz
             const topicosAtivos = arrayReferencia.map(t => ({
                 id: t.id,
                 nome: t.nome,
                 cor: t.cor
             }));
-            iframe.contentWindow.postMessage({ 
-                type: 'SYNC_TOPICS', 
+            iframe.contentWindow.postMessage({
+                type: 'SYNC_TOPICS',
                 theme: obterTemaModulo(),
-                topicos: topicosAtivos 
-            }, '*');
+                topicos: topicosAtivos
+            }, _obterTargetOrigin());
         }
     }
 
-    // NOVO: Função protegida contra perda de dados
     function resetToGenerator() {
         if (htmlState !== null) {
-            const confirmacao = confirm("⚠️ Atenção:\n\nIsso substituirá o Dossiê atual. Se você fez marcações de checkbox que não foram salvas no backup principal, elas serão perdidas.\n\nDeseja gerar um novo dossiê?");
+            const confirmacao = confirm("⚠️ Atenção:
+
+Isso substituirá o Dossiê atual. Se você fez marcações de checkbox que não foram salvas no backup principal, elas serão perdidas.
+
+Deseja gerar um novo dossiê?");
             if (!confirmacao) return;
         }
-        
+
         htmlState = null;
         pendingTasksCount = 0;
-        const iframe = document.getElementById('balanca-iframe');
-        if (iframe) {
-            iframe.removeAttribute('srcdoc');
-            iframe.src = urlDoGerador();
-        }
+        iframeContentReady = false;
+        iframeNeedsReload = true;
+
+        // Delega a definição de iframe.src exclusivamente a abrirPainel() (elimina duplo carregamento)
         abrirPainel();
         atualizarInterface();
     }
@@ -276,41 +343,79 @@ window.BalancaManager = (function() {
         const file = event.target.files[0];
         if (!file) return;
 
+        if (file.size > MAX_LEGACY_HTML_BYTES) {
+            if (typeof window.exibirToast === 'function') {
+                window.exibirToast('Arquivo HTML muito grande (limite de 10 MB).', 'erro');
+            }
+            event.target.value = '';
+            return;
+        }
+
+        const confirmar = confirm(
+            `⚠️ Confirmação de Segurança (Importar Legado)
+
+` +
+            `Arquivo: "${file.name}"
+
+` +
+            `Arquivos HTML importados podem executar scripts no contexto da sessão atual do Juris Notes. ` +
+            `Prossiga apenas se este arquivo for um Dossiê gerado pelo próprio sistema ou de origem confiável.
+
+` +
+            `Deseja importar este arquivo?`
+        );
+        if (!confirmar) {
+            event.target.value = '';
+            return;
+        }
+
         const reader = new FileReader();
         reader.onload = function(e) {
-            htmlState = e.target.result;
-            renderizarIframe(htmlState);
-            atualizarInterface(); // <--- ATUALIZA UI AO CARREGAR
-            
+            const conteudo = typeof e.target.result === 'string' ? e.target.result : '';
+            if (!conteudo.trim()) {
+                if (typeof window.exibirToast === 'function') {
+                    window.exibirToast('O arquivo selecionado está vazio.', 'aviso');
+                }
+                return;
+            }
+
+            htmlState = garantirTemaNoHtml(conteudo);
+            iframeContentReady = false;
+            iframeNeedsReload = true;
+            atualizarInterface();
+
+            if (typeof window.salvarBackupAutomatico === 'function') {
+                window.salvarBackupAutomatico();
+            }
             if (typeof window.exibirToast === 'function') {
                 window.exibirToast('Painel HTML importado e ancorado com sucesso!', 'sucesso');
             }
-            abrirPainel(); 
+            // Carregamento único centralizado em abrirPainel()
+            abrirPainel();
         };
         reader.readAsText(file);
-        event.target.value = ''; 
+        event.target.value = '';
     }
 
     function renderizarIframe(conteudoHTML) {
         const iframe = document.getElementById('balanca-iframe');
-        if (iframe) {
-            htmlState = garantirTemaNoHtml(conteudoHTML);
-            iframe.removeAttribute('src');
-            iframe.srcdoc = htmlState;
-        }
+        if (!iframe || typeof conteudoHTML !== 'string' || !conteudoHTML.trim()) return;
+        htmlState = garantirTemaNoHtml(conteudoHTML);
+        _carregarSrcdoc(iframe, htmlState, { rolarParaTrilha: false });
     }
 
     function sincronizarEstadoInterno() {
         const iframe = document.getElementById('balanca-iframe');
-        if (!iframe || !htmlState) return;
+        // Proteção contra perda de dados: jamais serializa enquanto o iframe ainda não concluiu o load
+        if (!iframe || !htmlState || !iframeContentReady) return;
+        if (!_iframePossuiConteudoValido(iframe)) return;
 
         try {
             const doc = iframe.contentDocument || iframe.contentWindow.document;
-            
+
             doc.querySelectorAll('textarea').forEach(el => el.textContent = el.value);
             doc.querySelectorAll('input[type="text"], input[type="number"], input[type="hidden"]').forEach(el => el.setAttribute('value', el.value));
-            
-            // Tratamento Crítico de Checkboxes (Onde ficam as tarefas)
+
             doc.querySelectorAll('input[type="checkbox"], input[type="radio"]').forEach(el => {
                 if (el.checked) el.setAttribute('checked', 'checked');
                 else el.removeAttribute('checked');
@@ -324,10 +429,10 @@ window.BalancaManager = (function() {
             });
 
             doc.documentElement.setAttribute('data-theme', obterTemaModulo());
-            htmlState = '<!DOCTYPE html>\n' + doc.documentElement.outerHTML;
-
+            htmlState = '<!DOCTYPE html>
+' + doc.documentElement.outerHTML;
         } catch (e) {
-            console.error("[Juris Notes] Sincronização do painel falhou.", e);
+            console.error('[Juris Notes] Sincronização do painel falhou.', e);
         }
     }
 
@@ -336,19 +441,32 @@ window.BalancaManager = (function() {
     }
 
     function restoreHtmlState(htmlData) {
-        htmlState = htmlData || null;
-        if (htmlState) {
-            renderizarIframe(htmlState);
+        if (typeof htmlData === 'string' && htmlData.trim() && htmlData.length <= MAX_LEGACY_HTML_BYTES) {
+            htmlState = garantirTemaNoHtml(htmlData);
+            iframeContentReady = false;
+            iframeNeedsReload = true;
+            // Carregamento diferido: só renderiza quando o usuário abrir o Dossiê (economiza CPU/memória na retomada)
+        } else {
+            htmlState = null;
+            iframeContentReady = false;
+            iframeNeedsReload = true;
         }
-        // Timeout breve para dar tempo do Iframe renderizar antes de contar as tarefas no restore
-        setTimeout(atualizarInterface, 100); 
+        atualizarInterface();
     }
 
     function resetarEstado() {
         htmlState = null;
         pendingTasksCount = 0;
+        iframeContentReady = false;
+        iframeNeedsReload = true;
+        iframeLoadSeq++;
+
         const iframe = document.getElementById('balanca-iframe');
-        if (iframe) iframe.srcdoc = '';
+        if (iframe) {
+            _limparLoadListener(iframe);
+            iframe.removeAttribute('srcdoc');
+            iframe.removeAttribute('src');
+        }
         atualizarInterface();
     }
 

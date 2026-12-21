@@ -50,18 +50,45 @@ window.PdfEngine = (function () {
     }
 
     /* ================================================
-       MOCK COMPLETO DO LINKSERVICE (Compatível PDF.js V4)
+       MOCK COMPLETO DO LINKSERVICE (Compatível PDF.js V4.3)
        ================================================ */
     const jurisLinkService = {
         externalLinkEnabled: true,
         externalLinkRel: 'noopener noreferrer nofollow',
         externalLinkTarget: 2,
-        
+
+        /**
+         * Contrato obrigatório do PDF.js v4 (AnnotationLayer) para montar links externos.
+         * Valida estritamente o esquema via URL para rejeitar javascript:, data: e strings inválidas.
+         */
+        addLinkAttributes: function(link, url, newWindow = false) {
+            if (!link || !this.externalLinkEnabled || typeof url !== 'string') return;
+            const trimmed = url.trim();
+            if (!trimmed) return;
+
+            let parsed;
+            try {
+                parsed = new URL(trimmed);
+            } catch (_) {
+                return;
+            }
+
+            if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+                link.href = parsed.href;
+                link.title = parsed.href;
+                link.target = '_blank';
+                link.rel = this.externalLinkRel;
+            } else if (parsed.protocol === 'mailto:') {
+                // Não define target="_blank" em mailto: para evitar abrir aba vazia órfã
+                link.href = parsed.href;
+                link.title = parsed.href;
+                link.rel = this.externalLinkRel;
+            }
+        },
+
         goToDestination: async function(dest) {
-            console.group('🔵 [Diagnóstico LinkService] Gatilho Acionado!');
             if (!_pdfDoc) {
-                console.error('Falha: Documento PDF não está disponível no escopo.');
-                console.groupEnd();
+                console.warn('[PdfEngine] Link interno acionado sem documento PDF carregado.');
                 return;
             }
             try {
@@ -72,21 +99,27 @@ window.PdfEngine = (function () {
                 if (Array.isArray(explicitDest)) {
                     const pageRef = explicitDest[0];
                     let pageNum;
-                    
+
                     if (typeof pageRef === 'object' && pageRef !== null) {
                         const pageIndex = await _pdfDoc.getPageIndex(pageRef);
-                        pageNum = pageIndex + 1; 
+                        pageNum = pageIndex + 1;
                     } else if (Number.isInteger(pageRef)) {
                         pageNum = pageRef + 1;
                     }
-                    if (pageNum) this.goTo(pageNum);
+                    if (pageNum) jurisLinkService.goTo(pageNum);
                 }
             } catch (e) {
-                console.error('Exceção crítica na resolução do link:', e);
+                console.error('[PdfEngine] Erro ao resolver destino interno do PDF:', e);
             }
-            console.groupEnd();
         },
-        
+
+        goToPage: function(val) {
+            const pageNum = typeof val === 'number' ? val : parseInt(val, 10);
+            if (Number.isInteger(pageNum) && pageNum >= 1) {
+                jurisLinkService.goTo(pageNum);
+            }
+        },
+
         goTo: function(pageNum) {
             const pageContainer = document.querySelector(`.pdf-page-container[data-page-number="${pageNum}"]`);
             const scrollContainer = document.getElementById('pdf-container');
@@ -109,11 +142,11 @@ window.PdfEngine = (function () {
                 _deps.exibirToast('Página alvo não encontrada no DOM.', 'erro');
             }
         },
-        
+
         getDestinationHash: function(dest) { return ''; },
         getAnchorUrl: function(hash) { return ''; },
         setDocument: function(doc) {},
-        executeNamedAction: function(action) { console.log('[JurisNotes] Ação interna:', action); }
+        executeNamedAction: function(action) {}
     };
 
     /* ================================================
@@ -1150,6 +1183,28 @@ window.PdfEngine = (function () {
         canvas.height = Math.floor(viewport.height * effectiveDpr);
         canvas.style.cssText = 'position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: block;';
 
+        canvas.addEventListener('contextlost', () => {
+            if (!canvas.isConnected || container._renderSeq !== renderSeq) return;
+            container.dataset.needsCanvasRecovery = 'true';
+        });
+
+        canvas.addEventListener('contextrestored', () => {
+            if (!_pdfDoc || !canvas.isConnected || container._renderSeq !== renderSeq) return;
+            if (container.dataset.loaded !== 'true') return;
+
+            container.dataset.needsCanvasRecovery = 'true';
+
+            // Só re-renderiza de imediato se a aba estiver ativa e visível;
+            // caso contrário, a flag permanece armada para o próximo visibilitychange.
+            const abaVisivel = document.visibilityState === 'visible'
+                && (document.body.dataset.activeTab || 'leitura') === 'leitura';
+            if (abaVisivel) {
+                descarregarPaginaElemento(container);
+                container.dataset.loaded = 'loading';
+                renderizarPaginaElemento(num, container);
+            }
+        });
+
         const transform = effectiveDpr !== 1 ? [effectiveDpr, 0, 0, effectiveDpr, 0, 0] : null;
         container._renderTask = page.render({
             canvasContext: ctx,
@@ -1180,6 +1235,7 @@ window.PdfEngine = (function () {
             container.replaceChildren(canvas, textLayer, highlightLayerDiv, drawingLayerSvg);
             container.classList.remove('is-page-updating');
             container.dataset.loaded = 'true';
+            delete container.dataset.needsCanvasRecovery;
 
             // 3. Compensa o scroll em 2D usando a âncora preservada
             const anchor = _scrollAnchors.get(num);
@@ -1239,27 +1295,34 @@ window.PdfEngine = (function () {
                 });
             }
 
-            const annotationData = await page.getAnnotations();
-            if (annotationData && annotationData.length > 0 && container._renderSeq === renderSeq && container.contains(textLayer)) {
-                const annotationLayerDiv = document.createElement('div');
-                annotationLayerDiv.className = 'annotationLayer';
-                annotationLayerDiv.style.setProperty('--scale-factor', viewport.scale);
-                container.appendChild(annotationLayerDiv);
+            // Fronteira de falha isolada: erro em anotações de PDF corrompido jamais reverte dataset.loaded
+            try {
+                const annotationData = await page.getAnnotations();
+                if (annotationData && annotationData.length > 0 && container._renderSeq === renderSeq && container.contains(textLayer)) {
+                    const annotationLayerDiv = document.createElement('div');
+                    annotationLayerDiv.className = 'annotationLayer';
+                    annotationLayerDiv.style.setProperty('--scale-factor', viewport.scale);
+                    container.appendChild(annotationLayerDiv);
 
-                const annotationLayer = new pdfjsLib.AnnotationLayer({
-                    page: page,
-                    viewport: viewport,
-                    div: annotationLayerDiv,
-                    linkService: jurisLinkService,
-                    renderInteractiveForms: false
-                });
+                    const annotationLayer = new pdfjsLib.AnnotationLayer({
+                        page: page,
+                        viewport: viewport,
+                        div: annotationLayerDiv,
+                        linkService: jurisLinkService,
+                        renderInteractiveForms: false
+                    });
 
-                await annotationLayer.render({
-                    annotations: annotationData,
-                    viewport: viewport,
-                    intent: 'display',
-                    linkService: jurisLinkService
-                });
+                    await annotationLayer.render({
+                        annotations: annotationData,
+                        viewport: viewport,
+                        intent: 'display',
+                        linkService: jurisLinkService
+                    });
+                }
+            } catch (annotErr) {
+                console.warn(`[PdfEngine] Falha isolada ao renderizar anotações da página ${num}:`, annotErr);
+                const brokenLayer = container.querySelector(':scope > .annotationLayer');
+                if (brokenLayer) brokenLayer.remove();
             }
         } catch (err) {
             if (err.name !== 'RenderingCancelledException') {
@@ -1602,6 +1665,7 @@ window.PdfEngine = (function () {
         }
 
         container.classList.remove('is-page-updating');
+        delete container.dataset.needsCanvasRecovery;
         container.innerHTML = '';
 
         // Limpeza granular O(1) de cache na API do PDF.js 
@@ -1613,17 +1677,31 @@ window.PdfEngine = (function () {
     }
 
     function forcarReRenderizacaoVisiveis() {
-        if (!_pdfDoc) return;
-        // Travessia assintótica de O(N=4000) reduzida para O(K=~15)
+        if (!_pdfDoc) return 0;
+        let recuperadas = 0;
+
+        // Travessia O(K) restrita às páginas já efetivamente carregadas (ignora 'false' e 'loading' da faixa de 3000px)
         _activePages.forEach(container => {
+            if (container.dataset.loaded !== 'true') return;
+
             const canvas = container.querySelector('canvas');
-            // Se o navegador ceifou o contexto do Canvas na suspensão da aba
-            if (!canvas || canvas.width === 0) {
+            const ctx = canvas ? canvas.getContext('2d') : null;
+            const contextoPerdido = Boolean(ctx && typeof ctx.isContextLost === 'function' && ctx.isContextLost());
+            const marcadaParaRecuperacao = container.dataset.needsCanvasRecovery === 'true';
+            const bitmapInvalido = !canvas || canvas.width === 0 || canvas.height === 0;
+
+            if (marcadaParaRecuperacao || contextoPerdido || bitmapInvalido) {
+                const pageNum = parseInt(container.dataset.pageNumber, 10);
+                if (Number.isNaN(pageNum)) return;
+
                 descarregarPaginaElemento(container);
-                renderizarPaginaElemento(parseInt(container.dataset.pageNumber, 10), container);
-                container.dataset.loaded = 'true';
+                container.dataset.loaded = 'loading';
+                renderizarPaginaElemento(pageNum, container);
+                recuperadas++;
             }
         });
+
+        return recuperadas;
     }
 
     function encerrar() {

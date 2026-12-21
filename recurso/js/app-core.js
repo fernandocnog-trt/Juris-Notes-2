@@ -72,6 +72,8 @@ window.SplashScreenManager = (function() {
         if (estavaAberta) {
             _hideStartedAt = performance.now();
             _dispararSaidaPendente(240);
+        } else if (_pendingExitEntries.size > 0) {
+            _dispararSaidaPendente(0);
         }
     }
 
@@ -5237,14 +5239,38 @@ document.addEventListener("DOMContentLoaded", () => {
     if (historyContainer) historyContainer.addEventListener('scroll', checkScrollFabState, { passive: true });
 
     const pdfContainer = document.getElementById('pdf-container');
-    if (pdfContainer) {
+    if (pdfContainer && pdfContainer.dataset.linkGuardBound !== 'true') {
+        pdfContainer.dataset.linkGuardBound = 'true';
+
+        // Fase de bolha (false): executa APÓS o handler do PDF.js no elemento <a>
         pdfContainer.addEventListener('click', (e) => {
-            const linkAncorado = e.target.closest('.linkAnnotation a');
-            if (linkAncorado && !e.defaultPrevented) {
-                console.error('🔴 ALERTA: O PDF.js rejeitou a vinculação do evento! O clique vazou.');
-                e.preventDefault();
+            if (e.defaultPrevented) return;
+            const linkAncorado = e.target instanceof Element
+                ? e.target.closest('.linkAnnotation a')
+                : null;
+            if (!linkAncorado) return;
+
+            const rawHref = (linkAncorado.getAttribute('href') || '').trim();
+            const isHttpExterno = /^https?:\/\//i.test(rawHref);
+            const isMailto = /^mailto:/i.test(rawHref);
+
+            if (isHttpExterno) {
+                // Defesa em profundidade: garante nova aba segura sem perder a sessão atual
+                if (linkAncorado.target !== '_blank') {
+                    linkAncorado.target = '_blank';
+                }
+                if (!linkAncorado.rel || !linkAncorado.rel.includes('noopener')) {
+                    linkAncorado.rel = 'noopener noreferrer nofollow';
+                }
+                return;
             }
-        }, true);
+
+            if (isMailto) return;
+
+            // Somente links internos/inválidos não tratados pelo PDF.js são interceptados
+            e.preventDefault();
+            console.warn('[Juris Notes] Clique em link interno não tratado pelo PDF.js foi interceptado.', rawHref);
+        }, false);
     }
 
     document.addEventListener('keydown', (e) => {
@@ -5266,6 +5292,22 @@ document.addEventListener("DOMContentLoaded", () => {
         if (e.key === 'PageUp') PecaContextManager.irParaInicioPeca();
         else PecaContextManager.irParaFimPeca();
     });
+
+    // Detecta descarte de aba pelo navegador ou recarregamento (F5) durante sessão ativa
+    if (sessionStorage.getItem('juris_active_session') === 'true') {
+        const descartadaPeloNavegador = Boolean(document.wasDiscarded);
+        sessionStorage.removeItem('juris_active_session');
+
+        SplashScreenManager.aguardarSaidaVisual(() => {
+            const temPdf = Boolean(window.PdfEngine?.getPdfDoc?.());
+            if (temPdf || topicos.length > 0) return;
+
+            const msgRecuperacao = descartadaPeloNavegador
+                ? 'O navegador descartou esta aba para economizar memória. Clique em "Retomar Processo" para restaurar seu backup.'
+                : 'A página foi recarregada durante uma sessão ativa. Clique em "Retomar Processo" para restaurar seu backup.';
+            exibirToast(msgRecuperacao, 'aviso');
+        });
+    }
 
     SplashScreenManager.hideInitialLoad();
 });
@@ -5730,6 +5772,7 @@ async function retomarProcesso() {
         if (window.TextCaptureManager) TextCaptureManager.limpar(true, true);
 
         topicos      = pacote.dados;
+        sessionStorage.setItem('juris_active_session', 'true');
         limparNumeroProcesso();
         modoRetomada = true;
         _sessaoPossuiAudio = pacote.metadata.possuiAudio ?? false;
@@ -5794,6 +5837,7 @@ async function novoProcesso(event) {
         if (window.PdfDrawingManager) window.PdfDrawingManager.reset();
         if (window.RedactionManager) window.RedactionManager.reset();
         topicos = [];
+        sessionStorage.removeItem('juris_active_session');
         definirClasseRecursal('ro', { origem: 'auto', sobrescreverManual: true, pularReconciliacao: true });
         if (window.AbaAnotacoesIndicator) window.AbaAnotacoesIndicator.reset();
         if (window.GeneralPinsManager) window.GeneralPinsManager.reset();
@@ -6726,21 +6770,16 @@ window.addEventListener('pageshow', (event) => {
 });
 
 document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
-        if (sessionStorage.getItem('juris_active_session') === 'true' && topicos.length === 0) {
-            exibirToast('O navegador suspendeu esta aba e limpou a memória. Clique em "Retomar Processo" para carregar seu arquivo de backup.', 'erro');
-            sessionStorage.removeItem('juris_active_session'); 
-            return;
-        }
+    if (document.visibilityState !== 'visible') return;
 
-        // Recuperação ativa e cirúrgica dos Canvases (Sem layout thrashing O(N))
-        if (window.PdfEngine && window.PdfEngine.getPdfDoc && PdfEngine.getPdfDoc() && topicos.length > 0) {
-            console.log("[JURIS LOG] Retornou à aba. Reconstruindo contexto das páginas na viewport...");
-            // O(1) restrito às páginas ativas (Tracking via Set)
-            PdfEngine.forcarReRenderizacaoVisiveis();
-            
-            // Re-renderização leve e síncrona do UI pararelo
-            if(window.TopicsManager) TopicsManager.renderizarFichario(topicos);
+    const abaAtual = document.body.dataset.activeTab || 'leitura';
+    const temPdfCarregado = Boolean(window.PdfEngine && typeof PdfEngine.getPdfDoc === 'function' && PdfEngine.getPdfDoc());
+
+    // Recuperação cirúrgica restrita à aba Processo e independe de já existirem tópicos criados
+    if (temPdfCarregado && abaAtual === 'leitura') {
+        const paginasRecuperadas = PdfEngine.forcarReRenderizacaoVisiveis();
+        if (paginasRecuperadas > 0) {
+            console.info(`[Juris Notes] ${paginasRecuperadas} página(s) do PDF reconstruída(s) após perda de contexto.`);
         }
     }
 });

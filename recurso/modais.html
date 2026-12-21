@@ -933,7 +933,14 @@
             <button style="background: none; border: none; font-size: 1.2rem; cursor: pointer; color: #64748b;" onclick="BalancaManager.fecharPainel()">✕</button>
         </div>
     </div>
-    <iframe id="balanca-iframe" style="flex: 1; border: none; width: 100%; display: block; background: var(--bg-page);" sandbox="allow-same-origin allow-scripts allow-forms allow-modals"></iframe>
+    <!-- Same-origin intencional: BalancaManager depende de contentDocument para persistir edições
+         e rolar até a Trilha de Julgamento (incluindo dossiês legados salvos em backups antigos).
+         O atributo sandbox é mantido deliberadamente apesar do aviso no DevTools porque continua
+         bloqueando navegação top-level, pop-ups e downloads acidentais. -->
+    <iframe id="balanca-iframe"
+            title="Dossiê Recursal"
+            style="flex: 1; border: none; width: 100%; display: block; background: var(--bg-page);"
+            sandbox="allow-same-origin allow-scripts allow-forms allow-modals"></iframe>
 </div>
 
 <!-- MODAL EDITAR PILHA -->
