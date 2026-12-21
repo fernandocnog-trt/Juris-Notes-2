@@ -265,11 +265,7 @@ window.BalancaManager = (function() {
 
     function resetToGenerator() {
         if (htmlState !== null) {
-            const confirmacao = confirm("⚠️ Atenção:
-
-Isso substituirá o Dossiê atual. Se você fez marcações de checkbox que não foram salvas no backup principal, elas serão perdidas.
-
-Deseja gerar um novo dossiê?");
+            const confirmacao = confirm("⚠️ Atenção:\n\nIsso substituirá o Dossiê atual. Se você fez marcações de checkbox que não foram salvas no backup principal, elas serão perdidas.\n\nDeseja gerar um novo dossiê?");
             if (!confirmacao) return;
         }
 
@@ -352,16 +348,10 @@ Deseja gerar um novo dossiê?");
         }
 
         const confirmar = confirm(
-            `⚠️ Confirmação de Segurança (Importar Legado)
-
-` +
-            `Arquivo: "${file.name}"
-
-` +
+            `⚠️ Confirmação de Segurança (Importar Legado)\n\n` +
+            `Arquivo: "${file.name}"\n\n` +
             `Arquivos HTML importados podem executar scripts no contexto da sessão atual do Juris Notes. ` +
-            `Prossiga apenas se este arquivo for um Dossiê gerado pelo próprio sistema ou de origem confiável.
-
-` +
+            `Prossiga apenas se este arquivo for um Dossiê gerado pelo próprio sistema ou de origem confiável.\n\n` +
             `Deseja importar este arquivo?`
         );
         if (!confirmar) {
@@ -429,8 +419,7 @@ Deseja gerar um novo dossiê?");
             });
 
             doc.documentElement.setAttribute('data-theme', obterTemaModulo());
-            htmlState = '<!DOCTYPE html>
-' + doc.documentElement.outerHTML;
+            htmlState = '<!DOCTYPE html>\n' + doc.documentElement.outerHTML;
         } catch (e) {
             console.error('[Juris Notes] Sincronização do painel falhou.', e);
         }
