@@ -3684,8 +3684,40 @@ MINI PLAYER DE ÁUDIO — MODAL FOCADO (AI CONTEXT)
     transition: opacity 0.18s ease;
 }
 
-.pdf-page-container .drawingLayer {
+/* Isolamento de empilhamento por página: permite que <canvas> (multiply) mescle
+   com o fundo Jasmine e com os traços abaixo dele, mantendo letras pretas 100% nítidas */
+.pdf-page-container {
+    isolation: isolate;
+}
+
+.pdf-page-container > .drawingLayer {
+    z-index: 1;
+    mix-blend-mode: normal;
+}
+
+.pdf-page-container > canvas:not(.pdf-redaction-canvas) {
+    z-index: 2;
     mix-blend-mode: multiply;
+    pointer-events: none;
+}
+
+.pdf-page-container > .textLayer {
+    z-index: 3;
+}
+
+.pdf-page-container > .highlightLayer {
+    z-index: 4;
+}
+
+/* Mantém links clicáveis no topo sem bloquear a seleção de texto nas demais áreas da página */
+.pdf-page-container > .annotationLayer {
+    z-index: 5;
+    pointer-events: none;
+}
+
+.pdf-page-container > .annotationLayer section,
+.pdf-page-container > .annotationLayer .linkAnnotation > a {
+    pointer-events: auto;
 }
 
 .drawingLayer .pdf-drawing-stroke {
@@ -3694,6 +3726,13 @@ MINI PLAYER DE ÁUDIO — MODAL FOCADO (AI CONTEXT)
     stroke-linejoin: round;
     pointer-events: none;
     transition: opacity 0.14s ease, filter 0.14s ease;
+}
+
+/* Pré-visualização de arraste do Retângulo Arredondado (inspirada na ferramenta de recorte) */
+.drawingLayer .pdf-drawing-stroke.is-rect-preview {
+    fill: var(--preview-rect-fill, transparent);
+    fill-opacity: 0.10;
+    stroke-dasharray: 6 4;
 }
 
 .drawingLayer .pdf-drawing-halo {
@@ -3713,29 +3752,35 @@ MINI PLAYER DE ÁUDIO — MODAL FOCADO (AI CONTEXT)
     pointer-events: none;
 }
 
-/* ── ESCOPO 1: ABA PROCESSO (PDF) ── */
-body.modo-desenho-ativo[data-active-tab="leitura"] .pdf-page-container .textLayer,
-body.modo-desenho-ativo[data-active-tab="leitura"] .pdf-page-container .annotationLayer {
+/* ── ESCOPO 1: ABA PROCESSO (PDF) — neutraliza todas as camadas acima durante o modo desenho ── */
+body.modo-desenho-ativo[data-active-tab="leitura"] .pdf-page-container > .textLayer,
+body.modo-desenho-ativo[data-active-tab="leitura"] .pdf-page-container > .annotationLayer,
+body.modo-desenho-ativo[data-active-tab="leitura"] .pdf-page-container > .annotationLayer section,
+body.modo-desenho-ativo[data-active-tab="leitura"] .pdf-page-container > .annotationLayer .linkAnnotation > a,
+body.modo-desenho-ativo[data-active-tab="leitura"] .pdf-page-container > .highlightLayer .pdf-annotation-badge,
+body.modo-desenho-ativo[data-active-tab="leitura"] .pdf-page-container > .highlightLayer .pdf-extrator-pin {
     pointer-events: none;
     user-select: none;
 }
 
-body.modo-desenho-ativo[data-active-tab="leitura"] .pdf-page-container .drawingLayer {
+/* Mantém .drawingLayer em z-index: 1 (abaixo do <canvas>) mesmo desenhando,
+   preservando o texto preto legível em tempo real durante o arraste */
+body.modo-desenho-ativo[data-active-tab="leitura"] .pdf-page-container > .drawingLayer {
     pointer-events: auto;
-    z-index: 15;
+    z-index: 1;
     cursor: var(--drawing-cursor, crosshair);
 }
 
-body.modo-desenho-ativo.modo-desenho-borracha[data-active-tab="leitura"] .pdf-page-container .drawingLayer {
+body.modo-desenho-ativo.modo-desenho-borracha[data-active-tab="leitura"] .pdf-page-container > .drawingLayer {
     cursor: default;
 }
 
-body.modo-desenho-ativo.modo-desenho-borracha[data-active-tab="leitura"] .pdf-page-container .drawingLayer .pdf-drawing-hit {
+body.modo-desenho-ativo.modo-desenho-borracha[data-active-tab="leitura"] .pdf-page-container > .drawingLayer .pdf-drawing-hit {
     pointer-events: stroke;
     cursor: pointer;
 }
 
-body.modo-desenho-ativo.modo-desenho-borracha[data-active-tab="leitura"] .pdf-page-container .drawingLayer .pdf-drawing-item:hover .pdf-drawing-stroke {
+body.modo-desenho-ativo.modo-desenho-borracha[data-active-tab="leitura"] .pdf-page-container > .drawingLayer .pdf-drawing-item:hover .pdf-drawing-stroke {
     opacity: 0.38;
     stroke-dasharray: 6 4;
     filter: drop-shadow(0 0 2px rgba(239, 68, 68, 0.75));
@@ -3835,9 +3880,9 @@ body.modo-desenho-ativo.modo-desenho-borracha.notes-drawings-hidden[data-active-
     align-items: center;
     flex-wrap: wrap;
     justify-content: center;
-    gap: 8px;
+    gap: 6px;
     max-width: calc(100% - 168px);
-    padding: 7px 10px;
+    padding: 6px 9px;
     background: rgba(255, 255, 255, 0.95);
     border: 1px solid var(--border-color);
     border-radius: 12px;
@@ -3860,7 +3905,7 @@ body:has(#multi-capture-dock[data-visible="true"]) .pdf-drawings-hidden-pill {
 .drawing-dock-group {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
 }
 
 .drawing-dock-sep {
@@ -3974,10 +4019,10 @@ body:has(#multi-capture-dock[data-visible="true"]) .pdf-drawings-hidden-pill {
     border-color: var(--trt-blue-mid);
 }
 
-/* Swatches das 5 cores */
+/* Swatches das 6 cores */
 .drawing-color-swatch {
-    width: 22px;
-    height: 22px;
+    width: 20px;
+    height: 20px;
     border-radius: 50%;
     border: 2px solid rgba(255, 255, 255, 0.95);
     background: var(--swatch-color, #c62828);
@@ -4066,6 +4111,12 @@ body:has(#multi-capture-dock[data-visible="true"]) .pdf-drawings-hidden-pill {
 
 .pdf-drawings-hidden-pill[hidden] {
     display: none;
+}
+
+@media (max-width: 900px) {
+    .drawing-dock-sep {
+        display: none;
+    }
 }
 
 @media (max-width: 768px) {

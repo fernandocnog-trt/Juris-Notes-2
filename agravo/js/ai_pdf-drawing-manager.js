@@ -1,5 +1,5 @@
 /* ================================================
-   ai_pdf-drawing-manager.js — v2.0.0
+   ai_pdf-drawing-manager.js — v2.1.0
    Motor Vetorial (SVG) Unificado de Desenho Livre (PDF + Anotações — Módulo AI)
    ================================================ */
 window.PdfDrawingManager = (function () {
@@ -7,14 +7,40 @@ window.PdfDrawingManager = (function () {
 
     const SVG_NS = 'http://www.w3.org/2000/svg';
     const PREFS_STORAGE_KEY = 'juris_drawing_prefs';
-    const ALLOWED_COLORS = Object.freeze(['#c62828', '#1a3a5c', '#2e7d32', '#7b1fa2', '#1e293b']);
-    const ALLOWED_SIZES  = Object.freeze([2.2, 4, 7]);
+    const SCHEMA_VERSION = 2;
+
+    // Paleta ativa (6 cores): todas >= 3,30:1 sobre Jasmine (#FFD580) mesmo a 92% e >= 4,9:1 sobre Branco
+    const PALETTE_COLORS = Object.freeze([
+        '#c62828', // Vermelho
+        '#2563eb', // Azul Cobalto
+        '#006d77', // Turquesa Petróleo
+        '#2e7d32', // Verde Escuro
+        '#7b1fa2', // Roxo
+        '#d81b60'  // Magenta
+    ]);
+    // Cores e espessura descontinuadas na UI, mantidas na leitura de backups históricos
+    const LEGACY_COLORS = Object.freeze(['#1a3a5c', '#1e293b', '#00838f']);
+    const ALLOWED_SIZES = Object.freeze([2.2, 4]);
+    const LEGACY_SIZES  = Object.freeze([7]);
+
+    const VALID_TYPES   = Object.freeze(['pen', 'line', 'arrow', 'rect']);
+    const SHAPE_TYPES   = Object.freeze(['line', 'arrow', 'rect']);
+    const TOOL_ACTION_MAP = Object.freeze({
+        'tool-pen': 'pen',
+        'tool-line': 'line',
+        'tool-arrow': 'arrow',
+        'tool-rect': 'rect',
+        'tool-eraser': 'eraser'
+    });
+
     const DEFAULT_COLOR  = '#c62828';
     const DEFAULT_SIZE   = 4;
 
-    const MIN_POINT_DIST_SQ     = 6.25;  // ~2.5px durante captura
+    const MIN_POINT_DIST_SQ     = 6.25;  // ~2.5px durante captura livre
+    const MIN_SHAPE_DRAG_PX     = 6;     // Descarta cliques acidentais sem arraste em figuras
+    const RECT_CORNER_RADIUS_PX = 16;    // Raio generoso para bordas bem arredondadas
     const RDP_EPSILON           = 0.6;   // Tolerância Ramer–Douglas–Peucker
-    const SHIFT_SNAP_RAD        = (4 * Math.PI) / 180; // ±4° para alinhar H/V na tela
+    const SHIFT_SNAP_RAD        = (4 * Math.PI) / 180; // ±4° para H/V na caneta livre
     const MAX_POINTS            = 4000;
     const MAX_STROKES_PER_SCOPE = 800;
     const MAX_UNDO_STACK        = 40;
@@ -31,15 +57,16 @@ window.PdfDrawingManager = (function () {
     const SEMANTIC_TEXT_SELECTOR = '.sub-text-content, .preamble-body-text, .card-texto, .pilha-editavel-desc, .audio-degravacao-text, .scrollable-stack-text, .hierarquia-titulo';
 
     let _ativo = false;
-    let _ferramenta = 'pen'; // 'pen' | 'eraser'
+    let _ferramenta = 'pen'; // 'pen' | 'line' | 'arrow' | 'rect' | 'eraser'
+    let _ultimaFerramentaDesenho = 'pen';
     let _corAtual = DEFAULT_COLOR;
     let _espessuraAtual = DEFAULT_SIZE;
     let _ocultoPorAba = { leitura: false, historico: false };
     let _ultimaAbaConhecida = 'leitura';
     let _dicaAtivacaoExibida = false;
 
-    let _tracosPorPagina = new Map(); // Map<pageNum, Array<{ id, color, width, points }>>
-    let _tracosPorTopico = new Map(); // Map<topicoId, Array<{ id, color, width, anchor, inScroll, refW, sig, points }>>
+    let _tracosPorPagina = new Map(); // Map<pageNum, Array<{ id, type, color, width, points }>>
+    let _tracosPorTopico = new Map(); // Map<topicoId, Array<{ id, type, color, width, anchor, inScroll, refW, sig, points }>>
     let _undoStacks = { leitura: [], historico: [] };
     let _desenhoEmCurso = null;
 
@@ -327,23 +354,134 @@ window.PdfDrawingManager = (function () {
         return out;
     }
 
+    function _ehFerramentaFigura(tipo) {
+        return SHAPE_TYPES.includes(tipo);
+    }
+
     /**
-     * Alinha o ponto final em coordenadas de tela (viewport) quando o ângulo fica
-     * a até ±4° da horizontal ou vertical — funciona corretamente mesmo em página girada.
+     * Limita um raio partindo de `p0` na direção unitária `(ux, uy)` com comprimento `len`
+     * às bordas `[0, boundsW] x [0, boundsH]`, preservando exatamente o ângulo travado.
      */
-    function _alinharPontoRetaNaTela(origemView, alvoView) {
+    function _limitarRaioNaCaixa(p0, ux, uy, len, boundsW, boundsH) {
+        let maxLen = len;
+        if (Number.isFinite(boundsW) && boundsW > 0) {
+            if (ux > 1e-6) maxLen = Math.min(maxLen, (boundsW - p0[0]) / ux);
+            else if (ux < -1e-6) maxLen = Math.min(maxLen, (0 - p0[0]) / ux);
+        }
+        if (Number.isFinite(boundsH) && boundsH > 0) {
+            if (uy > 1e-6) maxLen = Math.min(maxLen, (boundsH - p0[1]) / uy);
+            else if (uy < -1e-6) maxLen = Math.min(maxLen, (0 - p0[1]) / uy);
+        }
+        maxLen = Math.max(0, maxLen);
+        return [
+            _arredondar(p0[0] + ux * maxLen),
+            _arredondar(p0[1] + uy * maxLen)
+        ];
+    }
+
+    function _alinharPontoRetaNaTela(origemView, alvoView, { modoFigura = false, boundsW = Infinity, boundsH = Infinity } = {}) {
         const dx = alvoView[0] - origemView[0];
         const dy = alvoView[1] - origemView[1];
-        if (dx === 0 && dy === 0) return alvoView;
+        const len = Math.hypot(dx, dy);
+        if (len === 0) return alvoView;
 
-        const ang = Math.atan2(Math.abs(dy), Math.abs(dx));
-        if (ang <= SHIFT_SNAP_RAD) {
+        if (modoFigura) {
+            // Shift em Reta ou Seta trava em incrementos precisos de 45° sem sair da página
+            const ang = Math.atan2(dy, dx);
+            const snapped = Math.round(ang / (Math.PI / 4)) * (Math.PI / 4);
+            return _limitarRaioNaCaixa(origemView, Math.cos(snapped), Math.sin(snapped), len, boundsW, boundsH);
+        }
+
+        // Shift na Caneta Livre mantém o comportamento original (±4° H/V)
+        const angAbs = Math.atan2(Math.abs(dy), Math.abs(dx));
+        if (angAbs <= SHIFT_SNAP_RAD) {
             return [_arredondar(alvoView[0]), _arredondar(origemView[1])];
         }
-        if ((Math.PI / 2 - ang) <= SHIFT_SNAP_RAD) {
+        if ((Math.PI / 2 - angAbs) <= SHIFT_SNAP_RAD) {
             return [_arredondar(origemView[0]), _arredondar(alvoView[1])];
         }
         return [_arredondar(alvoView[0]), _arredondar(alvoView[1])];
+    }
+
+    function _alinharPontoRetanguloNaTela(origemView, alvoView) {
+        const dx = alvoView[0] - origemView[0];
+        const dy = alvoView[1] - origemView[1];
+        // Usa o menor cateto: garante proporção 1:1 sempre contida nos limites da página
+        const lado = Math.min(Math.abs(dx), Math.abs(dy));
+        if (lado === 0) return alvoView;
+        return [
+            _arredondar(origemView[0] + (dx >= 0 ? lado : -lado)),
+            _arredondar(origemView[1] + (dy >= 0 ? lado : -lado))
+        ];
+    }
+
+    function _construirPathSeta(p0, p1, strokeWidthVisual) {
+        const dx = p1[0] - p0[0];
+        const dy = p1[1] - p0[1];
+        const len = Math.hypot(dx, dy);
+        if (len < 0.5) return '';
+
+        const ang = Math.atan2(dy, dx);
+        // Ponta chevron aberta e discreta, proporcional à espessura e contida em setas curtas
+        const headLen = Math.min(len * 0.42, Math.max(9, strokeWidthVisual * 3.2));
+        const spread = 0.48; // ~27,5° de abertura
+
+        const xL = _arredondar(p1[0] - headLen * Math.cos(ang - spread));
+        const yL = _arredondar(p1[1] - headLen * Math.sin(ang - spread));
+        const xR = _arredondar(p1[0] - headLen * Math.cos(ang + spread));
+        const yR = _arredondar(p1[1] - headLen * Math.sin(ang + spread));
+
+        return `M ${p0[0]} ${p0[1]} L ${p1[0]} ${p1[1]} M ${xL} ${yL} L ${p1[0]} ${p1[1]} L ${xR} ${yR}`;
+    }
+
+    function _construirPathRetanguloArredondado(p0, p1, escalaTraco = 1.0) {
+        const x = _arredondar(Math.min(p0[0], p1[0]));
+        const y = _arredondar(Math.min(p0[1], p1[1]));
+        const w = _arredondar(Math.abs(p1[0] - p0[0]));
+        const h = _arredondar(Math.abs(p1[1] - p0[1]));
+        if (w < 0.5 && h < 0.5) return '';
+
+        const r = _arredondar(Math.min(RECT_CORNER_RADIUS_PX * escalaTraco, w / 2, h / 2));
+        const x2 = _arredondar(x + w);
+        const y2 = _arredondar(y + h);
+
+        if (r <= 0.2) {
+            return `M ${x} ${y} H ${x2} V ${y2} H ${x} Z`;
+        }
+
+        return `M ${_arredondar(x + r)} ${y}`
+            + ` H ${_arredondar(x2 - r)}`
+            + ` A ${r} ${r} 0 0 1 ${x2} ${_arredondar(y + r)}`
+            + ` V ${_arredondar(y2 - r)}`
+            + ` A ${r} ${r} 0 0 1 ${_arredondar(x2 - r)} ${y2}`
+            + ` H ${_arredondar(x + r)}`
+            + ` A ${r} ${r} 0 0 1 ${x} ${_arredondar(y2 - r)}`
+            + ` V ${_arredondar(y + r)}`
+            + ` A ${r} ${r} 0 0 1 ${_arredondar(x + r)} ${y} Z`;
+    }
+
+    const SHAPE_RENDERERS = Object.freeze({
+        pen: (pts) => _construirPathD(pts),
+        line: (pts) => {
+            if (pts.length < 2) return '';
+            const p0 = pts[0];
+            const p1 = pts[pts.length - 1];
+            return `M ${p0[0]} ${p0[1]} L ${p1[0]} ${p1[1]}`;
+        },
+        arrow: (pts, { strokeWidthVisual = 4 }) => {
+            if (pts.length < 2) return '';
+            return _construirPathSeta(pts[0], pts[pts.length - 1], strokeWidthVisual);
+        },
+        rect: (pts, { escalaTraco = 1.0 }) => {
+            if (pts.length < 2) return '';
+            return _construirPathRetanguloArredondado(pts[0], pts[pts.length - 1], escalaTraco);
+        }
+    });
+
+    function _construirPathPorTipo(tipo, pontosProjetados, opts = {}) {
+        if (!Array.isArray(pontosProjetados) || pontosProjetados.length === 0) return '';
+        const renderer = SHAPE_RENDERERS[tipo] || SHAPE_RENDERERS.pen;
+        return renderer(pontosProjetados, opts);
     }
 
     function _construirPathD(pontosProjetados) {
@@ -379,9 +517,21 @@ window.PdfDrawingManager = (function () {
             if (!raw) return;
             const parsed = JSON.parse(raw);
             if (!parsed || typeof parsed !== 'object') return;
-            if (ALLOWED_COLORS.includes(parsed.color)) _corAtual = parsed.color;
+
+            if (PALETTE_COLORS.includes(parsed.color)) {
+                _corAtual = parsed.color;
+            } else if (parsed.color === '#1a3a5c') {
+                _corAtual = '#2563eb'; // Migra preferência antiga de azul escuro p/ azul cobalto
+            } else if (parsed.color === '#1e293b' || parsed.color === '#00838f') {
+                _corAtual = '#006d77'; // Migra preferência antiga p/ turquesa petróleo
+            }
+
             const w = Number(parsed.width);
-            if (ALLOWED_SIZES.includes(w)) _espessuraAtual = w;
+            if (ALLOWED_SIZES.includes(w)) {
+                _espessuraAtual = w;
+            } else if (w === 7) {
+                _espessuraAtual = DEFAULT_SIZE; // Migra espessura grossa removida p/ média
+            }
         } catch (_) {
             // Falha silenciosa: mantém padrões seguros
         }
@@ -397,7 +547,21 @@ window.PdfDrawingManager = (function () {
     }
 
     function _atualizarCursorDinamico() {
-        const diametro = _espessuraAtual <= 2.5 ? 8 : (_espessuraAtual <= 5 ? 12 : 16);
+        if (_ehFerramentaFigura(_ferramenta)) {
+            // Mira vetorial estilo ferramenta de recorte com ponto da cor selecionada
+            const svgMira = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">`
+                + `<path d="M12 3v18M3 12h18" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/>`
+                + `<path d="M12 3v18M3 12h18" stroke="#1e293b" stroke-width="1.3" stroke-linecap="round"/>`
+                + `<circle cx="18.5" cy="18.5" r="3.4" fill="${_corAtual}" stroke="#ffffff" stroke-width="1.3"/>`
+                + `</svg>`;
+            document.documentElement.style.setProperty(
+                '--drawing-cursor',
+                `url("data:image/svg+xml,${encodeURIComponent(svgMira)}") 12 12, crosshair`
+            );
+            return;
+        }
+
+        const diametro = _espessuraAtual <= 2.5 ? 8 : 12;
         const box = diametro + 6;
         const centro = box / 2;
         const raio = diametro / 2;
@@ -430,7 +594,9 @@ window.PdfDrawingManager = (function () {
         onDarkSurface = false,
         clipPathId = null
     } = {}) {
-        const d = _construirPathD(pontosProjetados);
+        const strokeWidthVisual = _arredondar(traco.width * escalaTraco);
+        const tipo = VALID_TYPES.includes(traco.type) ? traco.type : 'pen';
+        const d = _construirPathPorTipo(tipo, pontosProjetados, { strokeWidthVisual, escalaTraco });
         if (!d) return null;
 
         const classes = ['pdf-drawing-item'];
@@ -443,7 +609,6 @@ window.PdfDrawingManager = (function () {
         if (traco.anchor) g.dataset.anchorKey = traco.anchor;
         if (clipPathId) g.setAttribute('clip-path', `url(#${clipPathId})`);
 
-        const strokeWidthVisual = _arredondar(traco.width * escalaTraco);
         const hitWidth = Math.max(16, Math.round(strokeWidthVisual + 12));
 
         const hitPath = document.createElementNS(SVG_NS, 'path');
@@ -858,6 +1023,20 @@ window.PdfDrawingManager = (function () {
         }
     }
 
+    /**
+     * Ponto único de mutação do estado da ferramenta: garante invariante de sincronismo
+     * entre `_ferramenta`, `_ultimaFerramentaDesenho` e o cursor vetorial.
+     */
+    function _definirFerramenta(novaFerramenta, { atualizarCursor = true } = {}) {
+        const permitidas = ['pen', 'line', 'arrow', 'rect', 'eraser'];
+        const alvo = permitidas.includes(novaFerramenta) ? novaFerramenta : 'pen';
+        _ferramenta = alvo;
+        if (alvo !== 'eraser') {
+            _ultimaFerramentaDesenho = alvo;
+        }
+        if (atualizarCursor) _atualizarCursorDinamico();
+    }
+
     function _atualizarUI() {
         const abaAtiva = _obterAbaAtiva();
         const podeDesenhar = _podeDesenharNaAba(abaAtiva);
@@ -888,18 +1067,26 @@ window.PdfDrawingManager = (function () {
         const dock = document.getElementById('pdf-drawing-dock');
         if (dock) dock.hidden = !modoAtivoEfetivo;
 
-        const btnPen = document.getElementById('btn-drawing-pen');
+        const mapaBotoesFerramenta = {
+            pen: 'btn-drawing-pen',
+            line: 'btn-drawing-line',
+            arrow: 'btn-drawing-arrow',
+            rect: 'btn-drawing-rect',
+            eraser: 'btn-drawing-eraser'
+        };
+        Object.entries(mapaBotoesFerramenta).forEach(([toolKey, btnId]) => {
+            const btn = document.getElementById(btnId);
+            if (!btn) return;
+            const ativa = _ferramenta === toolKey;
+            btn.classList.toggle('is-active', ativa);
+            btn.setAttribute('aria-pressed', String(ativa));
+        });
+
         const btnEraser = document.getElementById('btn-drawing-eraser');
-        if (btnPen) {
-            btnPen.classList.toggle('is-active', _ferramenta === 'pen');
-            btnPen.setAttribute('aria-pressed', String(_ferramenta === 'pen'));
-        }
         if (btnEraser) {
-            btnEraser.classList.toggle('is-active', _ferramenta === 'eraser');
-            btnEraser.setAttribute('aria-pressed', String(_ferramenta === 'eraser'));
             btnEraser.title = abaAtiva === 'historico'
-                ? 'Borracha por clique (clique num traço · Shift+Clique limpa todos os rabiscos do card)'
-                : 'Borracha por clique (clique em um traço para apagá-lo por inteiro)';
+                ? 'Borracha por clique (clique num traço ou figura · Shift+Clique limpa todos os rabiscos do card)'
+                : 'Borracha por clique (clique num traço ou figura para apagá-lo por inteiro)';
         }
 
         document.querySelectorAll('#pdf-drawing-dock .drawing-color-swatch').forEach(btn => {
@@ -994,12 +1181,37 @@ window.PdfDrawingManager = (function () {
         _deps.salvarBackup();
     }
 
+    function _resolverPontoFinalFigura(ctx, isShift) {
+        const p0 = ctx.pontosView[0];
+        let p1 = ctx.ultimoPontoView;
+        if (isShift) {
+            p1 = (ctx.tipo === 'rect')
+                ? _alinharPontoRetanguloNaTela(p0, p1)
+                : _alinharPontoRetaNaTela(p0, p1, {
+                    modoFigura: true,
+                    boundsW: ctx.boundsW,
+                    boundsH: ctx.boundsH
+                });
+        }
+        return p1;
+    }
+
     function _atualizarPreviaEmCurso(isShift) {
         if (!_desenhoEmCurso) return;
-        const { tempPath, tempHalo, pontosView, ultimoPontoView } = _desenhoEmCurso;
-        const d = (isShift && pontosView.length >= 1)
-            ? _construirPathD([pontosView[0], _alinharPontoRetaNaTela(pontosView[0], ultimoPontoView)])
-            : _construirPathD(pontosView);
+        const ctx = _desenhoEmCurso;
+        const { tempPath, tempHalo, pontosView, ultimoPontoView, tipo, strokeWidthVisual, escalaTraco } = ctx;
+        let d = '';
+
+        if (_ehFerramentaFigura(tipo)) {
+            const p0 = pontosView[0];
+            const p1 = _resolverPontoFinalFigura(ctx, isShift);
+            d = _construirPathPorTipo(tipo, [p0, p1], { strokeWidthVisual, escalaTraco });
+        } else {
+            d = (isShift && pontosView.length >= 1)
+                ? _construirPathD([pontosView[0], _alinharPontoRetaNaTela(pontosView[0], ultimoPontoView)])
+                : _construirPathD(pontosView);
+        }
+
         tempPath.setAttribute('d', d);
         if (tempHalo) tempHalo.setAttribute('d', d);
     }
@@ -1019,6 +1231,20 @@ window.PdfDrawingManager = (function () {
         if (ctx.tempPath && ctx.tempPath.parentNode) ctx.tempPath.remove();
         if (cancelar || ctx.pontosArmazenados.length === 0) return;
 
+        const ehFigura = _ehFerramentaFigura(ctx.tipo);
+        let pontaViewFinal = ctx.ultimoPontoView;
+
+        if (ehFigura) {
+            const p0View = ctx.pontosView[0];
+            pontaViewFinal = _resolverPontoFinalFigura(ctx, isShiftFinal);
+            const dx = pontaViewFinal[0] - p0View[0];
+            const dy = pontaViewFinal[1] - p0View[1];
+            const dist = Math.hypot(dx, dy);
+            const rectDegenerado = ctx.tipo === 'rect'
+                && (Math.abs(dx) < MIN_SHAPE_DRAG_PX || Math.abs(dy) < MIN_SHAPE_DRAG_PX);
+            if (dist < MIN_SHAPE_DRAG_PX || rectDegenerado) return;
+        }
+
         if (ctx.escopo === 'pdf') {
             const listaAtual = _tracosPorPagina.get(ctx.pageNum);
             if (listaAtual && listaAtual.length >= MAX_STROKES_PER_SCOPE) {
@@ -1026,12 +1252,16 @@ window.PdfDrawingManager = (function () {
                 return;
             }
 
+            const normalizar = (window.PdfEngine && typeof PdfEngine.normalizarPontoParaBase === 'function')
+                ? (x, y) => PdfEngine.normalizarPontoParaBase(ctx.pageNum, x, y)
+                : (x, y) => ({ x, y });
+
             let pontosFinais;
-            if (isShiftFinal && ctx.pontosView.length >= 1) {
+            if (ehFigura) {
+                const pFimBase = normalizar(pontaViewFinal[0], pontaViewFinal[1]);
+                pontosFinais = [ctx.pontosArmazenados[0], [_arredondar(pFimBase.x), _arredondar(pFimBase.y)]];
+            } else if (isShiftFinal && ctx.pontosView.length >= 1) {
                 const pontaView = _alinharPontoRetaNaTela(ctx.pontosView[0], ctx.ultimoPontoView);
-                const normalizar = (window.PdfEngine && typeof PdfEngine.normalizarPontoParaBase === 'function')
-                    ? (x, y) => PdfEngine.normalizarPontoParaBase(ctx.pageNum, x, y)
-                    : (x, y) => ({ x, y });
                 const pFimBase = normalizar(pontaView[0], pontaView[1]);
                 pontosFinais = [ctx.pontosArmazenados[0], [_arredondar(pFimBase.x), _arredondar(pFimBase.y)]];
             } else {
@@ -1040,6 +1270,7 @@ window.PdfDrawingManager = (function () {
 
             const novoTraco = {
                 id: _gerarId(),
+                type: ctx.tipo,
                 color: _corAtual,
                 width: _espessuraAtual,
                 points: pontosFinais
@@ -1062,25 +1293,56 @@ window.PdfDrawingManager = (function () {
             return;
         }
 
+        let inScrollFinal = Boolean(ctx.inScroll);
+        let refWFinal = ctx.refW;
         let pontosFinais;
-        if (isShiftFinal && ctx.pontosView.length >= 1) {
+
+        if (ehFigura) {
+            // Promove para âncora do card se seta/reta iniciar dentro de área rolável e apontar para fora dela
+            const saiuDoScroller = Boolean(
+                ctx.inScroll && ctx.scrollBoundsInStage && (
+                    pontaViewFinal[0] < ctx.scrollBoundsInStage.left - 8 ||
+                    pontaViewFinal[0] > ctx.scrollBoundsInStage.right + 8 ||
+                    pontaViewFinal[1] < ctx.scrollBoundsInStage.top - 8 ||
+                    pontaViewFinal[1] > ctx.scrollBoundsInStage.bottom + 8
+                )
+            );
+
+            if (saiuDoScroller) {
+                inScrollFinal = false;
+                refWFinal = ctx.cardRefW;
+                pontosFinais = [
+                    [_arredondar(ctx.pontosView[0][0] - ctx.cardOriginOffsetX), _arredondar(ctx.pontosView[0][1] - ctx.cardOriginOffsetY)],
+                    [_arredondar(pontaViewFinal[0] - ctx.cardOriginOffsetX), _arredondar(pontaViewFinal[1] - ctx.cardOriginOffsetY)]
+                ];
+            } else {
+                const scrollX = ctx.scrollEl ? ctx.scrollEl.scrollLeft : 0;
+                const scrollY = ctx.scrollEl ? ctx.scrollEl.scrollTop : 0;
+                pontosFinais = [
+                    ctx.pontosArmazenados[0],
+                    [_arredondar((pontaViewFinal[0] - ctx.originOffsetX) + scrollX), _arredondar((pontaViewFinal[1] - ctx.originOffsetY) + scrollY)]
+                ];
+            }
+        } else if (isShiftFinal && ctx.pontosView.length >= 1) {
             const pontaView = _alinharPontoRetaNaTela(ctx.pontosView[0], ctx.ultimoPontoView);
             const scrollX = ctx.scrollEl ? ctx.scrollEl.scrollLeft : 0;
             const scrollY = ctx.scrollEl ? ctx.scrollEl.scrollTop : 0;
-            const dx = _arredondar((pontaView[0] - ctx.originOffsetX) + scrollX);
-            const dy = _arredondar((pontaView[1] - ctx.originOffsetY) + scrollY);
-            pontosFinais = [ctx.pontosArmazenados[0], [dx, dy]];
+            pontosFinais = [
+                ctx.pontosArmazenados[0],
+                [_arredondar((pontaView[0] - ctx.originOffsetX) + scrollX), _arredondar((pontaView[1] - ctx.originOffsetY) + scrollY)]
+            ];
         } else {
             pontosFinais = _simplificarRDP(ctx.pontosArmazenados, RDP_EPSILON);
         }
 
         const novoTraco = {
             id: _gerarId(),
+            type: ctx.tipo,
             color: _corAtual,
             width: _espessuraAtual,
             anchor: ctx.anchorKey,
-            inScroll: Boolean(ctx.inScroll),
-            refW: ctx.refW,
+            inScroll: inScrollFinal,
+            refW: refWFinal,
             sig: ctx.sig,
             points: pontosFinais
         };
@@ -1140,18 +1402,25 @@ window.PdfDrawingManager = (function () {
         const zoom = (window.PdfEngine && typeof PdfEngine.getPageViewState === 'function')
             ? PdfEngine.getPageViewState(pageNum).zoom
             : 1.0;
+        const strokeWidthVisual = _arredondar(_espessuraAtual * zoom);
 
         const tempPath = document.createElementNS(SVG_NS, 'path');
-        tempPath.setAttribute('class', 'pdf-drawing-stroke');
+        tempPath.setAttribute('class', _ferramenta === 'rect' ? 'pdf-drawing-stroke is-rect-preview' : 'pdf-drawing-stroke');
         tempPath.setAttribute('stroke', _corAtual);
-        tempPath.setAttribute('stroke-width', String(_arredondar(_espessuraAtual * zoom)));
-        tempPath.setAttribute('d', _construirPathD([ptView]));
+        tempPath.setAttribute('stroke-width', String(strokeWidthVisual));
+        if (_ferramenta === 'rect') tempPath.style.setProperty('--preview-rect-fill', _corAtual);
+        tempPath.setAttribute('d', _ehFerramentaFigura(_ferramenta) ? '' : _construirPathD([ptView]));
         svgEl.appendChild(tempPath);
 
         try { svgEl.setPointerCapture(e.pointerId); } catch (_) {}
 
         _desenhoEmCurso = {
             escopo: 'pdf',
+            tipo: _ferramenta,
+            escalaTraco: zoom,
+            strokeWidthVisual,
+            boundsW: rect.width,
+            boundsH: rect.height,
             pageNum,
             pageContainer,
             captureEl: svgEl,
@@ -1206,9 +1475,20 @@ window.PdfDrawingManager = (function () {
         const baseRect = inScroll ? hit.scrollRect : (hit ? hit.rect : null);
         const originOffsetX = baseRect ? (baseRect.left - stageRect.left) : 0;
         const originOffsetY = baseRect ? (baseRect.top - stageRect.top) : 0;
+        const cardOriginOffsetX = hit ? (hit.rect.left - stageRect.left) : 0;
+        const cardOriginOffsetY = hit ? (hit.rect.top - stageRect.top) : 0;
+        const cardRefW = hit ? Math.round(hit.rect.width) : 0;
+        const scrollBoundsInStage = (inScroll && hit.scrollRect)
+            ? {
+                left: hit.scrollRect.left - stageRect.left,
+                top: hit.scrollRect.top - stageRect.top,
+                right: hit.scrollRect.right - stageRect.left,
+                bottom: hit.scrollRect.bottom - stageRect.top
+            }
+            : null;
+
         const scrollLeft = scrollEl ? scrollEl.scrollLeft : 0;
         const scrollTop = scrollEl ? scrollEl.scrollTop : 0;
-
         const refW = baseRect ? Math.round(baseRect.width) : 0;
         const sig = hit ? _calcularAssinaturaTexto(hit.el) : null;
         const onDarkSurface = Boolean(hit && _ehSuperficieEscura(hit.el));
@@ -1218,6 +1498,7 @@ window.PdfDrawingManager = (function () {
             _arredondar((localX - originOffsetX) + scrollLeft),
             _arredondar((localY - originOffsetY) + scrollTop)
         ];
+        const initialD = _ehFerramentaFigura(_ferramenta) ? '' : _construirPathD([ptView]);
 
         // Prévia isolada em #notes-drawing-preview (nunca destruída por sincronizações de fundo)
         const tempGroup = document.createElementNS(SVG_NS, 'g');
@@ -1226,15 +1507,16 @@ window.PdfDrawingManager = (function () {
             tempHalo = document.createElementNS(SVG_NS, 'path');
             tempHalo.setAttribute('class', 'pdf-drawing-halo');
             tempHalo.setAttribute('stroke-width', String(_arredondar(_espessuraAtual + 3)));
-            tempHalo.setAttribute('d', _construirPathD([ptView]));
+            tempHalo.setAttribute('d', initialD);
             tempGroup.appendChild(tempHalo);
         }
 
         const tempPath = document.createElementNS(SVG_NS, 'path');
-        tempPath.setAttribute('class', 'pdf-drawing-stroke');
+        tempPath.setAttribute('class', _ferramenta === 'rect' ? 'pdf-drawing-stroke is-rect-preview' : 'pdf-drawing-stroke');
         tempPath.setAttribute('stroke', _corAtual);
         tempPath.setAttribute('stroke-width', String(_espessuraAtual));
-        tempPath.setAttribute('d', _construirPathD([ptView]));
+        if (_ferramenta === 'rect') tempPath.style.setProperty('--preview-rect-fill', _corAtual);
+        tempPath.setAttribute('d', initialD);
         tempGroup.appendChild(tempPath);
         previewEl.appendChild(tempGroup);
 
@@ -1242,6 +1524,11 @@ window.PdfDrawingManager = (function () {
 
         _desenhoEmCurso = {
             escopo: 'notes',
+            tipo: _ferramenta,
+            escalaTraco: 1.0,
+            strokeWidthVisual: _espessuraAtual,
+            boundsW: stageRect.width,
+            boundsH: stageRect.height,
             topicoId,
             svgEl,
             captureEl: svgEl,
@@ -1254,6 +1541,10 @@ window.PdfDrawingManager = (function () {
             scrollEl,
             originOffsetX,
             originOffsetY,
+            cardOriginOffsetX,
+            cardOriginOffsetY,
+            cardRefW,
+            scrollBoundsInStage,
             refW,
             sig,
             pontosArmazenados: [ptStored],
@@ -1264,6 +1555,11 @@ window.PdfDrawingManager = (function () {
 
     function _handleNotesWheel(e) {
         if (!_ativo || _obterAbaAtiva() !== 'historico') return;
+        // Trava rolagem interna durante arraste ativo para evitar divergência entre prévia e figura gravada
+        if (_desenhoEmCurso) {
+            e.preventDefault();
+            return;
+        }
         const scroller = _encontrarScrollerInternoSobCursor(e.clientX, e.clientY);
         if (!scroller) return;
 
@@ -1298,6 +1594,22 @@ window.PdfDrawingManager = (function () {
         const ctx = _desenhoEmCurso;
         const coalescidos = (typeof e.getCoalescedEvents === 'function') ? e.getCoalescedEvents() : [];
         const eventos = coalescidos.length > 0 ? coalescidos : [e];
+
+        // Caminho rápido O(1) para figuras geométricas (apenas extremidade atual)
+        if (_ehFerramentaFigura(ctx.tipo)) {
+            const evFinal = eventos[eventos.length - 1];
+            const refRect = ctx.escopo === 'pdf'
+                ? ctx.pageContainer.getBoundingClientRect()
+                : ctx.svgEl.getBoundingClientRect();
+            ctx.boundsW = refRect.width;
+            ctx.boundsH = refRect.height;
+            const localX = Math.max(0, Math.min(refRect.width, evFinal.clientX - refRect.left));
+            const localY = Math.max(0, Math.min(refRect.height, evFinal.clientY - refRect.top));
+            ctx.ultimoPontoView = [_arredondar(localX), _arredondar(localY)];
+            _atualizarPreviaEmCurso(e.shiftKey);
+            return;
+        }
+
         let houveAlteracao = false;
 
         if (ctx.escopo === 'pdf') {
@@ -1376,9 +1688,9 @@ window.PdfDrawingManager = (function () {
         if (colorBtn) {
             _desarmarLimpar();
             const cor = colorBtn.dataset.drawingColor;
-            if (ALLOWED_COLORS.includes(cor)) {
+            if (PALETTE_COLORS.includes(cor)) {
                 _corAtual = cor;
-                _ferramenta = 'pen';
+                if (_ferramenta === 'eraser') _definirFerramenta(_ultimaFerramentaDesenho, { atualizarCursor: false });
                 _salvarPreferencias();
                 _atualizarCursorDinamico();
                 _atualizarUI();
@@ -1392,7 +1704,7 @@ window.PdfDrawingManager = (function () {
             const tam = parseFloat(sizeBtn.dataset.drawingSize);
             if (ALLOWED_SIZES.includes(tam)) {
                 _espessuraAtual = tam;
-                _ferramenta = 'pen';
+                if (_ferramenta === 'eraser') _definirFerramenta(_ultimaFerramentaDesenho, { atualizarCursor: false });
                 _salvarPreferencias();
                 _atualizarCursorDinamico();
                 _atualizarUI();
@@ -1406,11 +1718,8 @@ window.PdfDrawingManager = (function () {
         const action = actionBtn.dataset.drawingAction;
         if (action !== 'clear-page') _desarmarLimpar();
 
-        if (action === 'tool-pen') {
-            _ferramenta = 'pen';
-            _atualizarUI();
-        } else if (action === 'tool-eraser') {
-            _ferramenta = 'eraser';
+        if (TOOL_ACTION_MAP[action]) {
+            _definirFerramenta(TOOL_ACTION_MAP[action]);
             _atualizarUI();
         } else if (action === 'undo') {
             desfazer();
@@ -1601,14 +1910,13 @@ window.PdfDrawingManager = (function () {
         if (window.getSelection) window.getSelection().removeAllRanges();
 
         _ativo = true;
-        _ferramenta = 'pen';
+        _definirFerramenta('pen'); // Sincroniza _ferramenta e _ultimaFerramentaDesenho + cursor
         _desarmarLimpar();
-        _atualizarCursorDinamico();
         _atualizarUI();
 
         if (!_dicaAtivacaoExibida) {
             _dicaAtivacaoExibida = true;
-            _deps.exibirToast('Modo desenho ativo (segure Shift p/ linha reta · Esc p/ sair).', 'info');
+            _deps.exibirToast('Modo desenho ativo (segure Shift p/ ângulos retos ou quadrado · Esc p/ sair).', 'info');
         }
     }
 
@@ -1617,7 +1925,7 @@ window.PdfDrawingManager = (function () {
         _finalizarDesenhoAtivo(true, false);
         _desarmarLimpar();
         _ativo = false;
-        _ferramenta = 'pen';
+        _definirFerramenta('pen', { atualizarCursor: false });
         _atualizarUI();
     }
 
@@ -1826,15 +2134,19 @@ window.PdfDrawingManager = (function () {
         const paginas = {};
         _tracosPorPagina.forEach((lista, pageNum) => {
             if (Array.isArray(lista) && lista.length > 0) {
-                paginas[String(pageNum)] = lista.map(t => ({
-                    id: t.id,
-                    color: t.color,
-                    width: t.width,
-                    pts: _codificarPontos(t.points)
-                }));
+                paginas[String(pageNum)] = lista.map(t => {
+                    const obj = {
+                        id: t.id,
+                        color: t.color,
+                        width: t.width,
+                        pts: _codificarPontos(t.points)
+                    };
+                    if (t.type && t.type !== 'pen') obj.type = t.type;
+                    return obj;
+                });
             }
         });
-        return Object.keys(paginas).length > 0 ? { versao: 1, paginas } : null;
+        return Object.keys(paginas).length > 0 ? { versao: SCHEMA_VERSION, paginas } : null;
     }
 
     function getNotesState() {
@@ -1849,6 +2161,7 @@ window.PdfDrawingManager = (function () {
                         width: t.width,
                         pts: _codificarPontos(t.points)
                     };
+                    if (t.type && t.type !== 'pen') obj.type = t.type;
                     if (t.anchor) obj.anchor = t.anchor;
                     if (t.inScroll) obj.inScroll = true;
                     if (t.refW > 0) obj.refW = t.refW;
@@ -1857,11 +2170,46 @@ window.PdfDrawingManager = (function () {
                 });
             }
         });
-        return Object.keys(topicosMap).length > 0 ? { versao: 1, topicos: topicosMap } : null;
+        return Object.keys(topicosMap).length > 0 ? { versao: SCHEMA_VERSION, topicos: topicosMap } : null;
     }
 
     function setState(dadosPdf, dadosAnotacoes = null) {
         reset();
+
+        const versaoFutura = (dadosPdf && Number(dadosPdf.versao) > SCHEMA_VERSION)
+            || (dadosAnotacoes && Number(dadosAnotacoes.versao) > SCHEMA_VERSION);
+        if (versaoFutura) {
+            _deps.exibirToast(
+                'Este backup possui desenhos de uma versão mais nova do Juris Notes. Recarregue a página para evitar perda de formatos.',
+                'aviso'
+            );
+        }
+
+        const normalizarItem = (raw) => {
+            if (!raw || typeof raw !== 'object') return null;
+            const pontosValidos = _decodificarPontos(raw.pts !== undefined ? raw.pts : raw.points);
+            if (pontosValidos.length === 0) return null;
+
+            const rawType = typeof raw.type === 'string' ? raw.type : 'pen';
+            const tipoValido = VALID_TYPES.includes(rawType) ? rawType : 'pen';
+            if (_ehFerramentaFigura(tipoValido) && pontosValidos.length < 2) return null;
+
+            const corValida = (PALETTE_COLORS.includes(raw.color) || LEGACY_COLORS.includes(raw.color))
+                ? raw.color
+                : DEFAULT_COLOR;
+            const wNum = Number(raw.width);
+            const larguraValida = (ALLOWED_SIZES.includes(wNum) || LEGACY_SIZES.includes(wNum))
+                ? wNum
+                : DEFAULT_SIZE;
+
+            return {
+                id: (typeof raw.id === 'string' && raw.id.trim()) ? raw.id.trim() : _gerarId(),
+                type: tipoValido,
+                color: corValida,
+                width: larguraValida,
+                points: pontosValidos
+            };
+        };
 
         if (dadosPdf && typeof dadosPdf === 'object' && dadosPdf.paginas && typeof dadosPdf.paginas === 'object') {
             Object.entries(dadosPdf.paginas).forEach(([pageKey, lista]) => {
@@ -1871,17 +2219,8 @@ window.PdfDrawingManager = (function () {
                 const limpos = [];
                 const limite = Math.min(lista.length, MAX_STROKES_PER_SCOPE);
                 for (let i = 0; i < limite; i++) {
-                    const raw = lista[i];
-                    if (!raw || typeof raw !== 'object') continue;
-                    const pontosValidos = _decodificarPontos(raw.pts !== undefined ? raw.pts : raw.points);
-                    if (pontosValidos.length === 0) continue;
-
-                    limpos.push({
-                        id: (typeof raw.id === 'string' && raw.id.trim()) ? raw.id.trim() : _gerarId(),
-                        color: ALLOWED_COLORS.includes(raw.color) ? raw.color : DEFAULT_COLOR,
-                        width: ALLOWED_SIZES.includes(Number(raw.width)) ? Number(raw.width) : DEFAULT_SIZE,
-                        points: pontosValidos
-                    });
+                    const item = normalizarItem(lista[i]);
+                    if (item) limpos.push(item);
                 }
 
                 if (limpos.length > 0) _tracosPorPagina.set(pageNum, limpos);
@@ -1896,20 +2235,15 @@ window.PdfDrawingManager = (function () {
                 const limite = Math.min(lista.length, MAX_STROKES_PER_SCOPE);
                 for (let i = 0; i < limite; i++) {
                     const raw = lista[i];
-                    if (!raw || typeof raw !== 'object') continue;
-                    const pontosValidos = _decodificarPontos(raw.pts !== undefined ? raw.pts : raw.points);
-                    if (pontosValidos.length === 0) continue;
-
+                    const item = normalizarItem(raw);
+                    if (!item) continue;
                     const refW = Number(raw.refW);
                     limpos.push({
-                        id: (typeof raw.id === 'string' && raw.id.trim()) ? raw.id.trim() : _gerarId(),
-                        color: ALLOWED_COLORS.includes(raw.color) ? raw.color : DEFAULT_COLOR,
-                        width: ALLOWED_SIZES.includes(Number(raw.width)) ? Number(raw.width) : DEFAULT_SIZE,
+                        ...item,
                         anchor: (typeof raw.anchor === 'string' && raw.anchor.trim()) ? raw.anchor.trim() : null,
                         inScroll: Boolean(raw.inScroll),
                         refW: (Number.isFinite(refW) && refW > 0) ? Math.round(refW) : 0,
-                        sig: (typeof raw.sig === 'string' && raw.sig.trim()) ? raw.sig.trim() : null,
-                        points: pontosValidos
+                        sig: (typeof raw.sig === 'string' && raw.sig.trim()) ? raw.sig.trim() : null
                     });
                 }
 
@@ -1935,7 +2269,7 @@ window.PdfDrawingManager = (function () {
 
         // Preferências (_corAtual, _espessuraAtual) pertencem ao usuário e não são apagadas no reset
         _ativo = false;
-        _ferramenta = 'pen';
+        _definirFerramenta('pen', { atualizarCursor: false });
         _ocultoPorAba = { leitura: false, historico: false };
         _tracosPorPagina.clear();
         _tracosPorTopico.clear();
