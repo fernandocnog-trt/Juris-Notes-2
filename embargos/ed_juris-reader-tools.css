@@ -5208,27 +5208,34 @@ body.fab-layout-vertical .scroll-fab-container {
 }
 
 /* Isolamento de empilhamento por página: permite que <canvas> (multiply) mescle
-   com o fundo Jasmine e com os traços abaixo dele, mantendo letras pretas 100% nítidas */
+   com o fundo Jasmine, sublinhados (1) e desenhos (2), mantendo letras pretas 100% nítidas */
 .pdf-page-container {
     isolation: isolate;
 }
 
-.pdf-page-container > .drawingLayer {
+/* Dissolve o stacking context próprio de .highlightLayer para distribuir seus filhos:
+   sublinhados abaixo dos desenhos (1) e badges/alfinetes clicáveis acima do texto (6/10) */
+.pdf-page-container > .highlightLayer {
+    z-index: auto;
+}
+
+.pdf-page-container > .highlightLayer .pdf-highlight-rect {
     z-index: 1;
     mix-blend-mode: normal;
 }
 
-.pdf-page-container > canvas:not(.pdf-redaction-canvas) {
+.pdf-page-container > .drawingLayer {
     z-index: 2;
+    mix-blend-mode: normal;
+}
+
+.pdf-page-container > canvas:not(.pdf-redaction-canvas) {
+    z-index: 3;
     mix-blend-mode: multiply;
     pointer-events: none;
 }
 
 .pdf-page-container > .textLayer {
-    z-index: 3;
-}
-
-.pdf-page-container > .highlightLayer {
     z-index: 4;
 }
 
@@ -5236,6 +5243,23 @@ body.fab-layout-vertical .scroll-fab-container {
 .pdf-page-container > .annotationLayer {
     z-index: 5;
     pointer-events: none;
+}
+
+.pdf-page-container > .highlightLayer .pdf-annotation-badge {
+    z-index: 6;
+}
+
+.pdf-page-container > .highlightLayer .pdf-annotation-badge:hover {
+    z-index: 10;
+}
+
+/* Garante tarjas LGPD e anel de foco sempre acima de sublinhados, desenhos e texto */
+.pdf-page-container .pdf-redaction-canvas {
+    z-index: 7;
+}
+
+.pdf-page-container .pdf-redaction-focus-ring {
+    z-index: 8;
 }
 
 .pdf-page-container > .annotationLayer section,
@@ -5286,11 +5310,11 @@ body.modo-desenho-ativo[data-active-tab="leitura"] .pdf-page-container > .highli
     user-select: none;
 }
 
-/* Mantém .drawingLayer em z-index: 1 (abaixo do <canvas>) mesmo desenhando,
-   preservando o texto preto legível em tempo real durante o arraste */
+/* Mantém .drawingLayer em z-index: 2 (acima dos sublinhados e abaixo do <canvas>) mesmo desenhando,
+   preservando desenhos sobre o sublinhado e texto preto legível em tempo real durante o arraste */
 body.modo-desenho-ativo[data-active-tab="leitura"] .pdf-page-container > .drawingLayer {
     pointer-events: auto;
-    z-index: 1;
+    z-index: 2;
     cursor: var(--drawing-cursor, crosshair);
 }
 
