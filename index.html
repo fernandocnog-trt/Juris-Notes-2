@@ -42,11 +42,11 @@
             /* Cores Base do Sistema Extraídas do seu CSS */
             --trt-blue: #1a3a5c;
             --trt-blue-mid: #25527f;
-            
+
             /* Cores Específicas dos Módulos */
             --color-ro-bg: #FFD700;    /* Amarelo Ouro vibrante */
             --color-ro-text: #000000;  /* Fonte Preta */
-            
+
             --color-ed-bg: #D500B5;    /* Fúcsia elegante */
             --color-ed-text: #FFFFFF;  /* Fonte Branca */
 
@@ -391,14 +391,14 @@
         /* ==========================================
            EFEITO DA LOGO: COMETA (HUB)
            ========================================== */
-        
+
         /* 1. O Contêiner Base */
         .hub-logo-container {
             position: relative;
             display: flex;
             align-items: center;
             justify-content: center;
-            width: 120px;  
+            width: 120px;
             height: 120px;
             margin-bottom: 16px;
             border-radius: 50%;
@@ -455,26 +455,26 @@
             font-size: 2.8rem;
             margin: 0 0 8px 0;
             letter-spacing: 1.5px;
-            
+
             /* Degradê expandido (stops em 30%, 50% e 70%) para dar nitidez às cores */
             background: linear-gradient(
-                110deg, 
-                #cbd5e1 0%, 
-                #ffffff 15%, 
+                110deg,
+                #cbd5e1 0%,
+                #ffffff 15%,
                 var(--color-ro-bg) 30%, /* Amarelo bem definido */
                 var(--color-ed-bg) 50%, /* Fúcsia bem definido */
                 var(--color-ai-bg) 70%, /* Verde-Limão bem definido */
-                #ffffff 85%, 
+                #ffffff 85%,
                 #cbd5e1 100%
             );
             background-size: 300% 100%;
             background-position: 0% center;
-            
+
             /* Textura e Vazamento da Cor */
             color: transparent;
             -webkit-background-clip: text;
             background-clip: text;
-            
+
             /* Tempo ajustado para 2 segundos para manter elegância e permitir notar a transição */
             transition: background-position 2s ease-in-out, transform 0.6s ease;
             cursor: default;
@@ -483,7 +483,7 @@
         .hub-header h1:hover {
             /* Desloca a faixa ampla de cores por todo o texto */
             background-position: 100% center;
-            transform: scale(1.02); 
+            transform: scale(1.02);
         }
 
         .hub-header p {
@@ -550,8 +550,8 @@
             margin-bottom: 24px;
             transition: transform 0.4s ease;
         }
-        .module-card:hover .module-icon { 
-            transform: scale(1.1); 
+        .module-card:hover .module-icon {
+            transform: scale(1.1);
         }
         .module-icon svg { width: 36px; height: 36px; }
 
@@ -583,17 +583,17 @@
             color: var(--color-ed-text);
         }
 
-        .tag-ai-color { 
-            background-color: var(--color-ai-bg); 
-            color: var(--color-ai-text); 
+        .tag-ai-color {
+            background-color: var(--color-ai-bg);
+            color: var(--color-ai-text);
         }
 
-        .module-desc { 
-            font-size: 0.95rem; 
-            color: #cbd5e1; 
-            line-height: 1.6; 
-            margin: 0; 
-            padding: 0 10px; 
+        .module-desc {
+            font-size: 0.95rem;
+            color: #cbd5e1;
+            line-height: 1.6;
+            margin: 0;
+            padding: 0 10px;
             text-align: center;
         }
 
@@ -611,11 +611,13 @@
         }
 
         /* ==========================================
-           EFEITO DE VARREDURA DIRECIONAL (TARJA RO / AP)
+           VARREDURA EDITORIAL CONTÍNUA (TARJA RO / AP)
            ========================================== */
         .tag-wipe {
+            --wipe-duration: 1.05s;
+            --wipe-ease: cubic-bezier(0.76, 0, 0.24, 1); /* easeInOutQuart: aceleração e frenagem precisas */
             position: relative;
-            overflow: hidden; /* Mantém o efeito estritamente confinado à tarja amarela */
+            overflow: hidden; /* Confina o feixe e o brilho estritamente à tarja amarela */
         }
 
         .tag-wipe-stage {
@@ -626,32 +628,62 @@
             width: 100%;
         }
 
+        /* Camada externa: controla exclusivamente o clip-path (sincronismo exato com o feixe) */
         .tag-wipe-layer {
             grid-area: 1 / 1;
             width: 100%;
-            line-height: 1.25; /* Garante respiro vertical para acentos (Ã) e cedilha (Ç) */
+            line-height: 1.25; /* Respiro vertical para acentos (Ã) e cedilha (Ç) */
         }
 
-        /* Estado padrão: "RECURSO" 100% visível; "AGRAVO DE PETIÇÃO" oculto à direita */
-        .tag-wipe-primary {
+        /* Camada interna: aplica micro-parallax horizontal sem deslocar a linha de recorte */
+        .tag-wipe-text {
+            display: block;
+        }
+
+        /* Estados estáveis em repouso */
+        .tag-wipe[data-state="primary"] .tag-wipe-primary {
             clip-path: inset(0 0 0 0%);
         }
-
-        .tag-wipe-secondary {
+        .tag-wipe[data-state="primary"] .tag-wipe-primary .tag-wipe-text {
+            transform: translateX(0);
+            opacity: 1;
+        }
+        .tag-wipe[data-state="primary"] .tag-wipe-secondary {
             clip-path: inset(0 100% 0 0);
         }
+        .tag-wipe[data-state="primary"] .tag-wipe-secondary .tag-wipe-text {
+            transform: translateX(6px);
+            opacity: 0;
+        }
 
-        /* Trilha do feixe varredor (mesma largura do palco para sincronismo exato via transform) */
+        .tag-wipe[data-state="secondary"] .tag-wipe-primary {
+            clip-path: inset(0 0 0 100%);
+        }
+        .tag-wipe[data-state="secondary"] .tag-wipe-primary .tag-wipe-text {
+            transform: translateX(-6px);
+            opacity: 0;
+        }
+        .tag-wipe[data-state="secondary"] .tag-wipe-secondary {
+            clip-path: inset(0 0% 0 0);
+        }
+        .tag-wipe[data-state="secondary"] .tag-wipe-secondary .tag-wipe-text {
+            transform: translateX(0);
+            opacity: 1;
+        }
+
+        /* Feixe luminoso editorial (núcleo + rastro direcional) */
         .tag-wipe-beam {
             position: absolute;
-            top: -8px;    /* Estende o feixe por toda a altura útil da tarja, compensando o padding */
+            top: -8px;
             bottom: -8px;
             left: 0;
             width: 100%;
             pointer-events: none;
             transform: translateX(0%);
+            z-index: 3;
         }
 
+        /* Núcleo do feixe: filete de luz suave com leve contraste institucional */
         .tag-wipe-beam::before {
             content: '';
             position: absolute;
@@ -660,80 +692,194 @@
             left: 0;
             width: 2px;
             transform: translateX(-50%);
-            background: rgba(26, 58, 92, 0.85); /* Azul institucional TRT */
-            box-shadow: 0 0 10px 2px rgba(255, 255, 255, 0.85),
-                        0 0 4px 1px rgba(26, 58, 92, 0.35);
+            background: linear-gradient(
+                180deg,
+                rgba(255, 255, 255, 0) 0%,
+                rgba(255, 255, 255, 0.92) 20%,
+                #ffffff 50%,
+                rgba(255, 255, 255, 0.92) 80%,
+                rgba(255, 255, 255, 0) 100%
+            );
+            box-shadow:
+                0 0 10px 2px rgba(255, 255, 255, 0.85),
+                0 0 2px 0 rgba(26, 58, 92, 0.42);
             opacity: 0;
         }
 
-        /* Ativa camadas na GPU apenas enquanto a animação estiver rodando */
-        .tag-wipe.is-wiping .tag-wipe-layer {
+        /* Cauda luminosa (sheen trail): acompanha o sentido real da varredura */
+        .tag-wipe-beam::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            left: 0;
+            width: 56px;
+            opacity: 0;
+        }
+
+        /* Promove camadas na GPU apenas durante a transição ativa */
+        .tag-wipe.is-to-secondary .tag-wipe-layer,
+        .tag-wipe.is-to-primary .tag-wipe-layer {
             will-change: clip-path;
         }
-
-        .tag-wipe.is-wiping .tag-wipe-beam {
-            will-change: transform;
+        .tag-wipe.is-to-secondary .tag-wipe-text,
+        .tag-wipe.is-to-primary .tag-wipe-text,
+        .tag-wipe.is-to-secondary .tag-wipe-beam,
+        .tag-wipe.is-to-primary .tag-wipe-beam {
+            will-change: transform, opacity;
         }
 
-        /* Ciclo completo: 4.8s = ~1.1s ida (E→D) + ~2.6s pausa + ~1.1s volta (D→E) */
-        .tag-wipe.is-wiping .tag-wipe-primary {
-            animation: tag-wipe-primary 4.8s cubic-bezier(0.65, 0, 0.35, 1) forwards;
+        /* === TRANSIÇÃO 1: RECURSO -> AGRAVO DE PETIÇÃO (Esquerda -> Direita) === */
+        .tag-wipe.is-to-secondary .tag-wipe-primary {
+            animation: tag-wipe-primary-out var(--wipe-duration) var(--wipe-ease) forwards;
+        }
+        .tag-wipe.is-to-secondary .tag-wipe-primary .tag-wipe-text {
+            animation: tag-text-slide-out-left var(--wipe-duration) var(--wipe-ease) forwards;
+        }
+        .tag-wipe.is-to-secondary .tag-wipe-secondary {
+            animation: tag-wipe-secondary-in var(--wipe-duration) var(--wipe-ease) forwards;
+        }
+        .tag-wipe.is-to-secondary .tag-wipe-secondary .tag-wipe-text {
+            animation: tag-text-slide-in-from-right var(--wipe-duration) var(--wipe-ease) forwards;
+        }
+        .tag-wipe.is-to-secondary .tag-wipe-beam {
+            animation: tag-beam-forward var(--wipe-duration) var(--wipe-ease) forwards;
+        }
+        .tag-wipe.is-to-secondary .tag-wipe-beam::before {
+            animation: tag-beam-opacity var(--wipe-duration) linear forwards;
+        }
+        .tag-wipe.is-to-secondary .tag-wipe-beam::after {
+            transform: translateX(-100%);
+            background: linear-gradient(
+                90deg,
+                rgba(255, 255, 255, 0) 0%,
+                rgba(255, 255, 255, 0.34) 62%,
+                rgba(255, 255, 255, 0.72) 100%
+            );
+            animation: tag-beam-opacity var(--wipe-duration) linear forwards;
         }
 
-        .tag-wipe.is-wiping .tag-wipe-secondary {
-            animation: tag-wipe-secondary 4.8s cubic-bezier(0.65, 0, 0.35, 1) forwards;
+        /* === TRANSIÇÃO 2: AGRAVO DE PETIÇÃO -> RECURSO (Direita -> Esquerda) === */
+        .tag-wipe.is-to-primary .tag-wipe-secondary {
+            animation: tag-wipe-secondary-out var(--wipe-duration) var(--wipe-ease) forwards;
+        }
+        .tag-wipe.is-to-primary .tag-wipe-secondary .tag-wipe-text {
+            animation: tag-text-slide-out-right var(--wipe-duration) var(--wipe-ease) forwards;
+        }
+        .tag-wipe.is-to-primary .tag-wipe-primary {
+            animation: tag-wipe-primary-in var(--wipe-duration) var(--wipe-ease) forwards;
+        }
+        .tag-wipe.is-to-primary .tag-wipe-primary .tag-wipe-text {
+            animation: tag-text-slide-in-from-left var(--wipe-duration) var(--wipe-ease) forwards;
+        }
+        .tag-wipe.is-to-primary .tag-wipe-beam {
+            animation: tag-beam-backward var(--wipe-duration) var(--wipe-ease) forwards;
+        }
+        .tag-wipe.is-to-primary .tag-wipe-beam::before {
+            animation: tag-beam-opacity var(--wipe-duration) linear forwards;
+        }
+        .tag-wipe.is-to-primary .tag-wipe-beam::after {
+            transform: translateX(0%);
+            background: linear-gradient(
+                270deg,
+                rgba(255, 255, 255, 0) 0%,
+                rgba(255, 255, 255, 0.34) 62%,
+                rgba(255, 255, 255, 0.72) 100%
+            );
+            animation: tag-beam-opacity var(--wipe-duration) linear forwards;
         }
 
-        .tag-wipe.is-wiping .tag-wipe-beam {
-            animation: tag-wipe-beam-move 4.8s cubic-bezier(0.65, 0, 0.35, 1) forwards;
+        /* Micro-indicador discreto de dois escopos na base da tarja */
+        .tag-wipe-dots {
+            position: absolute;
+            bottom: 3px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            pointer-events: none;
+            z-index: 2;
         }
 
-        .tag-wipe.is-wiping .tag-wipe-beam::before {
-            animation: tag-wipe-beam-glow 4.8s linear forwards;
+        .tag-wipe-dot {
+            height: 2px;
+            width: 6px;
+            border-radius: 999px;
+            background-color: rgba(26, 58, 92, 0.2);
+            transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+                        background-color 0.45s ease;
         }
 
-        /* "RECURSO": apagado da esquerda→direita (0%→23%) e reescrito da direita→esquerda (77%→100%) */
-        @keyframes tag-wipe-primary {
-            0%   { clip-path: inset(0 0 0 0%); }
-            23%  { clip-path: inset(0 0 0 100%); }
-            77%  { clip-path: inset(0 0 0 100%); }
-            100% { clip-path: inset(0 0 0 0%); }
+        .tag-wipe[data-target="primary"] .tag-wipe-dot-primary,
+        .tag-wipe[data-target="secondary"] .tag-wipe-dot-secondary {
+            width: 16px;
+            background-color: rgba(26, 58, 92, 0.72);
         }
 
-        /* "AGRAVO DE PETIÇÃO": revelado da esquerda→direita (0%→23%) e apagado da direita→esquerda (77%→100%) */
-        @keyframes tag-wipe-secondary {
-            0%   { clip-path: inset(0 100% 0 0); }
-            23%  { clip-path: inset(0 0% 0 0); }
-            77%  { clip-path: inset(0 0% 0 0); }
-            100% { clip-path: inset(0 100% 0 0); }
+        /* Keyframes de recorte (clip-path) */
+        @keyframes tag-wipe-primary-out {
+            from { clip-path: inset(0 0 0 0%); }
+            to   { clip-path: inset(0 0 0 100%); }
+        }
+        @keyframes tag-wipe-secondary-in {
+            from { clip-path: inset(0 100% 0 0); }
+            to   { clip-path: inset(0 0% 0 0); }
+        }
+        @keyframes tag-wipe-secondary-out {
+            from { clip-path: inset(0 0% 0 0); }
+            to   { clip-path: inset(0 100% 0 0); }
+        }
+        @keyframes tag-wipe-primary-in {
+            from { clip-path: inset(0 0 0 100%); }
+            to   { clip-path: inset(0 0 0 0%); }
         }
 
-        /* Movimento do feixe exatamente alinhado à fronteira de recorte das máscaras */
-        @keyframes tag-wipe-beam-move {
-            0%   { transform: translateX(0%); }
-            23%  { transform: translateX(100%); }
-            77%  { transform: translateX(100%); }
-            100% { transform: translateX(0%); }
+        /* Keyframes de micro-parallax tipográfico */
+        @keyframes tag-text-slide-out-left {
+            from { transform: translateX(0); opacity: 1; }
+            to   { transform: translateX(-6px); opacity: 0.45; }
+        }
+        @keyframes tag-text-slide-in-from-right {
+            from { transform: translateX(6px); opacity: 0.45; }
+            to   { transform: translateX(0); opacity: 1; }
+        }
+        @keyframes tag-text-slide-out-right {
+            from { transform: translateX(0); opacity: 1; }
+            to   { transform: translateX(6px); opacity: 0.45; }
+        }
+        @keyframes tag-text-slide-in-from-left {
+            from { transform: translateX(-6px); opacity: 0.45; }
+            to   { transform: translateX(0); opacity: 1; }
         }
 
-        /* Fade-in/fade-out do feixe para não deixar linha residual nas bordas em repouso */
-        @keyframes tag-wipe-beam-glow {
+        /* Keyframes do feixe de luz */
+        @keyframes tag-beam-forward {
+            from { transform: translateX(0%); }
+            to   { transform: translateX(100%); }
+        }
+        @keyframes tag-beam-backward {
+            from { transform: translateX(100%); }
+            to   { transform: translateX(0%); }
+        }
+        @keyframes tag-beam-opacity {
             0%   { opacity: 0; }
-            2%   { opacity: 1; }
-            21%  { opacity: 1; }
-            23%  { opacity: 0; }
-            77%  { opacity: 0; }
-            79%  { opacity: 1; }
-            98%  { opacity: 1; }
+            12%  { opacity: 1; }
+            88%  { opacity: 1; }
             100% { opacity: 0; }
         }
 
-        /* Acessibilidade: desativa a varredura caso o sistema prefira movimento reduzido */
+        /* Acessibilidade: respeita preferência de movimento reduzido */
         @media (prefers-reduced-motion: reduce) {
-            .tag-wipe.is-wiping .tag-wipe-primary,
-            .tag-wipe.is-wiping .tag-wipe-secondary,
-            .tag-wipe.is-wiping .tag-wipe-beam,
-            .tag-wipe.is-wiping .tag-wipe-beam::before {
+            .tag-wipe-dots {
+                display: none;
+            }
+            .tag-wipe.is-to-secondary *,
+            .tag-wipe.is-to-primary *,
+            .tag-wipe.is-to-secondary *::before,
+            .tag-wipe.is-to-secondary *::after,
+            .tag-wipe.is-to-primary *::before,
+            .tag-wipe.is-to-primary *::after {
                 animation: none !important;
             }
         }
@@ -783,7 +929,7 @@
         </div>
 
         <div class="cards-grid">
-            <!-- Card: Recurso Ordinário (Aponta para ro_index.html) -->
+            <!-- Card: Recurso Ordinário e Agravo de Petição (Aponta para ro_index.html) -->
             <a href="recurso/ro_index.html" class="module-card card-ro">
                 <div class="module-icon">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -792,12 +938,20 @@
                         <path d="M7 21h10"></path><path d="M12 3v18"></path><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"></path>
                     </svg>
                 </div>
-                <div class="module-giant-tag tag-ro-color tag-wipe" id="ro-tag-wipe">
+                <div class="module-giant-tag tag-ro-color tag-wipe" id="ro-tag-wipe" data-state="primary" data-target="primary">
                     <span class="sr-only">Recurso e Agravo de Petição</span>
                     <span class="tag-wipe-stage" aria-hidden="true">
-                        <span class="tag-wipe-layer tag-wipe-primary">RECURSO</span>
-                        <span class="tag-wipe-layer tag-wipe-secondary">AGRAVO DE PETIÇÃO</span>
+                        <span class="tag-wipe-layer tag-wipe-primary">
+                            <span class="tag-wipe-text">RECURSO</span>
+                        </span>
+                        <span class="tag-wipe-layer tag-wipe-secondary">
+                            <span class="tag-wipe-text">AGRAVO DE PETIÇÃO</span>
+                        </span>
                         <span class="tag-wipe-beam"></span>
+                    </span>
+                    <span class="tag-wipe-dots" aria-hidden="true">
+                        <span class="tag-wipe-dot tag-wipe-dot-primary"></span>
+                        <span class="tag-wipe-dot tag-wipe-dot-secondary"></span>
                     </span>
                 </div>
                 <p class="module-desc">Mapeamento fático, dialética processual e análise probatória aprofundada.</p>
@@ -982,56 +1136,134 @@
             const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
             if (reducedMotion) return;
 
-            const INITIAL_DELAY_MS = 750; // Aguarda o fade-in do Hub (0.55s) + breve pausa para foco visual
-            let hasScheduled = false;
+            const card = tag.closest('.module-card');
+            const primaryLayer = tag.querySelector('.tag-wipe-primary');
+            if (!primaryLayer) return;
 
-            function startWipe() {
-                const primaryLayer = tag.querySelector('.tag-wipe-primary');
-                if (!primaryLayer) return;
+            // Parâmetros de cadência (fáceis de calibrar conforme preferência visual)
+            const INITIAL_DELAY_MS = 1200; // Pausa inicial após o Hub abrir
+            const HOLD_DURATION_MS = 3800; // Tempo de leitura estável em cada expressão
+            const RESUME_DELAY_MS  = 1400; // Respiro ao retirar o mouse/foco ou retornar à aba
+            const TRANSITION_MS    = 1050; // Sincronizado com --wipe-duration: 1.05s no CSS
 
-                // Reinício limpo para facilitar eventual reutilização futura
-                tag.classList.remove('is-wiping');
+            let currentState = tag.dataset.state || 'primary';
+            let isStarted = false;
+            let isTransitioning = false;
+            let isInteracting = false;
+            let cycleTimer = null;
+
+            function clearCycleTimer() {
+                if (cycleTimer !== null) {
+                    clearTimeout(cycleTimer);
+                    cycleTimer = null;
+                }
+            }
+
+            function canSchedule() {
+                return isStarted && !isTransitioning && !isInteracting && !document.hidden;
+            }
+
+            function scheduleNext(delayMs) {
+                clearCycleTimer();
+                if (!canSchedule()) return;
+                cycleTimer = setTimeout(runTransition, delayMs);
+            }
+
+            function runTransition() {
+                if (!canSchedule()) return;
+
+                isTransitioning = true;
+                const nextState = currentState === 'primary' ? 'secondary' : 'primary';
+                const transitionClass = nextState === 'secondary' ? 'is-to-secondary' : 'is-to-primary';
+                const expectedAnimation = nextState === 'secondary' ? 'tag-wipe-primary-out' : 'tag-wipe-primary-in';
+
+                // Atualiza os micro-indicadores imediatamente no início da varredura
+                tag.dataset.target = nextState;
+
+                // Reinício limpo das classes de transição
+                tag.classList.remove('is-to-secondary', 'is-to-primary');
                 void tag.offsetWidth;
-                tag.classList.add('is-wiping');
+                tag.classList.add(transitionClass);
+
+                let finished = false;
+                let fallbackTimer = null;
+
+                function finish() {
+                    if (finished) return;
+                    finished = true;
+
+                    primaryLayer.removeEventListener('animationend', onAnimationEnd);
+                    clearTimeout(fallbackTimer);
+
+                    // Fixa o novo estado no mesmo frame em que remove a classe (zero flicker)
+                    currentState = nextState;
+                    tag.dataset.state = nextState;
+                    tag.classList.remove(transitionClass);
+                    isTransitioning = false;
+
+                    // Se o usuário não estiver com o mouse/foco no card, agenda o próximo ciclo
+                    scheduleNext(HOLD_DURATION_MS);
+                }
 
                 function onAnimationEnd(event) {
-                    if (event.animationName !== 'tag-wipe-primary') return;
-                    tag.classList.remove('is-wiping');
-                    primaryLayer.removeEventListener('animationend', onAnimationEnd);
+                    if (event.target !== primaryLayer || event.animationName !== expectedAnimation) return;
+                    finish();
                 }
 
                 primaryLayer.addEventListener('animationend', onAnimationEnd);
+                // Garantia de liberação caso o navegador suspenda a animação em segundo plano
+                fallbackTimer = setTimeout(finish, TRANSITION_MS + 180);
             }
 
-            function scheduleWhenVisible() {
-                if (hasScheduled) return;
-                hasScheduled = true;
+            // Pausa inteligente no hover/foco: nunca corta o texto no meio de uma transição
+            if (card) {
+                card.addEventListener('mouseenter', function () {
+                    isInteracting = true;
+                    clearCycleTimer();
+                });
 
-                // Se o usuário abriu o Hub em segundo plano, aguarda ele trazer a aba para foco
+                card.addEventListener('mouseleave', function () {
+                    isInteracting = false;
+                    scheduleNext(RESUME_DELAY_MS);
+                });
+
+                card.addEventListener('focusin', function () {
+                    isInteracting = true;
+                    clearCycleTimer();
+                });
+
+                card.addEventListener('focusout', function () {
+                    isInteracting = false;
+                    scheduleNext(RESUME_DELAY_MS);
+                });
+            }
+
+            // Pausa quando o usuário muda de aba e retoma limpo ao voltar
+            document.addEventListener('visibilitychange', function () {
                 if (document.hidden) {
-                    function onVisible() {
-                        if (document.hidden) return;
-                        document.removeEventListener('visibilitychange', onVisible);
-                        setTimeout(startWipe, INITIAL_DELAY_MS);
-                    }
-                    document.addEventListener('visibilitychange', onVisible);
-                    return;
+                    clearCycleTimer();
+                } else {
+                    scheduleNext(RESUME_DELAY_MS);
                 }
+            });
 
-                setTimeout(startWipe, INITIAL_DELAY_MS);
+            function startLifecycle() {
+                if (isStarted) return;
+                isStarted = true;
+                scheduleNext(INITIAL_DELAY_MS);
             }
 
             // Retorno na mesma sessão (Splash pulada) ou Hub já liberado
             if (root.classList.contains('splash-done')) {
-                scheduleWhenVisible();
+                startLifecycle();
                 return;
             }
 
-            // Primeira carga: observa o momento exato em que a Splash adiciona .splash-done no <html>
+            // Primeira carga: aguarda a Splash liberar o Hub via .splash-done
             const observer = new MutationObserver(function () {
                 if (root.classList.contains('splash-done')) {
                     observer.disconnect();
-                    scheduleWhenVisible();
+                    startLifecycle();
                 }
             });
 
