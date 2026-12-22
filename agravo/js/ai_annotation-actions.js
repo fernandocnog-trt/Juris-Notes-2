@@ -362,6 +362,59 @@ function acionarNovoNoIdeia() {
     adicionarSubAnotacao(topicoId, index, cIdx);
 }
 
+/**
+ * Transfere tese, teseClassificacao e vicio (AI) de um Card Mestre para seu substituto promovido.
+ */
+function _transferirMetadadosDeTese(origem, destino) {
+    if (!origem || !destino) return;
+
+    if (typeof origem.tese === 'string' && origem.tese.trim() !== '') {
+        destino.tese = origem.tese;
+    } else {
+        delete destino.tese;
+    }
+
+    if (origem.teseClassificacao) {
+        destino.teseClassificacao = origem.teseClassificacao;
+    } else {
+        delete destino.teseClassificacao;
+    }
+
+    if (!destino.vicio && origem.vicio) {
+        destino.vicio = origem.vicio;
+    }
+}
+
+/**
+ * Remove qualquer rastro de tese e classificação de um card rebaixado ou isolado.
+ */
+function _limparMetadadosDeTese(card) {
+    if (!card) return;
+    if (window.ThesisGuard && typeof ThesisGuard.limparTeseFantasmaDeCard === 'function') {
+        ThesisGuard.limparTeseFantasmaDeCard(card);
+    }
+    delete card.tese;
+    delete card.teseClassificacao;
+}
+
+/**
+ * Clona um Card Mestre com anexos, promove o 1º anexo a novo Card Mestre
+ * preservando tese + teseClassificacao + vicio e retorna o card antigo higienizado.
+ */
+function _extrairMestrePromovendoAnexo(cardOriginal) {
+    const cloneProfundo = structuredClone(cardOriginal);
+    const novoMainCard = cloneProfundo.itensCorrelacionados.shift();
+
+    _transferirMetadadosDeTese(cloneProfundo, novoMainCard);
+    novoMainCard.itensCorrelacionados = cloneProfundo.itensCorrelacionados;
+
+    const mestreExtraido = structuredClone(cardOriginal);
+    mestreExtraido.itensCorrelacionados = [];
+    _limparMetadadosDeTese(mestreExtraido);
+
+    return { novoMainCard, mestreExtraido };
+}
+
 function excluirAnotacao() {
     if (!_menuAnotacaoCtx) return;
     const { topicoId, index } = _menuAnotacaoCtx;
@@ -377,14 +430,7 @@ function excluirAnotacao() {
         const msg = '⚠️ ATENÇÃO: Esta prova é um Card Mestre e agrupa outros itens.\n\nDeseja excluir apenas esta prova principal e PROMOVER a próxima do grupo para assumir o seu lugar?';
         if (!confirm(msg)) return;
 
-        // Clone profundo para evitar mutação cruzada (Garante a integridade do grupo)
-        const cloneProfundo = structuredClone(cardAlvo);
-        const novoMainCard = cloneProfundo.itensCorrelacionados.shift(); 
-        
-        // O herdeiro assume a tese e a tutela dos irmãos restantes
-        novoMainCard.tese = cloneProfundo.tese; 
-        novoMainCard.teseClassificacao = cloneProfundo.teseClassificacao;
-        novoMainCard.itensCorrelacionados = cloneProfundo.itensCorrelacionados;
+        const { novoMainCard } = _extrairMestrePromovendoAnexo(cardAlvo);
 
         // 1. Mutação DIRETA na memória global (Garante o funcionamento sem depender do Store)
         topico.anotacoes[index] = novoMainCard;
@@ -1403,41 +1449,150 @@ function salvarTese() {
     salvarBackupAutomatico();
 }
 
-/* --- MODAL DE SMART MOVE (REORDENAÇÃO INTELIGENTE) --- */
+/* --- MODAL DE SMART MOVE (REORDENAÇÃO INTELIGENTE — AI) --- */
 let _smartMoveCtx = null;
 
+// Registro declarativo único: ai_interaction-tools.js carrega antes de ai_annotation-actions.js em ai_index.html
+if (window.IdeaGroupPicker && typeof window.IdeaGroupPicker.registrarContexto === 'function') {
+    window.IdeaGroupPicker.registrarContexto('smartMove', {
+        pickerId: 'agrupamento-picker-smart-move',
+        inputId: 'input-ideia-smart-move',
+        listId: 'idea-circles-smart-move',
+        radioName: 'smart_move_tipo'
+    });
+}
+
 function toggleSmartMoveInput() {
-    const isExistente = document.querySelector('input[name="smart_move_tipo"]:checked').value === 'existente';
-    const input = document.getElementById('input-smart-move-destino');
-    const hint = document.getElementById('smart-move-hint');
-    
-    input.style.display = 'block'; // Garante que fique visível
-    input.value = ''; // Limpa o valor ao trocar a opção
-    
-    if (isExistente) {
-        input.placeholder = "Nº da Ideia Destino (ex: 2)";
-        hint.innerText = "Digite o número da ideia onde esta prova será agrupada:";
-    } else {
-        input.placeholder = "Nova Posição (opcional)";
-        hint.innerText = "Deixe em branco para ir para o final, ou digite a posição exata:";
+    const radioChecked = document.querySelector('input[name="smart_move_tipo"]:checked');
+    const isAgrupar = Boolean(radioChecked && radioChecked.value === 'agrupar');
+    const radioAgrupar = document.querySelector('input[name="smart_move_tipo"][value="agrupar"]');
+    const semOutroGrupo = Boolean(radioAgrupar && radioAgrupar.disabled);
+
+    const novaBox = document.getElementById('smart-move-nova-box');
+    const inputNovaPos = document.getElementById('input-smart-move-destino');
+    const inputIdeia = document.getElementById('input-ideia-smart-move');
+    const pickerLabel = document.getElementById('smart-move-picker-label');
+    const agruparSection = document.getElementById('smart-move-agrupar-section');
+
+    // Mantém #smart-move-nova-box visível (zero layout shift), alternando apenas estado ativo/inativo
+    if (novaBox) novaBox.classList.toggle('is-inactive', isAgrupar);
+    if (inputNovaPos) {
+        inputNovaPos.disabled = isAgrupar;
+        if (isAgrupar) inputNovaPos.value = '';
+    }
+
+    if (!isAgrupar && inputIdeia) {
+        inputIdeia.value = '';
+    }
+
+    if (pickerLabel) {
+        if (semOutroGrupo) {
+            pickerLabel.textContent = 'Crie ao menos outra ideia neste tópico para habilitar o agrupamento.';
+        } else {
+            pickerLabel.textContent = isAgrupar
+                ? 'Selecione o grupo de destino ou digite o nº:'
+                : 'Clique em um grupo abaixo para agrupar diretamente:';
+        }
+    }
+
+    if (window.IdeaGroupPicker) {
+        window.IdeaGroupPicker.sincronizarUI('smartMove');
+    }
+
+    const pickerEl = document.getElementById('agrupamento-picker-smart-move');
+    if (agruparSection && pickerEl) {
+        agruparSection.hidden = pickerEl.hidden;
     }
 }
 
 function abrirModalSmartMove(topicoId, parentIndex, correlacionadoIndex = null) {
+    const topico = topicos.find(t => t.id === topicoId);
+    if (!topico || !topico.anotacoes[parentIndex]) return;
+
+    const cardOrigem = topico.anotacoes[parentIndex];
+    if (correlacionadoIndex !== null && !cardOrigem.itensCorrelacionados?.[correlacionadoIndex]) return;
+
     _smartMoveCtx = { topicoId, parentIndex, correlacionadoIndex };
-    document.getElementById('input-smart-move-destino').value = '';
-    document.querySelector('input[name="smart_move_tipo"][value="nova"]').checked = true;
+
+    const validos = window.JurisIndexUtils
+        ? window.JurisIndexUtils.obterIndicesReaisValidos(topico.anotacoes)
+        : topico.anotacoes.map((_, i) => i);
+    const qtdAnexos = Array.isArray(cardOrigem.itensCorrelacionados) ? cardOrigem.itensCorrelacionados.length : 0;
+    const ehMestreComAnexos = (correlacionadoIndex === null && qtdAnexos > 0);
+    const saiDoArray = (correlacionadoIndex === null && !ehMestreComAnexos);
+    const maxPos = Math.max(1, validos.length + (saiDoArray ? 0 : 1));
+    const semOutroGrupo = (validos.length <= 1);
+
+    // Aviso de promoção definido antes da exibição do modal (altura estável)
+    const noticeEl = document.getElementById('smart-move-promotion-notice');
+    if (noticeEl) {
+        if (ehMestreComAnexos) {
+            const plural = qtdAnexos === 1 ? '1 anexo' : `${qtdAnexos} anexos`;
+            noticeEl.textContent = `Atenção: este card é o Mestre de um grupo com ${plural}. Apenas ele será movido e o 1º anexo assumirá seu lugar e sua tese.`;
+            noticeEl.hidden = false;
+        } else {
+            noticeEl.textContent = '';
+            noticeEl.hidden = true;
+        }
+    }
+
+    // Barra cromática do tópico recursal
+    const colorBar = document.getElementById('smart-move-topic-color-feedback');
+    if (colorBar) {
+        colorBar.style.backgroundColor = topico.cor || 'var(--trt-blue)';
+        colorBar.style.height = '6px';
+    }
+
+    // Reset e configuração de limites dinâmicos
+    const inputNovaPos = document.getElementById('input-smart-move-destino');
+    const inputIdeia = document.getElementById('input-ideia-smart-move');
+    if (inputNovaPos) {
+        inputNovaPos.value = '';
+        inputNovaPos.max = String(maxPos);
+        inputNovaPos.placeholder = maxPos > 1
+            ? `Nova Posição (1 a ${maxPos} — opcional)`
+            : 'Posição única (1)';
+    }
+    if (inputIdeia) inputIdeia.value = '';
+
+    const radioNova = document.querySelector('input[name="smart_move_tipo"][value="nova"]');
+    const radioAgrupar = document.querySelector('input[name="smart_move_tipo"][value="agrupar"]');
+    const labelAgrupar = document.getElementById('smart-move-agrupar-radio-label');
+
+    if (radioNova) radioNova.checked = true;
+    if (radioAgrupar) {
+        radioAgrupar.checked = false;
+        radioAgrupar.disabled = semOutroGrupo;
+    }
+    if (labelAgrupar) {
+        labelAgrupar.classList.toggle('is-disabled', semOutroGrupo);
+        labelAgrupar.title = semOutroGrupo
+            ? 'Este tópico possui apenas 1 ideia. Crie outra ideia para agrupar.'
+            : '';
+    }
+
+    const mensagemBloqueio = correlacionadoIndex === null
+        ? 'Não é possível agrupar esta ideia a ela mesma.'
+        : 'Esta prova já pertence a esta ideia. Arraste o card para mudar a ordem interna.';
+
+    if (window.IdeaGroupPicker) {
+        window.IdeaGroupPicker.renderizar('smartMove', topicoId, {
+            indiceBloqueado: parentIndex,
+            mensagemBloqueio
+        });
+    }
+
     toggleSmartMoveInput();
-    
+
     const modalSmartMove = document.getElementById('modal-smart-move');
     if (modalSmartMove) modalSmartMove.style.display = 'flex';
-
     if (window.JurisBackdrop) {
         window.JurisBackdrop.open({
             id: 'smart-move',
             backdropEl: '#smart-move-backdrop',
             modalEl: modalSmartMove,
-            initialFocus: '#input-smart-move-destino',
+            // Callback retorna o HTMLElement (compatível com ai_juris-backdrop.js v1.1.1)
+            initialFocus: () => modalSmartMove,
             onClose: (ctx) => fecharModalSmartMove(ctx)
         });
     } else {
@@ -1447,6 +1602,31 @@ function abrirModalSmartMove(topicoId, parentIndex, correlacionadoIndex = null) 
 }
 
 function fecharModalSmartMove(ctx = {}) {
+    if (window.IdeaGroupPicker) {
+        window.IdeaGroupPicker.limpar('smartMove');
+    }
+
+    const colorBar = document.getElementById('smart-move-topic-color-feedback');
+    if (colorBar) {
+        colorBar.style.height = '0';
+        colorBar.style.backgroundColor = 'transparent';
+    }
+
+    const noticeEl = document.getElementById('smart-move-promotion-notice');
+    if (noticeEl) {
+        noticeEl.textContent = '';
+        noticeEl.hidden = true;
+    }
+
+    const inputNovaPos = document.getElementById('input-smart-move-destino');
+    if (inputNovaPos) {
+        inputNovaPos.value = '';
+        inputNovaPos.disabled = false;
+    }
+
+    const novaBox = document.getElementById('smart-move-nova-box');
+    if (novaBox) novaBox.classList.remove('is-inactive');
+
     const modalSmartMove = document.getElementById('modal-smart-move');
     if (modalSmartMove) modalSmartMove.style.display = 'none';
 
@@ -1462,100 +1642,131 @@ function fecharModalSmartMove(ctx = {}) {
 }
 
 function confirmarSmartMove() {
+    if (!_smartMoveCtx) return;
     const topico = topicos.find(t => t.id === _smartMoveCtx.topicoId);
-    const isNova = document.querySelector('input[name="smart_move_tipo"]:checked').value === 'nova';
-    const inputVal = document.getElementById('input-smart-move-destino').value;
+    if (!topico || !topico.anotacoes[_smartMoveCtx.parentIndex]) return;
+
+    const cardOrigem = topico.anotacoes[_smartMoveCtx.parentIndex];
+    if (_smartMoveCtx.correlacionadoIndex !== null && !cardOrigem.itensCorrelacionados?.[_smartMoveCtx.correlacionadoIndex]) return;
+
+    const radioChecked = document.querySelector('input[name="smart_move_tipo"]:checked');
+    const isNova = !radioChecked || radioChecked.value === 'nova';
+    const validos = window.JurisIndexUtils
+        ? window.JurisIndexUtils.obterIndicesReaisValidos(topico.anotacoes)
+        : topico.anotacoes.map((_, i) => i);
+    const saiDoArray = _smartMoveCtx.correlacionadoIndex === null && !(cardOrigem.itensCorrelacionados?.length > 0);
+    const maxPos = Math.max(1, validos.length + (saiDoArray ? 0 : 1));
+
+    let destinoVisual = null;
     let destinoIdx = null;
 
-    // 1. Validação Robusta para ambas as escolhas
+    // 1. Validação baseada estritamente nas ideias visuais válidas (ignorando checkpoints)
     if (!isNova) {
-        const destinoVal = parseInt(inputVal, 10);
-        if (isNaN(destinoVal) || destinoVal < 1 || destinoVal > topico.anotacoes.length) {
-            return exibirToast('Número de destino inválido.', 'erro');
+        if (validos.length <= 1) {
+            return exibirToast('Não há outro grupo de ideias neste tópico para agrupar.', 'aviso');
         }
-        destinoIdx = destinoVal - 1;
-        if (_smartMoveCtx.correlacionadoIndex === null && destinoIdx === _smartMoveCtx.parentIndex) {
-            return exibirToast('Não é possível mover a ideia para ela mesma.', 'erro');
+
+        const inputIdeia = document.getElementById('input-ideia-smart-move');
+        const badInput = Boolean(inputIdeia?.validity?.badInput);
+        const res = window.IdeaGroupPicker
+            ? window.IdeaGroupPicker.resolverIndiceParaTopico(_smartMoveCtx.topicoId, inputIdeia ? inputIdeia.value : '', badInput)
+            : window.JurisIndexUtils.resolverIndiceAgrupamento(topico.anotacoes, inputIdeia ? inputIdeia.value : '', badInput);
+
+        if (!res.valido) {
+            exibirToast(`Selecione um círculo numerado ou informe um número inteiro entre 1 e ${res.total}.`, 'erro');
+            const primeiroCirculo = document.querySelector('#idea-circles-smart-move .idea-circle-btn:not(.is-origin-disabled)');
+            if (primeiroCirculo) primeiroCirculo.focus({ preventScroll: true });
+            else if (inputIdeia) inputIdeia.focus();
+            return;
+        }
+
+        destinoIdx = res.realIndex;
+        if (destinoIdx === _smartMoveCtx.parentIndex) {
+            const msgMesmoGrupo = _smartMoveCtx.correlacionadoIndex === null
+                ? 'Não é possível agrupar esta ideia a ela mesma.'
+                : 'Esta prova já pertence a esta ideia. Arraste o card para mudar a ordem interna.';
+            return exibirToast(msgMesmoGrupo, 'erro');
         }
     } else {
-        // Se escolheu Nova Ideia e digitou um número
-        if (inputVal.trim() !== '') {
-            const destinoVal = parseInt(inputVal, 10);
-            if (isNaN(destinoVal) || destinoVal < 1 || destinoVal > topico.anotacoes.length + 1) {
-                return exibirToast('Posição para a nova ideia é inválida.', 'erro');
+        const inputNovaPos = document.getElementById('input-smart-move-destino');
+        const badInput = Boolean(inputNovaPos?.validity?.badInput);
+        const rawPos = inputNovaPos ? inputNovaPos.value.trim() : '';
+
+        if (badInput || rawPos !== '') {
+            if (badInput || !/^[1-9]\d*$/.test(rawPos)) {
+                return exibirToast('Informe um número inteiro válido para a nova posição.', 'erro');
             }
-            destinoIdx = destinoVal - 1;
+            const destinoVal = Number(rawPos);
+            if (!Number.isSafeInteger(destinoVal) || destinoVal > maxPos) {
+                return exibirToast(`Posição inválida. Escolha entre 1 e ${maxPos}.`, 'erro');
+            }
+            destinoVisual = destinoVal;
         }
     }
 
     // 2. Extração da Prova da sua Origem Original (Operação Isolada)
     const ctxAntes = window.ThesisGuard ? ThesisGuard.capturarEstadoAntes(topico) : null;
+    const vicioOrigem = cardOrigem.vicio || topico.tipoObice || topico.vicio || null;
     let itemMovido;
     let arrayReduziu = false;
 
     if (_smartMoveCtx.correlacionadoIndex !== null) {
-        // Cenário A: Movendo um filho (mantém comportamento original atômico via splice)
         itemMovido = topico.anotacoes[_smartMoveCtx.parentIndex].itensCorrelacionados.splice(_smartMoveCtx.correlacionadoIndex, 1)[0];
-        if (window.ThesisGuard) ThesisGuard.limparTeseFantasmaDeCard(itemMovido);
+        _limparMetadadosDeTese(itemMovido);
     } else {
-        // Cenário B: Movendo o Card Principal
-        const cardOriginal = topico.anotacoes[_smartMoveCtx.parentIndex];
-
-        if (cardOriginal.itensCorrelacionados && cardOriginal.itensCorrelacionados.length > 0) {
-            // FASE 1: CONSTRUÇÃO EM MEMÓRIA (Deep Clone para evitar mutação cruzada)
-            const cloneProfundo = structuredClone(cardOriginal);
-            
-            // O "novo líder" será o primeiro item dos filhos clonados
-            const novoMainCard = cloneProfundo.itensCorrelacionados.shift();
-            
-            // Transferindo a "coroa" (herança de estado) para o novo líder
-            novoMainCard.tese = cloneProfundo.tese;
-            novoMainCard.teseClassificacao = cloneProfundo.teseClassificacao;
-            novoMainCard.itensCorrelacionados = cloneProfundo.itensCorrelacionados;
-
-            // Preparando o card que vai viajar.
-            itemMovido = structuredClone(cardOriginal);
-            itemMovido.itensCorrelacionados = [];
-            if (window.ThesisGuard) ThesisGuard.limparTeseFantasmaDeCard(itemMovido);
-            else { delete itemMovido.tese; delete itemMovido.teseClassificacao; }
-
-            // FASE 2: ESCRITA ATÔMICA (Commit no array oficial)
+        if (cardOrigem.itensCorrelacionados && cardOrigem.itensCorrelacionados.length > 0) {
+            const { novoMainCard, mestreExtraido } = _extrairMestrePromovendoAnexo(cardOrigem);
+            itemMovido = mestreExtraido;
             topico.anotacoes[_smartMoveCtx.parentIndex] = novoMainCard;
-            arrayReduziu = false; // A posição foi apenas substituída, o array não diminuiu
-            
+            arrayReduziu = false;
         } else {
-            // Cenário C: Card Principal solteiro
             itemMovido = topico.anotacoes.splice(_smartMoveCtx.parentIndex, 1)[0];
             arrayReduziu = true;
         }
     }
 
-    // Compensação matemática de índice de destino
-    if (arrayReduziu && _smartMoveCtx.correlacionadoIndex === null) {
-        if (!isNova && destinoIdx > _smartMoveCtx.parentIndex) destinoIdx--;
-        if (isNova && destinoIdx !== null && destinoIdx > _smartMoveCtx.parentIndex) destinoIdx--; 
+    // Compensação de índice real quando o array encolheu (para o modo Agrupar)
+    if (arrayReduziu && _smartMoveCtx.correlacionadoIndex === null && !isNova && destinoIdx > _smartMoveCtx.parentIndex) {
+        destinoIdx--;
     }
 
-    // 3. Inserção no Destino Final
+    // 3. Inserção no Destino Final respeitando fronteiras de Checkpoint e metadados do AI
     if (isNova) {
         if (!itemMovido.itensCorrelacionados) itemMovido.itensCorrelacionados = [];
         if (!itemMovido.subAnotacoes) itemMovido.subAnotacoes = [];
-        
-        if (destinoIdx !== null) {
-            topico.anotacoes.splice(destinoIdx, 0, itemMovido); // Insere no meio
-            exibirToast(`Prova transformada em Nova Ideia na posição ${destinoIdx + 1}.`, 'sucesso');
+        if (!itemMovido.vicio && vicioOrigem) itemMovido.vicio = vicioOrigem;
+
+        const validosAposExtracao = window.JurisIndexUtils
+            ? window.JurisIndexUtils.obterIndicesReaisValidos(topico.anotacoes)
+            : topico.anotacoes.map((_, i) => i);
+        const idxSaida = topico.anotacoes.findIndex(a => a && a.tipo === 'checkpoint_saida');
+        const posFinalSegura = idxSaida !== -1 ? idxSaida : topico.anotacoes.length;
+
+        if (destinoVisual !== null) {
+            const realInsertIdx = (destinoVisual <= validosAposExtracao.length)
+                ? validosAposExtracao[destinoVisual - 1]
+                : posFinalSegura;
+            topico.anotacoes.splice(realInsertIdx, 0, itemMovido);
+            const posConfirmada = window.JurisIndexUtils
+                ? window.JurisIndexUtils.realParaVisual(topico.anotacoes, realInsertIdx)
+                : (realInsertIdx + 1);
+            exibirToast(`Prova transformada em Nova Ideia na posição ${posConfirmada}.`, 'sucesso');
         } else {
-            topico.anotacoes.push(itemMovido); // Joga pro final
+            topico.anotacoes.splice(posFinalSegura, 0, itemMovido);
             exibirToast('Prova transformada em Nova Ideia no final.', 'sucesso');
         }
     } else {
         const cardDestino = topico.anotacoes[destinoIdx];
         if (!cardDestino.itensCorrelacionados) cardDestino.itensCorrelacionados = [];
-        if (window.ThesisGuard) ThesisGuard.limparTeseFantasmaDeCard(itemMovido);
+        _limparMetadadosDeTese(itemMovido);
         cardDestino.itensCorrelacionados.push(itemMovido);
-        exibirToast(`Prova agrupada à Ideia ${destinoIdx + 1}.`, 'sucesso');
+        const numVisualDestino = window.JurisIndexUtils
+            ? window.JurisIndexUtils.realParaVisual(topico.anotacoes, destinoIdx)
+            : (destinoIdx + 1);
+        exibirToast(`Prova agrupada à Ideia ${numVisualDestino}.`, 'sucesso');
     }
 
+    // Fecha o modal ANTES do ThesisGuard para evitar colisão de pilha caso abra o diálogo de redirecionamento
     fecharModalSmartMove({ restoreFocus: false });
     renderizarTopicos();
     if (window.ThesisGuard) ThesisGuard.verificarAposMutacao(topico, ctxAntes);
@@ -1635,31 +1846,33 @@ window.DnDManager = {
             // FLUXO 1: PROMOVER FILHO A MESTRE (Arrastar de baixo para cima)
             const estadoClonado = structuredClone(cardOriginal);
             const itemArrastado = estadoClonado.itensCorrelacionados.splice(src.cIdx, 1)[0];
-            
+
             const oldMain = structuredClone(estadoClonado);
-            oldMain.itensCorrelacionados = []; oldMain.tese = "";
-            
+            oldMain.itensCorrelacionados = [];
+            _limparMetadadosDeTese(oldMain);
+
             estadoClonado.itensCorrelacionados.unshift(oldMain);
-            
+
             itemArrastado.itensCorrelacionados = estadoClonado.itensCorrelacionados;
-            itemArrastado.tese = estadoClonado.tese;
+            _transferirMetadadosDeTese(estadoClonado, itemArrastado);
 
             topico.anotacoes[targetParentIndex] = itemArrastado;
             exibirToast('Prova promovida a Card Principal!', 'sucesso');
-            
+
         } else if (src.cIdx === 'main' && targetCIdx !== 'main' && targetCIdx !== null) {
             // FLUXO 2: REBAIXAR MESTRE A FILHO (Arrastar mestre para baixo)
             const estadoClonado = structuredClone(cardOriginal);
             const novoMestre = estadoClonado.itensCorrelacionados.splice(targetCIdx, 1)[0];
-            
+
             const oldMain = structuredClone(estadoClonado);
-            oldMain.itensCorrelacionados = []; oldMain.tese = "";
-            
+            oldMain.itensCorrelacionados = [];
+            _limparMetadadosDeTese(oldMain);
+
             novoMestre.itensCorrelacionados = estadoClonado.itensCorrelacionados;
-            novoMestre.tese = estadoClonado.tese;
-            
+            _transferirMetadadosDeTese(estadoClonado, novoMestre);
+
             novoMestre.itensCorrelacionados.splice(targetCIdx, 0, oldMain);
-            
+
             topico.anotacoes[targetParentIndex] = novoMestre;
             exibirToast('Card Mestre substituído!', 'sucesso');
             

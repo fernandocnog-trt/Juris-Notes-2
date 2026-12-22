@@ -6158,6 +6158,72 @@ window.encerrarContinuacaoExtracao = function(topicoId, docTipo, segmento = null
     });
 };
 
+/* ================================================
+   JURIS INDEX UTILS (ÍNDICES VISUAIS CHECKPOINT-SAFE)
+   ================================================ */
+window.JurisIndexUtils = window.JurisIndexUtils || (function () {
+    'use strict';
+
+    function ehCheckpoint(item) {
+        return Boolean(item && typeof item.tipo === 'string' && item.tipo.startsWith('checkpoint'));
+    }
+
+    function obterIndicesReaisValidos(anotacoes) {
+        const indices = [];
+        if (!Array.isArray(anotacoes)) return indices;
+        for (let i = 0; i < anotacoes.length; i++) {
+            if (anotacoes[i] && !ehCheckpoint(anotacoes[i])) {
+                indices.push(i);
+            }
+        }
+        return indices;
+    }
+
+    function construirMapaVisual(anotacoes) {
+        const mapa = new Map();
+        const validos = obterIndicesReaisValidos(anotacoes);
+        validos.forEach((realIdx, pos) => mapa.set(realIdx, pos + 1));
+        return mapa;
+    }
+
+    function realParaVisual(anotacoes, realIndex) {
+        if (!Number.isInteger(realIndex) || realIndex < 0) return null;
+        const validos = obterIndicesReaisValidos(anotacoes);
+        const pos = validos.indexOf(realIndex);
+        return pos !== -1 ? (pos + 1) : null;
+    }
+
+    function resolverIndiceAgrupamento(anotacoes, valorBruto, hasBadInput = false) {
+        const validos = obterIndicesReaisValidos(anotacoes);
+        const total = validos.length;
+        if (hasBadInput) {
+            return { valido: false, numeroVisual: null, realIndex: null, total };
+        }
+        const bruto = String(valorBruto ?? '').trim();
+        if (!/^[1-9]\d*$/.test(bruto)) {
+            return { valido: false, numeroVisual: null, realIndex: null, total };
+        }
+        const numeroVisual = Number(bruto);
+        if (!Number.isSafeInteger(numeroVisual) || numeroVisual < 1 || numeroVisual > total) {
+            return { valido: false, numeroVisual: null, realIndex: null, total };
+        }
+        return {
+            valido: true,
+            numeroVisual,
+            realIndex: validos[numeroVisual - 1],
+            total
+        };
+    }
+
+    return Object.freeze({
+        ehCheckpoint,
+        obterIndicesReaisValidos,
+        construirMapaVisual,
+        realParaVisual,
+        resolverIndiceAgrupamento
+    });
+})();
+
 async function salvarAnotacao(tipo, conteudo, documento, polo, topicoId, comentario = '', targetParentIndex = null, anchorPageOverride = null, vicioAlegado = null, docBase = null) {
     const capturedHighlights = (tipo === 'texto' || tipo === 'imagem') && _tempHighlightState.rects 
         ? structuredClone(_tempHighlightState.rects) : null;
@@ -6222,7 +6288,9 @@ async function salvarAnotacao(tipo, conteudo, documento, polo, topicoId, comenta
         const parentNode = topicoAlvo.anotacoes[targetParentIndex];
         if (!parentNode.itensCorrelacionados) parentNode.itensCorrelacionados = [];
         parentNode.itensCorrelacionados.push(novaExtracao);
-        exibirToast(`Item agrupado à Ideia ${parseInt(targetParentIndex, 10) + 1}.`);
+        const idxRealPai = parseInt(targetParentIndex, 10);
+        const numVisualPai = window.JurisIndexUtils.realParaVisual(topicoAlvo.anotacoes, idxRealPai) ?? (idxRealPai + 1);
+        exibirToast(`Item agrupado à Ideia ${numVisualPai}.`);
     } else {
         // --- NOVA LÓGICA DE INJEÇÃO E PROPAGAÇÃO DO VÍCIO ---
         if (vicioAlegado) {
