@@ -39,7 +39,7 @@
 <link rel="stylesheet" href="ed_juris-core.css?v=2.11.1">
 
 <!-- 2. Ferramentas Globais, PDF, Áudio e Modais (Ferramentas de Entrada) -->
-<link rel="stylesheet" href="ed_juris-reader-tools.css?v=4.7.1">
+<link rel="stylesheet" href="ed_juris-reader-tools.css?v=4.8.0">
 
 <!-- 3. Fichário, Timeline, Fases Metodológicas e Acervo (Síntese e Saída) -->
 <link rel="stylesheet" href="ed_juris-timeline-cards.css?v=3.4.0">
@@ -1181,7 +1181,7 @@
                 : null;
 
             try {
-                const APP_VERSION = '3.27.0'; // Motor Vetorial de Desenho v2.1 (Figuras, Paleta Jasmine e Pilha Isolada)
+                const APP_VERSION = '3.28.0'; // Seletor Visual de Grupos de Ideias (IdeaGroupPicker) + Smart Move Zero-CLS
                 const SHARED_TOOLS_VERSIONS = {
                     relatorio: '1.4.0', // Versionamento independente de ../ferramentas/juris-relatorio.*
                     prompts:   '2.2.0', // Mantém a mesma URL entre módulos para reaproveitar cache HTTP
@@ -1357,7 +1357,13 @@
                     'RedactionManager.setState',
                     'BackupManager.hasBackupRedactions',
                     'PdfEngine.projetarRectParaViewport',
-                    'TopicsManager.copiarNoZenSeguro'
+                    'TopicsManager.copiarNoZenSeguro',
+                    'JurisIndexUtils.resolverIndiceAgrupamento',
+                    'IdeaGroupPicker.renderizar',
+                    'IdeaGroupPicker.sincronizarUI',
+                    'IdeaGroupPicker.limpar',
+                    'IdeaGroupPicker.registrarContexto',
+                    'IdeaGroupPicker.resolverIndiceParaTopico'
                 ];
 
                 const contratosAusentes = CONTRATOS_CRITICOS.filter((caminho) => {

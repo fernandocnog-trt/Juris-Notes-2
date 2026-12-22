@@ -6153,12 +6153,32 @@ window.JurisIndexUtils = (function() {
         return mapa;
     }
 
+    /**
+     * Valida estritamente um número visual de grupo de ideia (inteiro positivo sem decimais/sinais)
+     * e resolve para o índice real checkpoint-safe no array de anotações.
+     */
+    function resolverIndiceAgrupamento(anotacoes, valorBruto) {
+        const validos = obterIndicesReaisValidos(anotacoes);
+        const total = validos.length;
+        const str = String(valorBruto ?? '').trim();
+
+        if (!/^[1-9]\d*$/.test(str)) {
+            return { valido: false, realIndex: -1, numeroVisual: null, total };
+        }
+        const num = Number(str);
+        if (!Number.isSafeInteger(num) || num < 1 || num > total) {
+            return { valido: false, realIndex: -1, numeroVisual: null, total };
+        }
+        return { valido: true, realIndex: validos[num - 1], numeroVisual: num, total };
+    }
+
     return {
         ehCheckpoint,
         obterIndicesReaisValidos,
         visualParaReal,
         realParaVisual,
-        construirMapaVisual
+        construirMapaVisual,
+        resolverIndiceAgrupamento
     };
 })();
 

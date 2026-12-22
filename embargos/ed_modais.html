@@ -36,13 +36,28 @@
     </details>
 
     <textarea id="comentario-input" class="popup-textarea" rows="2" placeholder="Descreva o que esta imagem mostra (opcional)..."></textarea>
-    <div id="agrupamento-popup-box" style="display:none; flex-direction:column; gap:6px; margin-bottom: 8px;">
+    <div id="agrupamento-popup-box" class="agrupamento-box" style="display:none;">
         <p class="popup-label">Modo de Inserção:</p>
-        <div style="display:flex; gap:10px;">
-            <label style="font-size:0.8rem; cursor:pointer;"><input type="radio" name="modo_agrupar_popup" value="nova" checked onchange="toggleAgruparPopup()"> Nova Ideia</label>
-            <label style="font-size:0.8rem; cursor:pointer;"><input type="radio" name="modo_agrupar_popup" value="agrupar" onchange="toggleAgruparPopup()"> Agrupar a Existente</label>
+        <div class="agrupamento-radio-row">
+            <label class="agrupamento-radio-label"><input type="radio" name="modo_agrupar_popup" value="nova" checked onchange="toggleAgruparPopup()"> Nova Ideia</label>
+            <label class="agrupamento-radio-label"><input type="radio" name="modo_agrupar_popup" value="agrupar" onchange="toggleAgruparPopup()"> Agrupar a Existente</label>
         </div>
-        <input type="number" id="input-ideia-popup" class="topic-select" style="display:none; margin-top:6px;" placeholder="Nº da Ideia (ex: 1)" min="1">
+        <div id="agrupamento-picker-popup" class="idea-group-picker" hidden>
+            <input type="number"
+                   id="input-ideia-popup"
+                   class="topic-select idea-manual-input"
+                   placeholder="Nº"
+                   min="1"
+                   step="1"
+                   inputmode="numeric"
+                   aria-label="Número da ideia existente (preenchimento manual)"
+                   title="Preenchimento manual do nº da ideia (ou clique em um círculo ao lado)">
+            <span class="idea-picker-divider" aria-hidden="true"></span>
+            <div id="idea-circles-popup"
+                 class="idea-circles-list"
+                 role="group"
+                 aria-label="Grupos de ideias existentes neste tópico"></div>
+        </div>
     </div>
     <!-- Zona unificada de feedback da peça detectada (colapsa automaticamente quando oculta) -->
     <div class="extrator-feedback-zone">
@@ -175,13 +190,28 @@
     <div class="crop-preview-container"><img id="crop-preview-img" src="" alt="Prévia do Recorte" /></div>
     <p class="popup-label" style="margin-top: 8px;">Descrição (opcional):</p>
     <textarea id="crop-comment-input" class="popup-textarea" rows="2" style="display: block;" placeholder="Ex.: Valor indicado fl. 302..."></textarea>
-    <div id="agrupamento-wizard-box" style="display:flex; flex-direction:column; gap:6px; margin: 8px 0;">
+    <div id="agrupamento-wizard-box" class="agrupamento-box" style="display:flex;">
         <p class="popup-label">Modo de Inserção:</p>
-        <div style="display:flex; gap:10px;">
-            <label style="font-size:0.8rem; cursor:pointer;"><input type="radio" name="modo_agrupar_wizard" value="nova" checked onchange="toggleAgruparWizard()"> Nova Ideia</label>
-            <label style="font-size:0.8rem; cursor:pointer;"><input type="radio" name="modo_agrupar_wizard" value="agrupar" onchange="toggleAgruparWizard()"> Agrupar a Existente</label>
+        <div class="agrupamento-radio-row">
+            <label class="agrupamento-radio-label"><input type="radio" name="modo_agrupar_wizard" value="nova" checked onchange="toggleAgruparWizard()"> Nova Ideia</label>
+            <label class="agrupamento-radio-label"><input type="radio" name="modo_agrupar_wizard" value="agrupar" onchange="toggleAgruparWizard()"> Agrupar a Existente</label>
         </div>
-        <input type="number" id="input-ideia-wizard" class="topic-select" style="display:none; margin-top:6px;" placeholder="Nº da Ideia (ex: 1)" min="1">
+        <div id="agrupamento-picker-wizard" class="idea-group-picker" hidden>
+            <input type="number"
+                   id="input-ideia-wizard"
+                   class="topic-select idea-manual-input"
+                   placeholder="Nº"
+                   min="1"
+                   step="1"
+                   inputmode="numeric"
+                   aria-label="Número da ideia existente (preenchimento manual)"
+                   title="Preenchimento manual do nº da ideia (ou clique em um círculo ao lado)">
+            <span class="idea-picker-divider" aria-hidden="true"></span>
+            <div id="idea-circles-wizard"
+                 class="idea-circles-list"
+                 role="group"
+                 aria-label="Grupos de ideias existentes neste tópico"></div>
+        </div>
     </div>
     <div id="wizard-topic-color-feedback" style="height: 0; border-radius: 4px 4px 0 0; margin-bottom: 8px; transition: height 0.2s, background-color 0.2s;"></div>
     <div id="wizard-step-doc">
@@ -411,18 +441,82 @@
     </div>
 </div>
 
-<div id="modal-smart-move" class="crop-wizard-popup" style="display:none; z-index: 4005;">
-    <div class="wizard-header">🔄 Reordenar / Mover Prova</div>
-    <p class="popup-label">Para onde deseja mover esta prova?</p>
-    <div style="display: flex; gap: 10px; margin-bottom: 8px; margin-top: 8px;">
-        <label style="font-size:0.8rem; cursor:pointer;"><input type="radio" name="smart_move_tipo" value="nova" checked onchange="toggleSmartMoveInput()"> Transformar em Nova Ideia</label>
-        <label style="font-size:0.8rem; cursor:pointer;"><input type="radio" name="smart_move_tipo" value="existente" onchange="toggleSmartMoveInput()"> Agrupar a Ideia Existente</label>
+<div id="modal-smart-move"
+     class="crop-wizard-popup smart-move-modal"
+     role="dialog"
+     aria-modal="true"
+     aria-labelledby="smart-move-modal-title"
+     tabindex="-1"
+     style="display:none; z-index: 4005;">
+    <div id="smart-move-topic-color-feedback" class="smart-move-topic-bar"></div>
+
+    <div class="wizard-header wizard-header--flex">
+        <span id="smart-move-modal-title" class="wizard-header__title">
+            <!-- Coordenadas 1:1 com o botão "Mover / Reordenar" dos cards em ed_topics-manager.js -->
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="smart-move-header-icon" aria-hidden="true">
+                <polyline points="8 7 12 3 16 7"></polyline>
+                <line x1="12" y1="3" x2="12" y2="21"></line>
+                <polyline points="8 17 12 21 16 17"></polyline>
+            </svg>
+            <span>Reordenar / Mover Prova</span>
+        </span>
+        <button type="button" class="wizard-header__close-btn" onclick="fecharModalSmartMove()" aria-label="Fechar modal">✕</button>
     </div>
-    <p id="smart-move-hint" style="font-size: 0.75rem; color: #666; margin-bottom: 4px;">Deixe em branco para ir para o final, ou digite a posição exata:</p>
-    <input type="number" id="input-smart-move-destino" class="topic-select" placeholder="Nova Posição (Ex: 1)" min="1">
+
+    <!-- Aviso estático de abertura: exibido somente quando o item movido é Card Mestre com anexos -->
+    <div id="smart-move-promotion-notice" class="smart-move-promotion-notice" role="note" hidden></div>
+
+    <div class="agrupamento-box" style="margin-bottom: 0;">
+        <p class="popup-label" style="margin: 0;">Para onde deseja mover esta prova?</p>
+        <div class="agrupamento-radio-row">
+            <label class="agrupamento-radio-label">
+                <input type="radio" name="smart_move_tipo" value="nova" checked onchange="toggleSmartMoveInput()"> Transformar em Nova Ideia
+            </label>
+            <label id="smart-move-agrupar-radio-label" class="agrupamento-radio-label">
+                <input type="radio" name="smart_move_tipo" value="agrupar" onchange="toggleSmartMoveInput()"> Agrupar a Ideia Existente
+            </label>
+        </div>
+
+        <!-- 1. Seletor Visual de Grupos de Ideias (posição fixa — nunca sofre layout shift) -->
+        <div id="smart-move-agrupar-section" class="smart-move-agrupar-section">
+            <p id="smart-move-picker-label" class="smart-move-hint">Clique em um grupo abaixo para agrupar diretamente:</p>
+            <div id="agrupamento-picker-smart-move" class="idea-group-picker" hidden>
+                <input type="number"
+                       id="input-ideia-smart-move"
+                       class="topic-select idea-manual-input"
+                       placeholder="Nº"
+                       min="1"
+                       step="1"
+                       inputmode="numeric"
+                       aria-label="Número da ideia existente (preenchimento manual)"
+                       title="Preenchimento manual do nº da ideia (ou clique em um círculo ao lado)">
+                <span class="idea-picker-divider" aria-hidden="true"></span>
+                <div id="idea-circles-smart-move"
+                     class="idea-circles-list"
+                     role="group"
+                     aria-label="Grupos de ideias existentes neste tópico"></div>
+            </div>
+        </div>
+
+        <!-- 2. Posição para Nova Ideia (sempre visível abaixo — apenas desabilitada no modo Agrupar) -->
+        <div id="smart-move-nova-box" class="smart-move-nova-box">
+            <label id="smart-move-hint" for="input-smart-move-destino" class="smart-move-hint">
+                Posição da nova ideia (deixe em branco para ir para o final):
+            </label>
+            <input type="number"
+                   id="input-smart-move-destino"
+                   class="topic-select"
+                   placeholder="Nova Posição (opcional)"
+                   min="1"
+                   step="1"
+                   inputmode="numeric"
+                   aria-label="Nova posição opcional para a ideia">
+        </div>
+    </div>
+
     <div class="wizard-actions">
-        <button class="chip-btn chip-cancelar" onclick="fecharModalSmartMove()">✕ Cancelar</button>
-        <button class="chip-btn chip-autora" onclick="confirmarSmartMove()">✔ Confirmar</button>
+        <button type="button" class="chip-btn chip-cancelar" onclick="fecharModalSmartMove()">✕ Cancelar</button>
+        <button type="button" class="chip-btn chip-autora" onclick="confirmarSmartMove()">✔ Confirmar</button>
     </div>
 </div>
 
