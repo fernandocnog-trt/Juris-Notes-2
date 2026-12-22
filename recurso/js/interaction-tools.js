@@ -640,9 +640,13 @@ const IdeaGroupPicker = (function () {
     };
 
     const _estado = {
-        popup: { topicoId: null, total: 0 },
-        wizard: { topicoId: null, total: 0 }
+        popup:  { topicoId: null, total: 0, indiceBloqueado: null, mensagemBloqueio: '' },
+        wizard: { topicoId: null, total: 0, indiceBloqueado: null, mensagemBloqueio: '' }
     };
+
+    // Flag síncrona para evitar dupla execução de sincronizarUI() quando dispatchEvent('change')
+    // já invoca sincronizarUI() através do handler onchange do modal consumidor.
+    let _sincronizouNoEvento = false;
 
     const _metaPorBotao = new WeakMap();
     let _tooltipEl = null;
@@ -831,8 +835,9 @@ const IdeaGroupPicker = (function () {
             ? `${meta.qtdPecas} peças`
             : `${meta.documento}${meta.pagina ? ` (fl. ${meta.pagina})` : ''}`;
 
+        const sufixoOrigem = meta.bloqueado ? ' · Grupo atual (bloqueado)' : '';
         _tooltipDotEl.style.backgroundColor = meta.cor;
-        _tooltipKickerEl.textContent = `Ideia ${meta.numeroVisual} · ${sufixoRef}`;
+        _tooltipKickerEl.textContent = `Ideia ${meta.numeroVisual} · ${sufixoRef}${sufixoOrigem}`;
 
         if (meta.tese) {
             _tooltipThesisEl.textContent = meta.tese;
@@ -901,6 +906,13 @@ const IdeaGroupPicker = (function () {
                 const btn = e.target.closest('.idea-circle-btn');
                 if (!btn) return;
                 e.stopPropagation();
+
+                if (btn.dataset.disabledOrigin === 'true') {
+                    const msg = _estado[context]?.mensagemBloqueio || 'Esta prova já pertence a esta ideia.';
+                    if (typeof exibirToast === 'function') exibirToast(msg, 'aviso');
+                    return;
+                }
+
                 const numero = parseInt(btn.dataset.numeroVisual, 10);
                 if (!isNaN(numero)) {
                     selecionarPorCirculo(context, numero);
@@ -944,32 +956,53 @@ const IdeaGroupPicker = (function () {
 
             els.inputEl.addEventListener('input', () => {
                 const hasBadInput = Boolean(els.inputEl.validity && els.inputEl.validity.badInput);
-                if ((els.inputEl.value.trim() !== '' || hasBadInput) && els.radioAgrupar) {
-                    els.radioAgrupar.checked = true;
+                if (els.inputEl.value.trim() !== '' || hasBadInput) {
+                    _ativarModoAgruparESincronizar(context, els);
+                } else {
+                    sincronizarUI(context);
                 }
-                sincronizarUI(context);
             });
         }
     }
 
     /**
-     * Seleção estritamente idempotente: clicar em um círculo SEMPRE seleciona
-     * o grupo e ativa "Agrupar a Existente" (duplo clique nunca desfaz a escolha).
+     * Ativa o modo "Agrupar" disparando o evento nativo `change` sem duplicar a passagem de DOM.
+     */
+    function _ativarModoAgruparESincronizar(context, els) {
+        if (!els) return;
+        if (els.radioAgrupar && !els.radioAgrupar.checked) {
+            if (els.radioAgrupar.disabled) return;
+            _sincronizouNoEvento = false;
+            els.radioAgrupar.checked = true;
+            els.radioAgrupar.dispatchEvent(new Event('change'));
+            if (!_sincronizouNoEvento) {
+                sincronizarUI(context);
+            }
+            return;
+        }
+        sincronizarUI(context);
+    }
+
+    /**
+     * Seleção estritamente idempotente: atualiza o valor ANTES de disparar `change`,
+     * eliminando estado transitório vazio e garantindo 1 única passagem em sincronizarUI().
      */
     function selecionarPorCirculo(context, numeroVisual) {
         const els = _obterElementos(context);
         if (!els || !els.inputEl) return;
+        if (els.radioAgrupar && els.radioAgrupar.disabled) return;
 
-        if (els.radioAgrupar) els.radioAgrupar.checked = true;
         els.inputEl.value = String(numeroVisual);
-        sincronizarUI(context);
+        _ativarModoAgruparESincronizar(context, els);
     }
 
     function sincronizarUI(context) {
+        _sincronizouNoEvento = true;
+
         const els = _obterElementos(context);
         if (!els || !els.pickerEl || !els.inputEl || !els.listEl) return;
 
-        const estadoCtx = _estado[context] || { topicoId: null, total: 0 };
+        const estadoCtx = _estado[context] || { topicoId: null, total: 0, indiceBloqueado: null, mensagemBloqueio: '' };
         const isAgrupar = Boolean(els.radioAgrupar && els.radioAgrupar.checked);
         const total = estadoCtx.total || 0;
 
@@ -981,8 +1014,14 @@ const IdeaGroupPicker = (function () {
         const hasBadInput = Boolean(els.inputEl.validity && els.inputEl.validity.badInput);
         const validacao = resolverIndiceParaTopico(estadoCtx.topicoId, valorBruto, hasBadInput);
 
-        const temSelecaoValida = isAgrupar && validacao.valido;
-        const entradaInvalida = isAgrupar && (hasBadInput || valorBruto.trim() !== '') && !validacao.valido;
+        const selecionouBloqueado = Boolean(
+            estadoCtx.indiceBloqueado !== null &&
+            validacao.valido &&
+            validacao.realIndex === estadoCtx.indiceBloqueado
+        );
+
+        const temSelecaoValida = isAgrupar && validacao.valido && !selecionouBloqueado;
+        const entradaInvalida = isAgrupar && (hasBadInput || valorBruto.trim() !== '') && (!validacao.valido || selecionouBloqueado);
 
         els.inputEl.classList.toggle('is-invalid', entradaInvalida);
         els.listEl.classList.toggle('has-selection', temSelecaoValida);
@@ -994,18 +1033,30 @@ const IdeaGroupPicker = (function () {
         });
     }
 
-    function renderizar(context, topicoId) {
+    function renderizar(context, topicoId, opcoes = {}) {
         const els = _obterElementos(context);
         if (!els || !els.listEl || !els.inputEl) return;
 
         ocultarTooltip();
         _garantirEventosContexto(context);
 
+        const indiceBloqueado = Number.isInteger(opcoes.indiceBloqueado) ? opcoes.indiceBloqueado : null;
+        const mensagemBloqueio = typeof opcoes.mensagemBloqueio === 'string' ? opcoes.mensagemBloqueio : '';
+
         const { cor, corTexto, grupos } = _obterGruposDoTopico(topicoId);
-        _estado[context] = { topicoId: topicoId || null, total: grupos.length };
+        _estado[context] = {
+            topicoId: topicoId || null,
+            total: grupos.length,
+            indiceBloqueado,
+            mensagemBloqueio
+        };
+
+        const qtdElegiveis = indiceBloqueado !== null
+            ? grupos.filter(g => g.realIndex !== indiceBloqueado).length
+            : grupos.length;
 
         els.inputEl.max = grupos.length > 0 ? String(grupos.length) : '';
-        els.inputEl.disabled = grupos.length === 0;
+        els.inputEl.disabled = (qtdElegiveis === 0);
 
         const fragment = document.createDocumentFragment();
 
@@ -1016,22 +1067,35 @@ const IdeaGroupPicker = (function () {
             fragment.appendChild(emptySpan);
         } else {
             grupos.forEach(grupo => {
+                const bloqueado = indiceBloqueado !== null && grupo.realIndex === indiceBloqueado;
+
                 const btn = document.createElement('button');
                 btn.type = 'button';
                 btn.className = 'idea-circle-btn';
+                if (bloqueado) {
+                    btn.classList.add('is-origin-disabled');
+                    btn.dataset.disabledOrigin = 'true';
+                    btn.setAttribute('aria-disabled', 'true');
+                }
+
                 btn.textContent = String(grupo.numeroVisual);
                 btn.dataset.numeroVisual = String(grupo.numeroVisual);
                 btn.style.setProperty('--idea-circle-bg', cor);
                 btn.style.setProperty('--idea-circle-fg', corTexto);
                 btn.setAttribute('aria-pressed', 'false');
+
+                const labelBase = grupo.tese
+                    ? `Ideia ${grupo.numeroVisual}: ${grupo.tese}`
+                    : `Ideia ${grupo.numeroVisual} (${grupo.documento}${grupo.pagina ? `, fl. ${grupo.pagina}` : ''})`;
+
                 btn.setAttribute(
                     'aria-label',
-                    grupo.tese
-                        ? `Agrupar à Ideia ${grupo.numeroVisual}: ${grupo.tese}`
-                        : `Agrupar à Ideia ${grupo.numeroVisual} (${grupo.documento}${grupo.pagina ? `, fl. ${grupo.pagina}` : ''})`
+                    bloqueado
+                        ? `${labelBase} — grupo atual, indisponível para agrupamento`
+                        : `Agrupar à ${labelBase}`
                 );
 
-                _metaPorBotao.set(btn, grupo);
+                _metaPorBotao.set(btn, { ...grupo, bloqueado });
                 fragment.appendChild(btn);
             });
         }
@@ -1043,7 +1107,7 @@ const IdeaGroupPicker = (function () {
     function limpar(context) {
         ocultarTooltip();
         const els = _obterElementos(context);
-        _estado[context] = { topicoId: null, total: 0 };
+        _estado[context] = { topicoId: null, total: 0, indiceBloqueado: null, mensagemBloqueio: '' };
         if (!els) return;
 
         if (els.listEl) els.listEl.replaceChildren();
@@ -1053,15 +1117,16 @@ const IdeaGroupPicker = (function () {
         }
         if (els.inputEl) {
             els.inputEl.value = '';
+            els.inputEl.disabled = false;
             els.inputEl.classList.remove('is-invalid');
         }
     }
 
-    /** Permite que outros módulos (ex.: AudioManager) reutilizem o mesmo motor sem duplicação. */
+    /** Permite que outros módulos (ex.: annotation-actions.js, AudioManager) reutilizem o mesmo motor sem duplicação. */
     function registrarContexto(context, cfg) {
         if (!context || !cfg) return;
         _contextos[context] = { ...cfg };
-        _estado[context] = { topicoId: null, total: 0 };
+        _estado[context] = { topicoId: null, total: 0, indiceBloqueado: null, mensagemBloqueio: '' };
     }
 
     return {
