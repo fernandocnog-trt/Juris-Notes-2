@@ -658,7 +658,10 @@ window.JurisPecas = (function () {
         Object.freeze({ docTipo: 'inicial',                rotuloPadrao: 'Petição Inicial',          ativo: true }),
         Object.freeze({ docTipo: 'impugnacao_contestacao', rotuloPadrao: 'Impugnação à Contestação', ativo: true }),
         Object.freeze({ docTipo: 'laudo_pericial',         rotuloPadrao: 'Laudo Pericial',           ativo: true }),
-        Object.freeze({ docTipo: 'razoes_finais',          rotuloPadrao: 'Razões Finais',            ativo: true })
+        Object.freeze({ docTipo: 'razoes_finais',          rotuloPadrao: 'Razões Finais',            ativo: true }),
+        Object.freeze({ docTipo: 'contrarrazões_autora',   rotuloPadrao: 'Contrarrazões (Autora)',   ativo: true }),
+        Object.freeze({ docTipo: 'contrarrazões_re',       rotuloPadrao: 'Contrarrazões (Ré 1)',     ativo: true }),
+        Object.freeze({ docTipo: 'contrarrazões_re2',      rotuloPadrao: 'Contrarrazões (Ré 2)',     ativo: true })
         // Expansão futura: bastará incluir novos descritores (ex.: CCT/ACT, Holerite) com `ativo: true`
     ]);
 
@@ -675,7 +678,8 @@ window.JurisPecas = (function () {
     function obterRegraFavoritoAuto(docTipo, docLabel = null) {
         if (!docTipo) return null;
         const chave = String(docTipo).trim();
-        const direta = MAPA_FAVORITOS_AUTO.get(chave);
+        const chaveCanonica = chave.replace(/^contrarrazoes_/, 'contrarrazões_');
+        const direta = MAPA_FAVORITOS_AUTO.get(chaveCanonica);
         if (direta && direta.ativo) return direta;
 
         // Compatibilidade com peças custom_* de backups anteriores (ex.: custom_razoes_finais)
