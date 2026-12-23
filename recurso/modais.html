@@ -469,6 +469,12 @@
 <div id="abas-modal-backdrop" class="juris-backdrop juris-backdrop--legacy backdrop-seguro" style="display: none;" aria-hidden="true"></div>
 <div id="modal-gerenciar-abas" class="crop-wizard-popup" style="display:none; z-index: 4005;" role="dialog" aria-modal="true" aria-label="Gerenciar Abas">
     <div class="wizard-header">📑 Gerenciar Abas (Tópicos)</div>
+    <div id="barra-reversao-exclusao-volume" class="acervo-undo-banner" hidden>
+        <span id="texto-reversao-exclusao-volume" style="font-size: 0.78rem; color: #1e3a8a; font-weight: 600;">Última exclusão de volume pronta para reversão.</span>
+        <button type="button" class="acervo-import-link-btn danger" onclick="TopicsManager.desfazerUltimaExclusaoVolume()" title="Restaurar o volume excluído, seus grupos, diretrizes, tarefas e rabiscos">
+            ↶ Desfazer Exclusão
+        </button>
+    </div>
     <p class="popup-label">Selecione uma aba para editar ou excluir:</p>
     <div id="lista-abas-gerenciador" class="doc-list-container" style="max-height: 250px; margin-bottom: 12px;"></div>
     <div class="wizard-actions"><button class="chip-btn chip-cancelar" onclick="fecharModalGerenciarAbas()">✕ Fechar</button></div>
@@ -1978,6 +1984,140 @@
             </button>
             <button type="button" id="btn-confirmar-transitar-volumes" class="chip-btn chip-autora btn-confirmar-transitar" onclick="TopicsManager.executarTransitoVolumes()" disabled>
                 ⇄ <span id="btn-confirmar-transitar-label">Transferir Selecionados</span>
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL: EXCLUIR / REVERTER ÚLTIMO VOLUME -->
+<div id="excluir-volume-backdrop" class="safe-cut-backdrop" aria-hidden="true"></div>
+<div id="modal-excluir-volume" class="safe-cut-modal modal-excluir-volume" role="alertdialog" aria-modal="true" aria-labelledby="excluir-volume-title" aria-describedby="excluir-volume-impact-banner">
+    <div class="wizard-header safe-cut-header excluir-volume-header">
+        <svg class="safecut-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="3 6 5 6 21 6"></polyline>
+            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+        </svg>
+        <span id="excluir-volume-title">Excluir Último Volume</span>
+    </div>
+
+    <!-- Banner dinâmico de impacto estrutural -->
+    <div id="excluir-volume-impact-banner" class="excluir-volume-impact-banner excluir-vol-collapsible"></div>
+
+    <!-- Barra de Destino e Medidor Preventivo de Capacidade -->
+    <div id="excluir-volume-dest-bar" class="excluir-vol-dest-bar excluir-vol-collapsible">
+        <div id="excluir-vol-destino-select-wrap" class="excluir-vol-dest-col">
+            <label for="select-excluir-vol-destino" class="popup-label">Enviar grupos e dados resgatados para:</label>
+            <select id="select-excluir-vol-destino" class="topic-select transitar-select-colorido"></select>
+        </div>
+
+        <div id="excluir-vol-destino-fixo-wrap" class="excluir-vol-dest-col" hidden>
+            <span class="popup-label">Volume de retorno (tópico único):</span>
+            <div id="excluir-vol-destino-fixo-nome" class="excluir-vol-destino-fixo-pill"></div>
+        </div>
+
+        <div id="excluir-vol-capacity-meter" class="transitar-capacity-badge" aria-live="polite">
+            Carga no destino: 0 / 30 itens
+        </div>
+    </div>
+
+    <!-- Posição de inserção para teses novas/sem tese -->
+    <div id="excluir-vol-pos-bar" class="transitar-insert-mode-bar excluir-vol-collapsible" hidden>
+        <div class="transitar-pos-options">
+            <span class="popup-label" style="margin: 0;">Posição no destino (teses novas/sem tese):</span>
+            <div class="transitar-radio-group" role="radiogroup" aria-label="Posição de inserção no volume de destino">
+                <label><input type="radio" name="excluir_vol_posicao" value="final" checked> Final do volume</label>
+                <label><input type="radio" name="excluir_vol_posicao" value="inicio"> Início do volume</label>
+            </div>
+        </div>
+    </div>
+
+    <!-- Checklist de Resgate de Grupos de Ideias -->
+    <div id="excluir-vol-transfer-section" class="safe-cut-transfer-section" hidden>
+        <div class="safe-cut-transfer-header">
+            <span class="safe-cut-transfer-label">📦 Resgatar Grupos de Ideias antes de excluir:</span>
+            <div class="safe-cut-transfer-quick-actions">
+                <button type="button" class="btn-safecut-link" data-safecut-action="select-all">Marcar todos</button>
+                <span aria-hidden="true" style="color:#cbd5e1;">|</span>
+                <button type="button" class="btn-safecut-link" data-safecut-action="clear-all">Limpar</button>
+                <span aria-hidden="true" style="color:#cbd5e1;">|</span>
+                <button type="button" id="btn-excluir-vol-expand-list" class="btn-safecut-expand" data-safecut-action="toggle-expand" aria-pressed="false">
+                    ⤢ Expandir
+                </button>
+            </div>
+        </div>
+        <p class="safe-cut-transfer-hint">
+            Todos os grupos iniciam marcados para evitar perda de dados. Desmarque apenas o que deseja descartar definitivamente:
+        </p>
+
+        <div id="excluir-vol-ideas-list" class="safe-cut-ideas-list" role="group" aria-label="Grupos de ideias presentes no volume a ser excluído"></div>
+
+        <div class="safe-cut-transfer-footer">
+            <span class="safe-cut-resize-tip">↕ Arraste o canto inferior direito da lista para ajustar a altura</span>
+            <div id="excluir-vol-transfer-summary" class="safe-cut-transfer-summary" aria-live="polite"></div>
+        </div>
+    </div>
+
+    <!-- Aviso limpo para volume sem grupos de ideias -->
+    <div id="excluir-vol-empty-notice" class="excluir-vol-empty-notice excluir-vol-collapsible" hidden>
+        Este volume não possui grupos de ideias cadastrados. Ao confirmar, a aba será removida e o volume anterior será reaberto automaticamente.
+    </div>
+
+    <!-- Resolução de Diretrizes de Teses que ficariam sem card âncora (Conformidade ThesisGuard) -->
+    <div id="excluir-vol-teses-orfas-box" class="excluir-vol-conflict-card excluir-vol-conflict-card--purple excluir-vol-collapsible" hidden>
+        <div class="excluir-vol-conflict-title" id="excluir-vol-teses-orfas-title"></div>
+        <p class="excluir-vol-conflict-desc" id="excluir-vol-teses-orfas-desc"></p>
+        <div class="transitar-radio-group" role="radiogroup" aria-label="Destino das diretrizes de teses sem cartão no destino">
+            <label><input type="radio" name="excluir_vol_teses_orfas" value="promover_global" checked> Promover para Diretrizes Globais do destino (preserva conteúdo)</label>
+            <label><input type="radio" name="excluir_vol_teses_orfas" value="descartar"> Descartar junto com os grupos desmarcados</label>
+        </div>
+    </div>
+
+    <!-- Preservação de Diretrizes Globais do volume excluído -->
+    <div id="excluir-vol-globais-box" class="excluir-vol-globais-box excluir-vol-collapsible" hidden>
+        <label class="excluir-vol-globais-label">
+            <input type="checkbox" id="chk-excluir-vol-migrar-globais" checked>
+            <span id="excluir-vol-globais-label">Migrar Diretrizes Globais deste volume para o destino</span>
+        </label>
+    </div>
+
+    <!-- Resolução de Divergências de Preâmbulo (Razões / Fundamentos / Veredito) -->
+    <div id="excluir-vol-preambulo-box" class="excluir-vol-conflict-card excluir-vol-collapsible" hidden>
+        <div class="excluir-vol-conflict-title">📝 Divergência no Preâmbulo Detectada</div>
+        <p class="excluir-vol-conflict-desc">Os campos abaixo possuem textos diferentes entre o volume de destino e o volume que será excluído. Escolha como consolidar:</p>
+        <div id="excluir-vol-preambulo-list" class="excluir-vol-conflict-list"></div>
+    </div>
+
+    <!-- Resolução de Conflitos de Alfinetes de Extração (marcosExtracao) -->
+    <div id="excluir-vol-marcos-box" class="excluir-vol-conflict-card excluir-vol-collapsible" hidden>
+        <div class="excluir-vol-conflict-title" id="excluir-vol-marcos-title">📌 Conflito de Alfinetes de Extração</div>
+        <p class="excluir-vol-conflict-desc" id="excluir-vol-marcos-desc"></p>
+        <div class="transitar-radio-group" role="radiogroup" aria-label="Resolução de conflito de alfinetes">
+            <label><input type="radio" name="excluir_vol_marcos_conflito" value="manter_destino" checked> Manter alfinetes do destino</label>
+            <label><input type="radio" name="excluir_vol_marcos_conflito" value="usar_excluido"> Substituir pelos do volume excluído</label>
+        </div>
+    </div>
+
+    <!-- Resumo Consolidado Pré-Confirmação (Transparência de Movimentação e Descarte) -->
+    <div id="excluir-vol-impact-summary" class="excluir-vol-impact-summary excluir-vol-collapsible" aria-live="polite"></div>
+
+    <!-- Alerta Dinâmico de Perda Permanente -->
+    <div id="excluir-vol-discard-warning" class="safe-cut-warning-box excluir-vol-discard-warning excluir-vol-collapsible" hidden role="alert">
+        <p class="warning-title">
+            <svg class="safecut-icon-small" aria-hidden="true"><use href="#icon-info-circle"></use></svg>
+            Atenção: Itens que serão descartados permanentemente
+        </p>
+        <p id="excluir-vol-discard-text" class="warning-text"></p>
+    </div>
+
+    <div class="wizard-actions safe-cut-actions">
+        <button type="button" class="chip-btn chip-cancelar" onclick="TopicsManager.fecharModalExcluirVolume()">✕ Cancelar</button>
+        <div class="safe-cut-btn-group">
+            <button type="button" id="btn-backup-pre-exclusao" class="chip-btn btn-safe-backup" onclick="TopicsManager.baixarBackupPreExclusao()" title="Salva uma cópia de segurança independente (_PRE_EXCLUSAO.json) sem alterar o arquivo principal">
+                <svg class="safecut-icon" aria-hidden="true"><use href="#icon-download"></use></svg>
+                Baixar Cópia de Segurança
+            </button>
+            <button type="button" id="btn-confirmar-excluir-volume" class="chip-btn chip-re btn-confirmar-excluir-volume" onclick="TopicsManager.executarExclusaoVolume()">
+                <span id="btn-confirmar-excluir-volume-label">Excluir Volume</span>
             </button>
         </div>
     </div>

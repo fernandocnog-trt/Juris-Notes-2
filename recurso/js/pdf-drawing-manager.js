@@ -893,6 +893,27 @@ window.PdfDrawingManager = (function () {
         agendarSincronizacaoAnotacoes();
     }
 
+    function capturarTopico(topicoId) {
+        if (!topicoId) return [];
+        const lista = _tracosPorTopico.get(String(topicoId));
+        if (!Array.isArray(lista) || lista.length === 0) return [];
+        return lista.map(t => ({
+            ...t,
+            points: Array.isArray(t.points) ? t.points.map(pt => [pt[0], pt[1]]) : []
+        }));
+    }
+
+    function restaurarTopico(topicoId, tracosClonados) {
+        if (!topicoId || !Array.isArray(tracosClonados) || tracosClonados.length === 0) return;
+        const idStr = String(topicoId);
+        _tracosPorTopico.set(idStr, tracosClonados.map(t => ({
+            ...t,
+            points: Array.isArray(t.points) ? t.points.map(pt => [pt[0], pt[1]]) : []
+        })));
+        _atualizarUI();
+        agendarSincronizacaoAnotacoes();
+    }
+
     function descartarAncorasDeCartoes(topicoOrigemId, cartoesMovidos) {
         if (!topicoOrigemId || !Array.isArray(cartoesMovidos) || cartoesMovidos.length === 0) return;
         const lista = _tracosPorTopico.get(topicoOrigemId);
@@ -2230,6 +2251,8 @@ window.PdfDrawingManager = (function () {
         sincronizarDesenhosAnotacoes,
         agendarSincronizacaoAnotacoes,
         removerTopico,
+        capturarTopico,
+        restaurarTopico,
         descartarAncorasDeCartoes,
         renderizarPagina,
         isAtivo: () => _ativo,

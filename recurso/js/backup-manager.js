@@ -347,6 +347,53 @@ window.BackupManager = (function () {
             if (!Array.isArray(topico.vinculosGerais)) topico.vinculosGerais = [];
         });
 
+        // MUDANÇA ARQUITETURAL: Auto-Healing de Checkpoints e Metadados de Volumes (v7.9)
+        // Cura backups legados onde volumes foram excluídos na versão anterior, usando exclusivamente
+        // relacionamentos por `id` e `volumeData.anteriorId` (imune a renomeações manuais de abas).
+        (function sanearCadeiaDeVolumes(listaTopicos) {
+            if (!Array.isArray(listaTopicos) || listaTopicos.length === 0) return;
+
+            const idsExistentes = new Set(listaTopicos.map(t => t && t.id).filter(Boolean));
+            const paisComSucessor = new Set();
+
+            listaTopicos.forEach(t => {
+                const antId = t?.volumeData?.anteriorId;
+                if (antId && antId !== t.id && idsExistentes.has(antId)) {
+                    paisComSucessor.add(antId);
+                }
+            });
+
+            listaTopicos.forEach(t => {
+                if (!t) return;
+                const temSucessor = paisComSucessor.has(t.id);
+                const antId = t.volumeData?.anteriorId || null;
+                const temAntecessorValido = Boolean(antId && antId !== t.id && idsExistentes.has(antId));
+
+                if (Array.isArray(t.anotacoes)) {
+                    t.anotacoes = t.anotacoes.filter(an => {
+                        if (!an || typeof an.tipo !== 'string') return true;
+                        // Remove checkpoint_saida órfão quando nenhum outro volume descende deste tópico
+                        if (an.tipo === 'checkpoint_saida' && !temSucessor) return false;
+                        // Remove checkpoint_entrada órfão quando o volume antecessor não existe mais
+                        if (an.tipo === 'checkpoint_entrada' && !temAntecessorValido) return false;
+                        return true;
+                    });
+                }
+
+                // Se o tópico perdeu o antecessor mas ainda tem sucessores, torna-se a nova raiz (Vol. I)
+                if (t.volumeData && !temAntecessorValido && temSucessor) {
+                    delete t.volumeData;
+                } else if (t.volumeData && !temAntecessorValido && !temSucessor) {
+                    // Tópico isolado sem antecessor nem sucessor: volta integralmente a tópico único
+                    delete t.volumeData;
+                    if (typeof t.nome === 'string') {
+                        const limpo = t.nome.replace(/\s*\(Vol\.\s*[IVXLCDM]+\)$/i, '').trim();
+                        if (limpo) t.nome = limpo;
+                    }
+                }
+            });
+        })(pacote.dados);
+
         return pacote;
     }
 
@@ -596,12 +643,38 @@ window.BackupManager = (function () {
         _pdfHash = await _calcularHash(arrayBuffer);
     }
 
+    /**
+     * Salva uma cópia de segurança independente em disco SEM alterar `_fileHandle`.
+     * Garante que salvamentos automáticos futuros continuem gravando apenas no arquivo
+     * principal do processo, preservando a fotografia pré-corte / pré-exclusão intacta.
+     *
+     * @param {Array}  topicos
+     * @param {string} sufixo   Ex.: '_PRE_EXCLUSAO' ou '_PRE_CORTE'
+     * @returns {Promise<boolean>} true se salvo; lança AbortError se cancelado pelo usuário
+     */
+    async function salvarCopiaSeguranca(topicos, sufixo = '_COPIA') {
+        const baseNome = (window._nomeArquivoSugerido || (_processoId ? `${_processoId}.json` : 'backup_processo.json'));
+        const nomeSugerido = baseNome.toLowerCase().endsWith('.json')
+            ? baseNome.replace(/\.json$/i, `${sufixo}.json`)
+            : `${baseNome}${sufixo}.json`;
+
+        const handleCopia = await window.showSaveFilePicker({
+            suggestedName: nomeSugerido,
+            types: [{ description: 'Cópia de Segurança Juris Notes', accept: { 'application/json': ['.json'] } }]
+        });
+
+        const payload = _empacotar(topicos);
+        await _escreverNoDisco(handleCopia, payload);
+        return true;
+    }
+
     /* ── Exportação da API ───────────────────────────── */
     return {
         iniciarSessao,
         carregarJson,
         validarPdf,
         salvar,
+        salvarCopiaSeguranca,
         encerrar,
         getProcessoId,
         getPdfHash,
