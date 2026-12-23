@@ -5282,11 +5282,7 @@ window.TopicsManager = (function () {
             if (qtdDescartados > 0) itensPerda.push(`${qtdDescartados} grupo(s) de ideias`);
             if (descartandoTeses > 0) itensPerda.push(`${descartandoTeses} diretriz(es) de tese`);
             if (descartandoGlobais > 0) itensPerda.push(`${descartandoGlobais} diretriz(es) global(is)`);
-            if (!confirm(`⚠️ ATENÇÃO: Os seguintes itens serão descartados junto com "${volumeExcluido.nome}":
-- ${itensPerda.join('
-- ')}
-
-Deseja prosseguir?`)) {
+            if (!confirm(`⚠️ ATENÇÃO: Os seguintes itens serão descartados junto com "${volumeExcluido.nome}":\n- ${itensPerda.join('\n- ')}\n\nDeseja prosseguir?`)) {
                 return;
             }
         }
