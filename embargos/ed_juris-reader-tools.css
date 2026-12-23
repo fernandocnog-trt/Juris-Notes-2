@@ -6953,3 +6953,286 @@ details.export-editorial-bar[open] .export-editorial-chevron svg {
         transition: none;
     }
 }
+
+/* ================================================
+   GERENCIAR ABAS: INDICADORES DE VOLUME E BLOQUEIO (ED)
+   ================================================ */
+.aba-manager-nome {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1;
+}
+
+.aba-manager-nome-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.aba-manager-volume-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 0.66rem;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    background: #f1f5f9;
+    color: #475569;
+    border: 1px solid #cbd5e1;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.aba-manager-volume-pill--last {
+    background: #fff8e1;
+    color: #b45309;
+    border-color: #fcd34d;
+}
+
+.aba-manager-actions .ann-action-btn.is-locked-volume {
+    color: #94a3b8;
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.aba-manager-actions .ann-action-btn.is-locked-volume:hover {
+    background: #f1f5f9;
+    color: #64748b;
+}
+
+/* Garante ocultação da barra de reversão via [hidden] (precedência sobre display: flex) */
+#modal-gerenciar-abas .acervo-undo-banner[hidden] {
+    display: none;
+}
+
+/* ================================================
+   MODAL: EXCLUIR / REVERTER ÚLTIMO VOLUME (ED)
+   ================================================ */
+.modal-excluir-volume {
+    --excluir-topic-color: var(--safecut-accent);
+    width: min(700px, 94vw);
+    max-width: 700px;
+}
+
+.excluir-volume-impact-banner {
+    margin: 10px 20px 6px 20px;
+    padding: 10px 14px;
+    background: #f0f9ff;
+    border: 1px solid #bae6fd;
+    border-left: 4px solid var(--trt-blue);
+    border-radius: 6px;
+    font-size: 0.81rem;
+    color: #1e3a5f;
+    line-height: 1.5;
+}
+
+.excluir-vol-dest-bar {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 4px 20px 10px 20px;
+    padding: 10px 14px;
+    background: #f8fafc;
+    border: 1px solid var(--border-color);
+    border-left: 4px solid var(--excluir-topic-color);
+    border-radius: 8px;
+}
+
+.excluir-vol-dest-col {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1 1 260px;
+    min-width: 0;
+}
+
+.excluir-vol-destino-fixo-pill {
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: #ffffff;
+    border: 1px solid var(--border-color);
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: var(--trt-blue);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.excluir-vol-empty-notice {
+    margin: 6px 20px 10px 20px;
+    padding: 14px;
+    background: #f8fafc;
+    border: 1px dashed #cbd5e1;
+    border-radius: 8px;
+    font-size: 0.82rem;
+    color: #475569;
+    line-height: 1.5;
+    text-align: center;
+}
+
+.excluir-vol-globais-box {
+    margin: 10px 20px 0 20px;
+    padding: 9px 12px;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    border-radius: 6px;
+}
+
+.excluir-vol-globais-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--trt-blue);
+    cursor: pointer;
+}
+
+.excluir-vol-globais-label input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--trt-blue);
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.excluir-vol-conflict-card {
+    margin: 10px 20px 0 20px;
+    padding: 10px 12px;
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    border-left: 4px solid #d97706;
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.excluir-vol-conflict-card--purple {
+    background: #faf5ff;
+    border-color: #e9d5ff;
+    border-left-color: #7b1fa2;
+}
+
+.excluir-vol-conflict-title {
+    font-size: 0.8rem;
+    font-weight: 800;
+    color: #92400e;
+}
+
+.excluir-vol-conflict-card--purple .excluir-vol-conflict-title {
+    color: #6a1b9a;
+}
+
+.excluir-vol-conflict-desc {
+    font-size: 0.75rem;
+    color: #475569;
+    margin: 0;
+    line-height: 1.4;
+}
+
+.excluir-vol-conflict-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.excluir-vol-preambulo-item {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.excluir-vol-preambulo-field-title {
+    font-size: 0.76rem;
+    font-weight: 800;
+    color: var(--trt-blue);
+    text-transform: uppercase;
+}
+
+.excluir-vol-preambulo-compare {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    font-size: 0.73rem;
+}
+
+.excluir-vol-preambulo-snippet {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 4px;
+    padding: 5px 7px;
+    color: #334155;
+    line-height: 1.35;
+    max-height: 54px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.excluir-vol-preambulo-snippet strong {
+    display: block;
+    font-size: 0.67rem;
+    text-transform: uppercase;
+    color: #64748b;
+    margin-bottom: 2px;
+}
+
+.excluir-vol-impact-summary {
+    margin: 10px 20px 0 20px;
+    padding: 8px 12px;
+    background: #f8fafc;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    font-size: 0.76rem;
+    color: #334155;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    line-height: 1.4;
+}
+
+.excluir-vol-discard-warning {
+    margin: 10px 20px 4px 20px;
+}
+
+#modal-excluir-volume .btn-confirmar-excluir-volume {
+    background: var(--safecut-accent-dark);
+    color: #ffffff;
+    border: none;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background-color 0.2s ease, transform 0.15s ease;
+}
+
+#modal-excluir-volume .btn-confirmar-excluir-volume:hover {
+    background: #6b2e22;
+    transform: translateY(-1px);
+}
+
+#modal-excluir-volume .btn-confirmar-excluir-volume.ready-to-cut {
+    background: var(--safecut-ok);
+}
+
+/* Regras de ocultação no final da seção: vencem display:flex/block sem !important */
+.modal-excluir-volume [hidden],
+.modal-excluir-volume.is-list-expanded .excluir-vol-collapsible {
+    display: none;
+}
+
+@media (max-width: 560px) {
+    .excluir-vol-preambulo-compare {
+        grid-template-columns: 1fr;
+    }
+}

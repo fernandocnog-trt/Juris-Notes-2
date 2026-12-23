@@ -197,6 +197,7 @@ window.TopicsManager = (function () {
     function resetVisibilidadeGlobais() {
         _topicosComGlobaisAbertas.clear();
         _ultimoSnapshotTransito = null; // Libera memória do snapshot ao encerrar/resetar sessão
+        _ultimoSnapshotExclusaoVolume = null;
     }
 
     // Observer Otimizado (Debounce de ~16ms para agrupar Recalculate Styles)
@@ -1903,6 +1904,7 @@ window.TopicsManager = (function () {
             contentEl.style.backgroundColor = 'transparent';
             _ultimaAbaRenderizada = null;
             _ultimoSnapshotTransito = null;
+            _ultimoSnapshotExclusaoVolume = null;
             _atualizarMarcadoresDeIdeia(null);
             atualizarContadorNotasOcultas();
             if (window.AbaAnotacoesIndicator) {
@@ -3824,14 +3826,20 @@ window.TopicsManager = (function () {
 
     async function baixarBackupPreCorte() {
         try {
-            await acionarCriacaoBackup('_PRE_CORTE');
+            if (window.BackupManager?.salvarCopiaSeguranca) {
+                await BackupManager.salvarCopiaSeguranca(topicos, '_PRE_CORTE');
+            } else {
+                await acionarCriacaoBackup('_PRE_CORTE');
+            }
             if (typeof exibirToast === 'function') {
-                exibirToast('Fotografia de segurança pré-corte salva com sucesso!', 'sucesso');
+                exibirToast('Fotografia de segurança pré-corte salva sem alterar o backup principal!', 'sucesso');
             }
             const btnCortar = document.getElementById('btn-executar-tesoura');
             if (btnCortar) btnCortar.classList.add('ready-to-cut');
         } catch (err) {
-            console.log("[Tesoura ED] Backup de segurança cancelado pelo usuário.");
+            if (err?.name !== 'AbortError' && typeof exibirToast === 'function') {
+                exibirToast('Não foi possível salvar a cópia de segurança.', 'erro');
+            }
         }
     }
 
@@ -3933,6 +3941,7 @@ window.TopicsManager = (function () {
         };
 
         topicos.push(novoTopico);
+        _ultimoSnapshotExclusaoVolume = null;
         activeTabId = novoId;
 
         // Suprime a restauração do yOffset do Volume anterior para iniciar no topo do novo Volume
@@ -4547,6 +4556,7 @@ window.TopicsManager = (function () {
                 diretrizesOrigem: snapshotOrigemDiretrizes,
                 diretrizesDestino: snapshotDestinoDiretrizes
             };
+            _ultimoSnapshotExclusaoVolume = null;
 
             // Commit Atômico Síncrono
             topicoOrigem.anotacoes = nextOrigemAnotacoes;
@@ -4645,6 +4655,1188 @@ window.TopicsManager = (function () {
         if (typeof window.sincronizarHighlightsGerais === 'function') window.sincronizarHighlightsGerais();
         if (typeof salvarBackupAutomatico === 'function') salvarBackupAutomatico();
         if (typeof exibirToast === 'function') exibirToast('Última transferência entre volumes desfeita com sucesso!', 'sucesso');
+    }
+
+    let _excluirVolumeCtx = null;
+    let _ultimoSnapshotExclusaoVolume = null;
+
+    const CAMPOS_PREAMBULO_LABELS = Object.freeze({
+        alegacoes: ED_UI_LABELS.alegacao.titulo,
+        fundamentos: ED_UI_LABELS.origem.titulo,
+        veredito: ED_UI_LABELS.veredito.titulo
+    });
+
+    function _normalizarPoloMarcoED(polo) {
+        return (window.JurisPecas && typeof JurisPecas.normalizarPolo === 'function')
+            ? JurisPecas.normalizarPolo(polo)
+            : (polo || 'Comum');
+    }
+
+    function _chaveMarcoExtracao(m) {
+        return `${m.docTipo}::${_normalizarPoloMarcoED(m.polo)}::${m.segmento || 1}::${m.fronteira}`;
+    }
+
+    function _marcosEquivalentes(a, b) {
+        if (!a || !b) return false;
+        const pA = Number(a.pagina);
+        const pB = Number(b.pagina);
+        const yA = Math.round(Number(a.y || 0));
+        const yB = Math.round(Number(b.y || 0));
+        return pA === pB && Math.abs(yA - yB) <= 4;
+    }
+
+    function _deduplicarVinculosGerais(listaA, listaB) {
+        const mapa = new Map();
+        const inserir = (arr) => {
+            if (!Array.isArray(arr)) return;
+            arr.forEach(item => {
+                if (item === null || item === undefined) return;
+                if (typeof item === 'string') {
+                    const norm = window.JurisPecas?.normalizarChave ? JurisPecas.normalizarChave(item) : item.trim();
+                    if (!norm) return;
+                    const chave = `s:${norm}`;
+                    if (!mapa.has(chave)) mapa.set(chave, norm);
+                    return;
+                }
+                const chave = item.docTipo
+                    ? `o:${item.docTipo}|${_normalizarPoloMarcoED(item.polo)}`
+                    : `j:${JSON.stringify(item)}`;
+                if (!mapa.has(chave)) mapa.set(chave, structuredClone(item));
+            });
+        };
+        inserir(listaA);
+        inserir(listaB);
+        return Array.from(mapa.values());
+    }
+
+    function _resolverChaveTeseVolume(an) {
+        return window.ThesisGuard
+            ? ThesisGuard.obterChaveTese(an)
+            : ((an && an.tese && an.tese.trim() !== '') ? an.tese.trim() : 'Tese Não Nomeada');
+    }
+
+    function _normalizarChaveDiretrizTese(chave) {
+        const fallback = window.ThesisGuard?.CHAVE_SEM_TESE || 'Tese Não Nomeada';
+        return String(chave || '').trim() || fallback;
+    }
+
+    function _normalizarChaveDiretrizVicio(chave, topicoFallback) {
+        const fallback = (topicoFallback && typeof topicoFallback.vicio === 'string' && topicoFallback.vicio.trim())
+            ? topicoFallback.vicio.trim()
+            : 'omissao';
+        return String(chave || '').trim() || fallback;
+    }
+
+    function _assinaturaNoDiretriz(d) {
+        return `${d?.intencao || 'premissa'}|${String(d?.texto || '').trim()}`;
+    }
+
+    function _gerarAssinaturaLeveTopico(t) {
+        if (!t) return '';
+        const qtdAn = Array.isArray(t.anotacoes) ? t.anotacoes.length : 0;
+        const qtdGlob = Array.isArray(t.diretrizesGlobais) ? t.diretrizesGlobais.length : 0;
+        const qtdVicio = t.diretrizesPorVicio
+            ? Object.values(t.diretrizesPorVicio).reduce((acc, arr) => acc + (Array.isArray(arr) ? arr.length : 0), 0)
+            : 0;
+        const qtdTese = t.diretrizesPorTese
+            ? Object.values(t.diretrizesPorTese).reduce((acc, arr) => acc + (Array.isArray(arr) ? arr.length : 0), 0)
+            : 0;
+        return `${qtdAn}|${qtdGlob}|${qtdVicio}|${qtdTese}|${(t.alegacoes || '').length}|${(t.fundamentos || '').length}|${(t.veredito || '').length}`;
+    }
+
+    /**
+     * SSOT para governança de exclusão de volumes (ED).
+     * Em qualquer família com 2+ volumes, somente o último volume (maior sequência)
+     * pode ser excluído; o volume inicial e quaisquer intermediários são bloqueados.
+     */
+    function obterStatusExclusaoVolume(topicoId) {
+        if (!topicoId || typeof topicos === 'undefined' || !Array.isArray(topicos)) return null;
+        const topico = topicos.find(t => t && t.id === topicoId);
+        if (!topico) return null;
+
+        const familia = obterFamiliaVolumes(topico);
+        const totalVolumes = familia.length;
+
+        if (totalVolumes <= 1) {
+            return {
+                ehFamiliaVolumes: false,
+                podeExcluirDireto: true,
+                podeExcluirVolume: false,
+                bloqueado: false,
+                posicaoNaFamilia: 1,
+                totalVolumes: 1,
+                numeroVolume: _obterNumeroVolume(topico),
+                ultimoVolume: topico,
+                volumeAnterior: null,
+                volumesRemanescentes: [],
+                motivoBloqueio: ''
+            };
+        }
+
+        const ultimoVolume = familia[totalVolumes - 1];
+        const volumeAnterior = familia[totalVolumes - 2];
+        const posicaoNaFamilia = familia.findIndex(v => v.id === topico.id) + 1;
+        const ehUltimo = (topico.id === ultimoVolume.id);
+
+        return {
+            ehFamiliaVolumes: true,
+            podeExcluirDireto: false,
+            podeExcluirVolume: ehUltimo,
+            bloqueado: !ehUltimo,
+            posicaoNaFamilia,
+            totalVolumes,
+            numeroVolume: _obterNumeroVolume(topico),
+            ultimoVolume,
+            volumeAnterior,
+            volumesRemanescentes: familia.slice(0, totalVolumes - 1),
+            motivoBloqueio: ehUltimo
+                ? ''
+                : `Exclusão bloqueada: remova primeiro o último volume desta série ("${ultimoVolume.nome}").`
+        };
+    }
+
+    function _analisarConflitosMarcos(volumeDestino, volumeExcluido) {
+        const destMarcos = Array.isArray(volumeDestino?.marcosExtracao) ? volumeDestino.marcosExtracao.filter(Boolean) : [];
+        const excMarcos = Array.isArray(volumeExcluido?.marcosExtracao) ? volumeExcluido.marcosExtracao.filter(Boolean) : [];
+        const mapaDest = new Map(destMarcos.map(m => [_chaveMarcoExtracao(m), m]));
+
+        const semConflito = [];
+        const emConflito = [];
+
+        excMarcos.forEach(m => {
+            const chave = _chaveMarcoExtracao(m);
+            const existente = mapaDest.get(chave);
+            if (!existente) {
+                semConflito.push(m);
+            } else if (!_marcosEquivalentes(existente, m)) {
+                emConflito.push({ chave, destino: existente, excluido: m });
+            }
+        });
+
+        return { semConflito, emConflito };
+    }
+
+    function _analisarDivergenciasPreambulo(volumeDestino, volumeExcluido) {
+        const divergentes = [];
+        const autoPreenchidos = [];
+
+        Object.keys(CAMPOS_PREAMBULO_LABELS).forEach(campo => {
+            const valDest = String(volumeDestino?.[campo] || '').trim();
+            const valExc = String(volumeExcluido?.[campo] || '').trim();
+            if (!valExc || valExc === valDest) return;
+            if (!valDest) {
+                autoPreenchidos.push(campo);
+            } else {
+                divergentes.push({ campo, label: CAMPOS_PREAMBULO_LABELS[campo], destino: valDest, excluido: valExc });
+            }
+        });
+
+        return { divergentes, autoPreenchidos };
+    }
+
+    /**
+     * Inspeciona diretrizesPorVicio (nível ativo no ED) e diretrizesPorTese (legado/ThesisGuard),
+     * separando nós ancorados no destino (deduplicados contra os já existentes no destino)
+     * e nós que ficariam sem cartão âncora após a exclusão.
+     */
+    function _analisarDiretrizesNaExclusaoED(volumeDestino, volumeExcluido, indicesSelecionados) {
+        const viciosNoDestino = new Set();
+        const tesesNoDestino = new Set();
+
+        (volumeDestino?.anotacoes || []).forEach(an => {
+            if (!an || _ehCheckpoint(an)) return;
+            viciosNoDestino.add(_resolverChaveVicioCanonica(an, volumeDestino));
+            tesesNoDestino.add(_resolverChaveTeseVolume(an));
+        });
+        (volumeExcluido?.anotacoes || []).forEach((an, idx) => {
+            if (!an || _ehCheckpoint(an) || !indicesSelecionados.has(idx)) return;
+            viciosNoDestino.add(_resolverChaveVicioCanonica(an, volumeExcluido));
+            tesesNoDestino.add(_resolverChaveTeseVolume(an));
+        });
+
+        const viciosAncorados = new Set();
+        const tesesAncoradas = new Set();
+        const semAncora = [];
+        let totalNosAncoradosNovos = 0;
+        let totalNosSemAncora = 0;
+
+        // 1. Diretrizes por Vício (nível primário ativo no ED)
+        const dirVicioExc = volumeExcluido?.diretrizesPorVicio || {};
+        const dirVicioDest = volumeDestino?.diretrizesPorVicio || {};
+        const mapaVicioSemAncora = new Map();
+
+        Object.entries(dirVicioExc).forEach(([chaveBruta, arr]) => {
+            if (!Array.isArray(arr) || arr.length === 0) return;
+            const chaveNorm = _normalizarChaveDiretrizVicio(chaveBruta, volumeExcluido);
+
+            if (viciosNoDestino.has(chaveNorm)) {
+                viciosAncorados.add(chaveNorm);
+                const sigsDest = new Set((dirVicioDest[chaveNorm] || []).map(_assinaturaNoDiretriz));
+                arr.forEach(no => {
+                    const sig = _assinaturaNoDiretriz(no);
+                    if (!sigsDest.has(sig)) {
+                        sigsDest.add(sig);
+                        totalNosAncoradosNovos++;
+                    }
+                });
+            } else {
+                mapaVicioSemAncora.set(chaveNorm, (mapaVicioSemAncora.get(chaveNorm) || 0) + arr.length);
+                totalNosSemAncora += arr.length;
+            }
+        });
+
+        mapaVicioSemAncora.forEach((qtd, chave) => {
+            semAncora.push({ tipo: 'vicio', chave, label: _formatarRotuloVicioED(chave), qtd });
+        });
+
+        // 2. Diretrizes por Tese (compatibilidade / ThesisGuard)
+        const dirTeseExc = volumeExcluido?.diretrizesPorTese || {};
+        const dirTeseDest = volumeDestino?.diretrizesPorTese || {};
+        const mapaTeseSemAncora = new Map();
+
+        Object.entries(dirTeseExc).forEach(([chaveBruta, arr]) => {
+            if (!Array.isArray(arr) || arr.length === 0) return;
+            const chaveNorm = _normalizarChaveDiretrizTese(chaveBruta);
+
+            if (tesesNoDestino.has(chaveNorm)) {
+                tesesAncoradas.add(chaveNorm);
+                const sigsDest = new Set((dirTeseDest[chaveNorm] || []).map(_assinaturaNoDiretriz));
+                arr.forEach(no => {
+                    const sig = _assinaturaNoDiretriz(no);
+                    if (!sigsDest.has(sig)) {
+                        sigsDest.add(sig);
+                        totalNosAncoradosNovos++;
+                    }
+                });
+            } else {
+                mapaTeseSemAncora.set(chaveNorm, (mapaTeseSemAncora.get(chaveNorm) || 0) + arr.length);
+                totalNosSemAncora += arr.length;
+            }
+        });
+
+        mapaTeseSemAncora.forEach((qtd, chave) => {
+            semAncora.push({ tipo: 'tese', chave, label: chave, qtd });
+        });
+
+        return {
+            viciosAncorados,
+            tesesAncoradas,
+            semAncora,
+            totalNosAncoradosNovos,
+            totalNosSemAncora
+        };
+    }
+
+    function _renderizarBlocosDependentesDoDestino() {
+        if (!_excluirVolumeCtx) return;
+        const status = obterStatusExclusaoVolume(_excluirVolumeCtx.volumeId);
+        if (!status || !status.podeExcluirVolume) return;
+
+        const volumeExcluido = status.ultimoVolume;
+        const selectDestino = document.getElementById('select-excluir-vol-destino');
+        const volumeDestino = status.volumesRemanescentes.find(v => v.id === selectDestino?.value) || status.volumeAnterior;
+
+        // 1. Divergências no Quadro Sinótico (Preâmbulo)
+        const preBox = document.getElementById('excluir-vol-preambulo-box');
+        const preList = document.getElementById('excluir-vol-preambulo-list');
+        const { divergentes } = _analisarDivergenciasPreambulo(volumeDestino, volumeExcluido);
+
+        if (preBox && preList) {
+            if (divergentes.length > 0) {
+                preList.innerHTML = divergentes.map(d => {
+                    const prevDest = escaparHTML(d.destino.slice(0, 140) + (d.destino.length > 140 ? '…' : ''));
+                    const prevExc = escaparHTML(d.excluido.slice(0, 140) + (d.excluido.length > 140 ? '…' : ''));
+                    return `
+                    <div class="excluir-vol-preambulo-item">
+                        <span class="excluir-vol-preambulo-field-title">${escaparHTML(d.label)}</span>
+                        <div class="excluir-vol-preambulo-compare">
+                            <div class="excluir-vol-preambulo-snippet" title="${escaparHTML(d.destino)}"><strong>No destino:</strong>${prevDest}</div>
+                            <div class="excluir-vol-preambulo-snippet" title="${escaparHTML(d.excluido)}"><strong>No volume excluído:</strong>${prevExc}</div>
+                        </div>
+                        <div class="transitar-radio-group" role="radiogroup" aria-label="Escolha para ${escaparHTML(d.label)}">
+                            <label><input type="radio" name="excluir_vol_pre_${d.campo}" value="destino"> Manter destino</label>
+                            <label><input type="radio" name="excluir_vol_pre_${d.campo}" value="excluido" checked> Adotar revisão do excluído</label>
+                            <label><input type="radio" name="excluir_vol_pre_${d.campo}" value="unir"> Unir ambos</label>
+                        </div>
+                    </div>`;
+                }).join('');
+                preBox.hidden = false;
+            } else {
+                preList.innerHTML = '';
+                preBox.hidden = true;
+            }
+        }
+
+        // 2. Conflitos de Alfinetes (marcosExtracao — ciente de polo no ED)
+        const marcosBox = document.getElementById('excluir-vol-marcos-box');
+        const marcosDesc = document.getElementById('excluir-vol-marcos-desc');
+        const { emConflito } = _analisarConflitosMarcos(volumeDestino, volumeExcluido);
+
+        if (marcosBox && marcosDesc) {
+            if (emConflito.length > 0) {
+                const pecasUnicas = Array.from(new Set(emConflito.map(c =>
+                    window.JurisPecas
+                        ? JurisPecas.resolverNome(c.excluido.docTipo, c.excluido.docLabel, _normalizarPoloMarcoED(c.excluido.polo))
+                        : c.excluido.docTipo
+                )));
+                marcosDesc.textContent = `${emConflito.length} marcação(ões) de alfinete conflitam em página/posição com o destino (${pecasUnicas.join(', ')}).`;
+                marcosBox.hidden = false;
+            } else {
+                marcosBox.hidden = true;
+            }
+        }
+    }
+
+    function _atualizarResumoECapacidadeExclusao() {
+        if (!_excluirVolumeCtx) return;
+        const status = obterStatusExclusaoVolume(_excluirVolumeCtx.volumeId);
+        if (!status || !status.podeExcluirVolume) return;
+
+        const volumeExcluido = status.ultimoVolume;
+        const selectDestino = document.getElementById('select-excluir-vol-destino');
+        const volumeDestino = status.volumesRemanescentes.find(v => v.id === selectDestino?.value) || status.volumeAnterior;
+
+        const checkboxes = Array.from(document.querySelectorAll('#excluir-vol-ideas-list .safecut-idea-checkbox'));
+        const indicesSelecionados = new Set();
+        let pesoSelecionado = 0;
+
+        checkboxes.forEach(chk => {
+            if (chk.checked) {
+                const idx = parseInt(chk.value, 10);
+                if (!isNaN(idx)) indicesSelecionados.add(idx);
+                pesoSelecionado += parseInt(chk.dataset.peso || '1', 10);
+            }
+        });
+
+        const total = checkboxes.length;
+        const selecionados = indicesSelecionados.size;
+        const descartados = total - selecionados;
+
+        // 1. Medidor de capacidade
+        const meterEl = document.getElementById('excluir-vol-capacity-meter');
+        const pesoProjetado = _calcularPesoEstruturalTopico(volumeDestino) + pesoSelecionado;
+        const shortDestino = selectDestino?.selectedOptions[0]?.dataset?.shortLabel || 'Destino';
+
+        if (meterEl) {
+            meterEl.textContent = `Carga no ${shortDestino}: ${pesoProjetado} / ${LIMITE_CAPACIDADE_VOLUME} itens`;
+            meterEl.classList.remove('is-warning', 'is-danger');
+            if (pesoProjetado >= LIMITE_CAPACIDADE_VOLUME) meterEl.classList.add('is-danger');
+            else if (pesoProjetado >= 25) meterEl.classList.add('is-warning');
+        }
+
+        // 2. Diretrizes de Vício/Tese sem cartão âncora no destino
+        const dirInfo = _analisarDiretrizesNaExclusaoED(volumeDestino, volumeExcluido, indicesSelecionados);
+        const tesesOrfasBox = document.getElementById('excluir-vol-teses-orfas-box');
+        const tesesOrfasTitle = document.getElementById('excluir-vol-teses-orfas-title');
+        const tesesOrfasDesc = document.getElementById('excluir-vol-teses-orfas-desc');
+
+        if (tesesOrfasBox && tesesOrfasTitle && tesesOrfasDesc) {
+            if (dirInfo.semAncora.length > 0) {
+                const listaNomes = dirInfo.semAncora.map(item => `"${item.label}" (${item.qtd})`).join(', ');
+                tesesOrfasTitle.textContent = `⚖️ ${dirInfo.totalNosSemAncora} diretriz(es) de vício/tese sem cartão âncora no destino`;
+                tesesOrfasDesc.textContent = `Os grupos ${listaNomes} possuem diretrizes neste volume, mas nenhum cartão correspondente existirá no destino. Escolha como tratá-las:`;
+                tesesOrfasBox.hidden = false;
+            } else {
+                tesesOrfasBox.hidden = true;
+            }
+        }
+
+        const acaoTesesOrfas = document.querySelector('input[name="excluir_vol_teses_orfas"]:checked')?.value || 'promover_global';
+        const nosOrfaosDescartados = (dirInfo.semAncora.length > 0 && acaoTesesOrfas === 'descartar') ? dirInfo.totalNosSemAncora : 0;
+        const nosOrfaosPromovidos = (dirInfo.semAncora.length > 0 && acaoTesesOrfas === 'promover_global') ? dirInfo.totalNosSemAncora : 0;
+
+        // 3. Diretrizes Globais, Alfinetes, Tarefas e Rabiscos (Resumo Consolidado)
+        const qtdGlobais = Array.isArray(volumeExcluido.diretrizesGlobais) ? volumeExcluido.diretrizesGlobais.length : 0;
+        const migrarGlobais = Boolean(document.getElementById('chk-excluir-vol-migrar-globais')?.checked);
+        const globaisDescartadas = (qtdGlobais > 0 && !migrarGlobais) ? qtdGlobais : 0;
+        const { semConflito: marcosNovos, emConflito: marcosConflito } = _analisarConflitosMarcos(volumeDestino, volumeExcluido);
+        const qtdTarefasVinc = window.TaskManager?.getTarefasState
+            ? TaskManager.getTarefasState().filter(t => t.topicId === volumeExcluido.id).length
+            : 0;
+        const qtdRabiscos = window.PdfDrawingManager?.capturarTopico
+            ? PdfDrawingManager.capturarTopico(volumeExcluido.id).length
+            : 0;
+
+        const impactSummaryEl = document.getElementById('excluir-vol-impact-summary');
+        if (impactSummaryEl) {
+            const partes = [];
+            partes.push(`<span><strong>Grupos:</strong> ${selecionados} resgatado(s)${descartados > 0 ? `, ${descartados} descartado(s)` : ''}</span>`);
+            const totalDirMigradas = dirInfo.totalNosAncoradosNovos + nosOrfaosPromovidos + (migrarGlobais ? qtdGlobais : 0);
+            if (totalDirMigradas > 0 || nosOrfaosDescartados > 0 || globaisDescartadas > 0) {
+                partes.push(`<span><strong>Diretrizes:</strong> ${totalDirMigradas} migrada(s)${(nosOrfaosDescartados + globaisDescartadas) > 0 ? `, ${nosOrfaosDescartados + globaisDescartadas} descartada(s)` : ''}</span>`);
+            }
+            if (marcosNovos.length > 0 || marcosConflito.length > 0) {
+                partes.push(`<span><strong>Alfinetes:</strong> ${marcosNovos.length} mesclado(s)${marcosConflito.length > 0 ? `, ${marcosConflito.length} em conflito` : ''}</span>`);
+            }
+            if (qtdTarefasVinc > 0) {
+                partes.push(`<span><strong>Tarefas:</strong> ${qtdTarefasVinc} reatribuída(s) ao destino</span>`);
+            }
+            if (qtdRabiscos > 0) {
+                partes.push(`<span><strong>Rabiscos na aba:</strong> ${qtdRabiscos} (não migram; reversíveis via Desfazer/Backup)</span>`);
+            }
+            impactSummaryEl.innerHTML = partes.join('');
+        }
+
+        // 4. Resumo da lista + Alerta de Descarte Permanente
+        const summaryEl = document.getElementById('excluir-vol-transfer-summary');
+        if (summaryEl) {
+            if (total === 0) summaryEl.textContent = 'Nenhum grupo de ideias neste volume.';
+            else if (selecionados === total) summaryEl.textContent = `Todos os ${total} grupo(s) serão resgatados (+${pesoSelecionado} itens) ➔ ${shortDestino}.`;
+            else if (selecionados === 0) summaryEl.textContent = `Nenhum grupo será resgatado (${total} grupo(s) descartados).`;
+            else summaryEl.textContent = `${selecionados} resgatado(s) ➔ ${shortDestino} • ${descartados} descartado(s).`;
+        }
+
+        const discardBox = document.getElementById('excluir-vol-discard-warning');
+        const discardText = document.getElementById('excluir-vol-discard-text');
+        if (discardBox && discardText) {
+            const perdas = [];
+            if (descartados > 0) perdas.push(`${descartados} grupo(s) de ideias`);
+            if (nosOrfaosDescartados > 0) perdas.push(`${nosOrfaosDescartados} diretriz(es) de vício/tese`);
+            if (globaisDescartadas > 0) perdas.push(`${globaisDescartadas} diretriz(es) global(is)`);
+            if (qtdRabiscos > 0) perdas.push(`${qtdRabiscos} rabisco(s) livre(s) nas anotações desta aba`);
+
+            if (perdas.length > 0) {
+                discardText.textContent = `Serão removidos com esta aba: ${perdas.join(', ')}. Recomenda-se baixar uma cópia de segurança se desejar arquivar esta versão.`;
+                discardBox.hidden = false;
+            } else {
+                discardBox.hidden = true;
+            }
+        }
+
+        const btnLabel = document.getElementById('btn-confirmar-excluir-volume-label');
+        if (btnLabel) {
+            const acaoVolume = status.totalVolumes === 2 ? 'Reverter p/ Tópico Único' : 'Excluir Volume';
+            btnLabel.textContent = selecionados > 0
+                ? `Resgatar (${selecionados}) e ${acaoVolume}`
+                : acaoVolume;
+        }
+    }
+
+    function _inicializarEventosModalExclusaoVolume() {
+        const modal = document.getElementById('modal-excluir-volume');
+        if (!modal) return;
+
+        _vincularChecklistVolumeModal(
+            'modal-excluir-volume',
+            'btn-excluir-vol-expand-list',
+            'excluir-vol-ideas-list',
+            _atualizarResumoECapacidadeExclusao
+        );
+
+        if (modal.dataset.excluirVolExtraBound !== 'true') {
+            modal.addEventListener('change', (event) => {
+                const id = event.target.id;
+                const name = event.target.name;
+                if (id === 'select-excluir-vol-destino') {
+                    event.target.title = event.target.selectedOptions[0]?.textContent || '';
+                    _renderizarBlocosDependentesDoDestino();
+                    _atualizarResumoECapacidadeExclusao();
+                } else if (id === 'chk-excluir-vol-migrar-globais' || name === 'excluir_vol_teses_orfas') {
+                    _atualizarResumoECapacidadeExclusao();
+                }
+            });
+            modal.dataset.excluirVolExtraBound = 'true';
+        }
+    }
+
+    function abrirModalExcluirVolume(topicoId) {
+        const status = obterStatusExclusaoVolume(topicoId);
+        if (!status) return;
+        if (status.bloqueado) {
+            if (typeof exibirToast === 'function') exibirToast(status.motivoBloqueio, 'aviso');
+            return;
+        }
+        if (!status.podeExcluirVolume) return;
+
+        const volumeExcluido = status.ultimoVolume;
+        const volumeAnterior = status.volumeAnterior;
+        const remanescentes = status.volumesRemanescentes;
+
+        _excluirVolumeCtx = { volumeId: volumeExcluido.id, totalVolumes: status.totalVolumes };
+        _ultimoIndiceClicadoCorte = null;
+        _inicializarEventosModalExclusaoVolume();
+
+        const modal = document.getElementById('modal-excluir-volume');
+        if (modal) modal.style.setProperty('--excluir-topic-color', volumeExcluido.cor || '#1a3a5c');
+
+        const btnConfirmar = document.getElementById('btn-confirmar-excluir-volume');
+        if (btnConfirmar) btnConfirmar.classList.remove('ready-to-cut');
+
+        const titleEl = document.getElementById('excluir-volume-title');
+        if (titleEl) {
+            titleEl.textContent = status.totalVolumes === 2
+                ? `Reverter Divisão — Excluir "${volumeExcluido.nome}"`
+                : `Excluir Último Volume — "${volumeExcluido.nome}"`;
+        }
+
+        const impactEl = document.getElementById('excluir-volume-impact-banner');
+        if (impactEl) {
+            impactEl.innerHTML = status.totalVolumes === 2
+                ? `<strong>Operação Inversa (Retorno a Tópico Único):</strong> O cartão <em>"Fim do Volume"</em> e as marcações de divisão serão removidos de <strong>${escaparHTML(volumeAnterior.nome)}</strong>, devolvendo o tópico ao estado normal.`
+                : `<strong>Redução da Série (${status.totalVolumes} ➔ ${status.totalVolumes - 1} volumes):</strong> O cartão <em>"Fim do Volume"</em> será removido de <strong>${escaparHTML(volumeAnterior.nome)}</strong>, que voltará a ser o volume final ativo. Escolha para qual volume enviar os dados abaixo.`;
+        }
+
+        const selectDestino = document.getElementById('select-excluir-vol-destino');
+        const wrapSelect = document.getElementById('excluir-vol-destino-select-wrap');
+        const wrapFixo = document.getElementById('excluir-vol-destino-fixo-wrap');
+        const fixoNomeEl = document.getElementById('excluir-vol-destino-fixo-nome');
+
+        if (selectDestino) {
+            selectDestino.innerHTML = '';
+            [...remanescentes].reverse().forEach((vol, idx) => {
+                const numVol = _obterNumeroVolume(vol);
+                const qtdGrupos = (vol.anotacoes || []).filter(a => !_ehCheckpoint(a)).length;
+                const shortLabel = status.totalVolumes === 2 ? 'Tópico' : `Vol. ${toRoman(numVol)}`;
+                const label = status.totalVolumes === 2
+                    ? `${vol.nome} (${qtdGrupos} ideia${qtdGrupos === 1 ? '' : 's'})`
+                    : `${shortLabel} — ${vol.nome} (${qtdGrupos} ideia${qtdGrupos === 1 ? '' : 's'})`;
+                const opt = new Option(label, vol.id);
+                opt.dataset.shortLabel = shortLabel;
+                if (idx === 0) opt.selected = true;
+                selectDestino.appendChild(opt);
+            });
+            selectDestino.title = selectDestino.selectedOptions[0]?.textContent || '';
+        }
+
+        if (wrapSelect) wrapSelect.hidden = (status.totalVolumes === 2);
+        if (wrapFixo) wrapFixo.hidden = (status.totalVolumes !== 2);
+        if (fixoNomeEl) fixoNomeEl.textContent = volumeAnterior.nome;
+
+        // Popula checklist de grupos (todos marcados por padrão)
+        const listContainer = document.getElementById('excluir-vol-ideas-list');
+        const transferSection = document.getElementById('excluir-vol-transfer-section');
+        const posBar = document.getElementById('excluir-vol-pos-bar');
+        const emptyNotice = document.getElementById('excluir-vol-empty-notice');
+        const anotacoes = volumeExcluido.anotacoes || [];
+        const mapaVisuais = _mapNumerosVisuais(anotacoes);
+        const corTopico = volumeExcluido.cor || '#1a3a5c';
+        const corTexto = obterCorContraste(corTopico);
+        const htmlBuffer = [];
+        let orderIndex = 0;
+
+        anotacoes.forEach((an, idx) => {
+            if (_ehCheckpoint(an)) return;
+            const numVisual = mapaVisuais.get(idx);
+            const info = _obterResumoGrupoIdeia(an);
+            const pesoGrupo = _calcularPesoGrupoIdeia(an);
+            const currentOrder = orderIndex++;
+
+            htmlBuffer.push(`
+            <label class="safe-cut-idea-item">
+                <input type="checkbox" class="safecut-idea-checkbox" value="${idx}" data-order-index="${currentOrder}" data-peso="${pesoGrupo}" checked>
+                <span class="safe-cut-idea-badge" style="background-color: ${corTopico}; color: ${corTexto};">${numVisual}</span>
+                <div class="safe-cut-idea-info">
+                    <div class="safe-cut-idea-title-row">
+                        <div class="safe-cut-idea-title-left">
+                            <span class="safe-cut-idea-doc">Ideia ${numVisual} — ${escaparHTML(info.doc)}</span>
+                            ${info.folha ? `<span class="safe-cut-idea-meta">(${escaparHTML(info.folha)})</span>` : ''}
+                            ${info.detalhesAgrupamento ? `<span class="safe-cut-idea-meta">• ${escaparHTML(info.detalhesAgrupamento)}</span>` : ''}
+                            ${info.tese ? `<span class="safe-cut-idea-tese">⚖️ ${escaparHTML(info.tese)}</span>` : ''}
+                        </div>
+                        <button type="button" class="btn-safecut-from-here" data-safecut-action="from-here" data-order-index="${currentOrder}" title="Marcar da Ideia ${numVisual} até o final">
+                            ⤵ Daqui até o fim
+                        </button>
+                    </div>
+                    ${info.preview ? `<div class="safe-cut-idea-preview">"${escaparHTML(info.preview)}"</div>` : ''}
+                </div>
+            </label>`);
+        });
+
+        const temGrupos = htmlBuffer.length > 0;
+        if (listContainer) {
+            listContainer.innerHTML = htmlBuffer.join('');
+            listContainer.scrollTop = 0;
+        }
+        if (transferSection) transferSection.hidden = !temGrupos;
+        if (posBar) posBar.hidden = !temGrupos;
+        if (emptyNotice) emptyNotice.hidden = temGrupos;
+
+        // Diretrizes Globais
+        const globaisBox = document.getElementById('excluir-vol-globais-box');
+        const chkGlobais = document.getElementById('chk-excluir-vol-migrar-globais');
+        const lblGlobais = document.getElementById('excluir-vol-globais-label');
+        const qtdGlobais = Array.isArray(volumeExcluido.diretrizesGlobais) ? volumeExcluido.diretrizesGlobais.length : 0;
+
+        if (globaisBox && chkGlobais && lblGlobais) {
+            globaisBox.hidden = (qtdGlobais === 0);
+            chkGlobais.checked = (qtdGlobais > 0);
+            if (qtdGlobais > 0) {
+                lblGlobais.textContent = `🌐 Migrar ${qtdGlobais} Diretriz(es) Global(is) deste volume para o destino`;
+            }
+        }
+
+        // Restaura opções padrão de rádio antes de renderizar conflitos
+        const radioOrfasPadrao = document.querySelector('input[name="excluir_vol_teses_orfas"][value="promover_global"]');
+        if (radioOrfasPadrao) radioOrfasPadrao.checked = true;
+        const radioMarcosPadrao = document.querySelector('input[name="excluir_vol_marcos_conflito"][value="manter_destino"]');
+        if (radioMarcosPadrao) radioMarcosPadrao.checked = true;
+
+        _renderizarBlocosDependentesDoDestino();
+        _atualizarResumoECapacidadeExclusao();
+
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.open({
+                id: 'excluir-volume',
+                backdropEl: '#excluir-volume-backdrop',
+                modalEl: '#modal-excluir-volume',
+                displayMode: 'class',
+                visibleClass: 'is-active',
+                initialFocus: status.totalVolumes >= 3 ? '#select-excluir-vol-destino' : '#btn-backup-pre-exclusao',
+                onClose: (ctx) => fecharModalExcluirVolume(ctx)
+            });
+        } else {
+            if (window.RenderCycle) RenderCycle.bloquearScrollBody(true);
+            const backdrop = document.getElementById('excluir-volume-backdrop');
+            if (backdrop) backdrop.classList.add('is-active');
+        }
+    }
+
+    function fecharModalExcluirVolume(ctx = {}) {
+        const restoreFocus = (ctx && !(ctx instanceof Event) && ctx.restoreFocus !== undefined)
+            ? ctx.restoreFocus
+            : !(ctx && ctx.force);
+        _alternarExpansaoModalVolume('modal-excluir-volume', 'btn-excluir-vol-expand-list', 'excluir-vol-ideas-list', false);
+        _ultimoIndiceClicadoCorte = null;
+        _excluirVolumeCtx = null;
+
+        if (window.JurisBackdrop) {
+            window.JurisBackdrop.close('excluir-volume', { restoreFocus });
+        } else {
+            const backdrop = document.getElementById('excluir-volume-backdrop');
+            if (backdrop) backdrop.classList.remove('is-active');
+            if (window.RenderCycle) RenderCycle.bloquearScrollBody(false);
+        }
+    }
+
+    async function baixarBackupPreExclusao() {
+        try {
+            if (window.BackupManager?.salvarCopiaSeguranca) {
+                await BackupManager.salvarCopiaSeguranca(topicos, '_PRE_EXCLUSAO');
+            } else {
+                throw new Error('BackupManager.salvarCopiaSeguranca indisponível.');
+            }
+            if (typeof exibirToast === 'function') {
+                exibirToast('Cópia de segurança pré-exclusão salva sem alterar o backup principal!', 'sucesso');
+            }
+            const btnConfirmar = document.getElementById('btn-confirmar-excluir-volume');
+            if (btnConfirmar) btnConfirmar.classList.add('ready-to-cut');
+        } catch (err) {
+            if (err?.name !== 'AbortError' && typeof exibirToast === 'function') {
+                exibirToast('Não foi possível salvar a cópia de segurança.', 'erro');
+            }
+        }
+    }
+
+    function _clonarTopicoCompletoLeve(t) {
+        if (!t) return null;
+        const clone = {
+            ...t,
+            anotacoes: _clonarAnotacoesParaSnapshot(t.anotacoes || []),
+            diretrizesGlobais: Array.isArray(t.diretrizesGlobais) ? t.diretrizesGlobais.map(g => ({ ...g })) : [],
+            diretrizesPorVicio: structuredClone(t.diretrizesPorVicio || {}),
+            diretrizesPorTese: structuredClone(t.diretrizesPorTese || {}),
+            vinculosGerais: Array.isArray(t.vinculosGerais) ? structuredClone(t.vinculosGerais) : [],
+            marcosExtracao: Array.isArray(t.marcosExtracao) ? structuredClone(t.marcosExtracao) : []
+        };
+        if (t.volumeData) clone.volumeData = { ...t.volumeData };
+        else delete clone.volumeData;
+        return clone;
+    }
+
+    function executarExclusaoVolume() {
+        if (!_excluirVolumeCtx) return;
+
+        const status = obterStatusExclusaoVolume(_excluirVolumeCtx.volumeId);
+        if (!status || !status.podeExcluirVolume) {
+            fecharModalExcluirVolume();
+            if (typeof exibirToast === 'function') {
+                exibirToast(status?.motivoBloqueio || 'Operação não permitida para este volume.', 'aviso');
+            }
+            return;
+        }
+
+        const NL = String.fromCharCode(10);
+        const volumeExcluido = status.ultimoVolume;
+        const volumeAnterior = status.volumeAnterior;
+        const selectDestino = document.getElementById('select-excluir-vol-destino');
+        const destinoId = selectDestino?.value || volumeAnterior.id;
+        const volumeDestino = status.volumesRemanescentes.find(v => v.id === destinoId) || volumeAnterior;
+        const voltarParaTopicoUnico = (status.totalVolumes === 2);
+
+        const allCheckboxes = Array.from(document.querySelectorAll('#excluir-vol-ideas-list .safecut-idea-checkbox'));
+        const indicesSelecionados = new Set(
+            allCheckboxes.filter(chk => chk.checked).map(chk => parseInt(chk.value, 10)).filter(n => !isNaN(n))
+        );
+        const qtdDescartados = allCheckboxes.length - indicesSelecionados.size;
+        const acaoTesesOrfas = document.querySelector('input[name="excluir_vol_teses_orfas"]:checked')?.value || 'promover_global';
+        const acaoMarcosConflito = document.querySelector('input[name="excluir_vol_marcos_conflito"]:checked')?.value || 'manter_destino';
+        const migrarGlobais = Boolean(document.getElementById('chk-excluir-vol-migrar-globais')?.checked);
+        const modoPosicao = document.querySelector('input[name="excluir_vol_posicao"]:checked')?.value || 'final';
+
+        const dirInfo = _analisarDiretrizesNaExclusaoED(volumeDestino, volumeExcluido, indicesSelecionados);
+        const descartandoOrfas = (dirInfo.semAncora.length > 0 && acaoTesesOrfas === 'descartar') ? dirInfo.totalNosSemAncora : 0;
+        const descartandoGlobais = (!migrarGlobais && Array.isArray(volumeExcluido.diretrizesGlobais)) ? volumeExcluido.diretrizesGlobais.length : 0;
+
+        if (qtdDescartados > 0 || descartandoOrfas > 0 || descartandoGlobais > 0) {
+            const itensPerda = [];
+            if (qtdDescartados > 0) itensPerda.push(`${qtdDescartados} grupo(s) de ideias`);
+            if (descartandoOrfas > 0) itensPerda.push(`${descartandoOrfas} diretriz(es) de vício/tese`);
+            if (descartandoGlobais > 0) itensPerda.push(`${descartandoGlobais} diretriz(es) global(is)`);
+            const msgPerda = `⚠️ ATENÇÃO: Os seguintes itens serão descartados junto com "${volumeExcluido.nome}":${NL}- ${itensPerda.join(NL + '- ')}${NL}${NL}Deseja prosseguir?`;
+            if (!confirm(msgPerda)) {
+                return;
+            }
+        }
+
+        let pesoTransferido = 0;
+        (volumeExcluido.anotacoes || []).forEach((an, idx) => {
+            if (!_ehCheckpoint(an) && indicesSelecionados.has(idx)) {
+                pesoTransferido += _calcularPesoGrupoIdeia(an);
+            }
+        });
+        const pesoProjetadoDestino = _calcularPesoEstruturalTopico(volumeDestino) + pesoTransferido;
+
+        if (pesoTransferido > 0 && pesoProjetadoDestino >= LIMITE_CAPACIDADE_VOLUME) {
+            const msgCap = `⚠️ ALERTA DE CAPACIDADE NO DESTINO${NL}${NL}"${volumeDestino.nome}" ficará com ${pesoProjetadoDestino} itens estruturais (acima do limite recomendado de ${LIMITE_CAPACIDADE_VOLUME}).${NL}${NL}Deseja concluir a exclusão mesmo assim?`;
+            if (!confirm(msgCap)) {
+                return;
+            }
+        }
+
+        const makeUUID = () => (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+            ? ('id-' + crypto.randomUUID())
+            : ('id-' + Math.random().toString(36).substring(2, 11) + '-' + Date.now().toString(36));
+
+        // ═══════════════════════════════════════════════════════════════
+        // FASE 1 — PREPARAÇÃO PURA (ZERO MUTAÇÃO NO ESTADO GLOBAL)
+        // ═══════════════════════════════════════════════════════════════
+        let planoCommit = null;
+
+        try {
+            const idxExcluido = topicos.findIndex(t => t.id === volumeExcluido.id);
+            if (idxExcluido === -1) throw new Error('Volume excluído não localizado no estado.');
+
+            const mesmoAlvo = (volumeDestino.id === volumeAnterior.id);
+            const cloneExcluidoAnotacoes = _clonarAnotacoesParaSnapshot(volumeExcluido.anotacoes || []);
+            const cartoesTransferidos = [];
+
+            cloneExcluidoAnotacoes.forEach((an, idx) => {
+                if (!_ehCheckpoint(an) && indicesSelecionados.has(idx)) {
+                    if (!an.uuid) an.uuid = makeUUID();
+                    cartoesTransferidos.push(an);
+                }
+            });
+
+            // 1.1 Limpeza de checkpoints no volumeAnterior
+            const nextAnteriorAnotacoes = _clonarAnotacoesParaSnapshot(volumeAnterior.anotacoes || []).filter(an => {
+                if (!an) return false;
+                if (voltarParaTopicoUnico) return !_ehCheckpoint(an);
+                return an.tipo !== 'checkpoint_saida';
+            });
+
+            const nextDestinoAnotacoes = mesmoAlvo
+                ? nextAnteriorAnotacoes
+                : _clonarAnotacoesParaSnapshot(volumeDestino.anotacoes || []);
+
+            // 1.2 Mesclagem de Diretrizes por Vício (ativo no ED) + Diretrizes por Tese (legado/ThesisGuard)
+            const nextDestinoDirVicio = structuredClone(volumeDestino.diretrizesPorVicio || {});
+            const nextDestinoDirTese = structuredClone(volumeDestino.diretrizesPorTese || {});
+            const nextDestinoGlobais = Array.isArray(volumeDestino.diretrizesGlobais)
+                ? volumeDestino.diretrizesGlobais.map(g => ({ ...g }))
+                : [];
+            const assinaturasGlobDest = new Set(nextDestinoGlobais.map(_assinaturaNoDiretriz));
+            const todasNovasDiretrizes = [];
+            let diretrizesMescladas = 0;
+
+            const promoverParaGlobal = (dirOrig, prefixoLabel) => {
+                const textoPromovido = prefixoLabel
+                    ? `**[${prefixoLabel}]** ${dirOrig.texto || ''}`
+                    : (dirOrig.texto || '');
+                const clonePromovido = {
+                    ...structuredClone(dirOrig),
+                    uuid: makeUUID(),
+                    texto: textoPromovido
+                };
+                delete clonePromovido.grupoId;
+                const sig = _assinaturaNoDiretriz(clonePromovido);
+                if (!assinaturasGlobDest.has(sig)) {
+                    assinaturasGlobDest.add(sig);
+                    nextDestinoGlobais.push(clonePromovido);
+                    todasNovasDiretrizes.push(clonePromovido);
+                    diretrizesMescladas++;
+                }
+            };
+
+            // 1.2a Diretrizes por Vício (ED)
+            Object.entries(volumeExcluido.diretrizesPorVicio || {}).forEach(([chaveBruta, listaOrig]) => {
+                if (!Array.isArray(listaOrig) || listaOrig.length === 0) return;
+                const chaveNorm = _normalizarChaveDiretrizVicio(chaveBruta, volumeExcluido);
+
+                if (dirInfo.viciosAncorados.has(chaveNorm)) {
+                    if (!Array.isArray(nextDestinoDirVicio[chaveNorm])) {
+                        nextDestinoDirVicio[chaveNorm] = [];
+                    }
+                    const assinaturasDest = new Set(nextDestinoDirVicio[chaveNorm].map(_assinaturaNoDiretriz));
+                    listaOrig.forEach(dirOrig => {
+                        const sig = _assinaturaNoDiretriz(dirOrig);
+                        if (!assinaturasDest.has(sig)) {
+                            assinaturasDest.add(sig);
+                            const cloneDir = structuredClone(dirOrig);
+                            nextDestinoDirVicio[chaveNorm].push(cloneDir);
+                            todasNovasDiretrizes.push(cloneDir);
+                            diretrizesMescladas++;
+                        }
+                    });
+                } else if (acaoTesesOrfas === 'promover_global') {
+                    const rotuloVicio = _formatarRotuloVicioED(chaveNorm);
+                    listaOrig.forEach(dirOrig => promoverParaGlobal(dirOrig, `Vício: ${rotuloVicio}`));
+                }
+            });
+
+            // 1.2b Diretrizes por Tese (compatibilidade / ThesisGuard)
+            Object.entries(volumeExcluido.diretrizesPorTese || {}).forEach(([chaveBruta, listaOrig]) => {
+                if (!Array.isArray(listaOrig) || listaOrig.length === 0) return;
+                const chaveNorm = _normalizarChaveDiretrizTese(chaveBruta);
+
+                if (dirInfo.tesesAncoradas.has(chaveNorm)) {
+                    if (!Array.isArray(nextDestinoDirTese[chaveNorm])) {
+                        nextDestinoDirTese[chaveNorm] = [];
+                    }
+                    const assinaturasDest = new Set(nextDestinoDirTese[chaveNorm].map(_assinaturaNoDiretriz));
+                    listaOrig.forEach(dirOrig => {
+                        const sig = _assinaturaNoDiretriz(dirOrig);
+                        if (!assinaturasDest.has(sig)) {
+                            assinaturasDest.add(sig);
+                            const cloneDir = structuredClone(dirOrig);
+                            nextDestinoDirTese[chaveNorm].push(cloneDir);
+                            todasNovasDiretrizes.push(cloneDir);
+                            diretrizesMescladas++;
+                        }
+                    });
+                } else if (acaoTesesOrfas === 'promover_global') {
+                    const semTese = window.ThesisGuard?.CHAVE_SEM_TESE || 'Tese Não Nomeada';
+                    const prefixo = chaveNorm !== semTese ? `Tese: ${chaveNorm}` : '';
+                    listaOrig.forEach(dirOrig => promoverParaGlobal(dirOrig, prefixo));
+                }
+            });
+
+            // 1.3 Mesclagem de Diretrizes Globais do volume excluído
+            if (migrarGlobais && Array.isArray(volumeExcluido.diretrizesGlobais)) {
+                volumeExcluido.diretrizesGlobais.forEach(gOrig => {
+                    const sig = _assinaturaNoDiretriz(gOrig);
+                    if (!assinaturasGlobDest.has(sig)) {
+                        assinaturasGlobDest.add(sig);
+                        const cloneG = structuredClone(gOrig);
+                        nextDestinoGlobais.push(cloneG);
+                        todasNovasDiretrizes.push(cloneG);
+                        diretrizesMescladas++;
+                    }
+                });
+            }
+
+            // 1.4 Proteção contra colisão de grupoId + Inserção ciente de tese
+            _protegerColisaoGrupoIdNoLote(volumeDestino, cartoesTransferidos, todasNovasDiretrizes);
+            if (cartoesTransferidos.length > 0) {
+                _inserirLoteCienteDeTese(nextDestinoAnotacoes, cartoesTransferidos, modoPosicao);
+            }
+
+            // 1.5 Resolução do Quadro Sinótico (Preâmbulo)
+            const nextPreambulo = {};
+            const { divergentes, autoPreenchidos } = _analisarDivergenciasPreambulo(volumeDestino, volumeExcluido);
+            autoPreenchidos.forEach(campo => { nextPreambulo[campo] = volumeExcluido[campo]; });
+            divergentes.forEach(({ campo }) => {
+                const escolha = document.querySelector(`input[name="excluir_vol_pre_${campo}"]:checked`)?.value || 'destino';
+                if (escolha === 'excluido') {
+                    nextPreambulo[campo] = volumeExcluido[campo];
+                } else if (escolha === 'unir') {
+                    nextPreambulo[campo] = `${String(volumeDestino[campo] || '').trim()}${NL}${NL}${String(volumeExcluido[campo] || '').trim()}`;
+                }
+            });
+
+            // 1.6 Mesclagem granular de marcosExtracao por (docTipo, polo, segmento, fronteira)
+            const { semConflito, emConflito } = _analisarConflitosMarcos(volumeDestino, volumeExcluido);
+            const mapaMarcosFinal = new Map(
+                (Array.isArray(volumeDestino.marcosExtracao) ? volumeDestino.marcosExtracao.filter(Boolean) : [])
+                    .map(m => [_chaveMarcoExtracao(m), structuredClone(m)])
+            );
+            const paresTocados = new Map();
+            const registrarParTocado = (m) => {
+                const poloNorm = _normalizarPoloMarcoED(m.polo);
+                paresTocados.set(`${m.docTipo}|${poloNorm}`, { docTipo: m.docTipo, poloNorm });
+            };
+
+            semConflito.forEach(m => {
+                mapaMarcosFinal.set(_chaveMarcoExtracao(m), structuredClone(m));
+                registrarParTocado(m);
+            });
+            if (acaoMarcosConflito === 'usar_excluido') {
+                emConflito.forEach(({ chave, excluido }) => {
+                    mapaMarcosFinal.set(chave, structuredClone(excluido));
+                    registrarParTocado(excluido);
+                });
+            }
+            const nextDestinoMarcos = Array.from(mapaMarcosFinal.values());
+            if (window.JurisPecas?.normalizarContinua) {
+                paresTocados.forEach(({ docTipo, poloNorm }) => {
+                    JurisPecas.normalizarContinua(nextDestinoMarcos, docTipo, poloNorm);
+                });
+            }
+
+            // 1.7 Deduplicação canônica de vinculosGerais (docTipo|polo)
+            const nextDestinoVinculos = _deduplicarVinculosGerais(volumeDestino.vinculosGerais, volumeExcluido.vinculosGerais);
+
+            // 1.8 Normalização de nome para tópico único (qualquer numeral romano Vol. N)
+            let nextAnteriorNome = volumeAnterior.nome;
+            if (voltarParaTopicoUnico && typeof volumeAnterior.nome === 'string') {
+                const limpo = volumeAnterior.nome.replace(/\s*\(Vol\.\s*[IVXLCDM]+\)$/i, '').trim();
+                if (limpo) nextAnteriorNome = limpo;
+            }
+
+            // 1.9 Snapshot completo de reversão (inclui diretrizesPorVicio, rabiscos e tarefas)
+            const snapshotReversao = {
+                criadoEm: Date.now(),
+                volumeExcluidoIdx: idxExcluido,
+                volumeExcluidoClone: _clonarTopicoCompletoLeve(volumeExcluido),
+                volumeAnteriorId: volumeAnterior.id,
+                volumeAnteriorClone: _clonarTopicoCompletoLeve(volumeAnterior),
+                volumeDestinoId: volumeDestino.id,
+                volumeDestinoClone: mesmoAlvo ? null : _clonarTopicoCompletoLeve(volumeDestino),
+                rabiscosExcluido: window.PdfDrawingManager?.capturarTopico
+                    ? PdfDrawingManager.capturarTopico(volumeExcluido.id)
+                    : [],
+                tarefasAntes: window.TaskManager?.getTarefasState
+                    ? TaskManager.getTarefasState()
+                    : null,
+                assinaturaPosCommitDestino: '',
+                assinaturaPosCommitAnterior: ''
+            };
+
+            planoCommit = {
+                idxExcluido,
+                mesmoAlvo,
+                cartoesTransferidos,
+                diretrizesMescladas,
+                nextAnteriorAnotacoes,
+                nextAnteriorNome,
+                nextDestinoAnotacoes,
+                nextDestinoDirVicio,
+                nextDestinoDirTese,
+                nextDestinoGlobais,
+                nextPreambulo,
+                nextDestinoMarcos,
+                nextDestinoVinculos,
+                nextDestinoVicio: volumeDestino.vicio || volumeExcluido.vicio || undefined,
+                snapshotReversao
+            };
+        } catch (err) {
+            console.error('[TopicsManager ED] Falha na preparação da exclusão de volume (estado preservado):', err);
+            if (typeof exibirToast === 'function') {
+                exibirToast('Erro ao preparar a exclusão do volume. Nenhuma alteração foi aplicada.', 'erro');
+            }
+            return;
+        }
+
+        // ═══════════════════════════════════════════════════════════════
+        // FASE 2 — COMMIT SÍNCRONO ATÔMICO EM MEMÓRIA (SEM CHAMADAS EXTERNAS)
+        // ═══════════════════════════════════════════════════════════════
+        volumeAnterior.anotacoes = planoCommit.nextAnteriorAnotacoes;
+        volumeAnterior.nome = planoCommit.nextAnteriorNome;
+        if (!planoCommit.mesmoAlvo) {
+            volumeDestino.anotacoes = planoCommit.nextDestinoAnotacoes;
+        }
+        volumeDestino.diretrizesPorVicio = planoCommit.nextDestinoDirVicio;
+        volumeDestino.diretrizesPorTese = planoCommit.nextDestinoDirTese;
+        volumeDestino.diretrizesGlobais = planoCommit.nextDestinoGlobais;
+        volumeDestino.marcosExtracao = planoCommit.nextDestinoMarcos;
+        volumeDestino.vinculosGerais = planoCommit.nextDestinoVinculos;
+        if (planoCommit.nextDestinoVicio && !volumeDestino.vicio) {
+            volumeDestino.vicio = planoCommit.nextDestinoVicio;
+        }
+
+        Object.entries(planoCommit.nextPreambulo).forEach(([campo, val]) => {
+            volumeDestino[campo] = val;
+        });
+
+        if (voltarParaTopicoUnico) {
+            delete volumeAnterior.volumeData;
+        }
+        if (planoCommit.nextDestinoGlobais.length > 0) {
+            _topicosComGlobaisAbertas.add(volumeDestino.id);
+        }
+
+        planoCommit.snapshotReversao.assinaturaPosCommitDestino = _gerarAssinaturaLeveTopico(volumeDestino);
+        planoCommit.snapshotReversao.assinaturaPosCommitAnterior = _gerarAssinaturaLeveTopico(volumeAnterior);
+
+        const eraAbaAtiva = (activeTabId === volumeExcluido.id);
+        _topicosComGlobaisAbertas.delete(volumeExcluido.id);
+        _ultimoSnapshotTransito = null;
+        _ultimoSnapshotExclusaoVolume = planoCommit.snapshotReversao;
+
+        // Mutação in-place preserva referência do array global `topicos`
+        topicos.splice(planoCommit.idxExcluido, 1);
+
+        // ═══════════════════════════════════════════════════════════════
+        // FASE 3 — EFEITOS COLATERAIS PERIFÉRICOS ISOLADOS (NUNCA MASCARAM COMMIT)
+        // ═══════════════════════════════════════════════════════════════
+        try {
+            if (window.ThesisGuard?.normalizarChavesDiretrizes) {
+                ThesisGuard.normalizarChavesDiretrizes(volumeDestino);
+            }
+        } catch (e) { console.warn('[TopicsManager ED] Normalização ThesisGuard pós-exclusão falhou:', e); }
+
+        try {
+            if (eraAbaAtiva && window.TimeTrackerManager?.tratarExclusaoAba) {
+                window.TimeTrackerManager.tratarExclusaoAba();
+            }
+        } catch (e) { console.warn('[TopicsManager ED] Falha ao atualizar TimeTracker:', e); }
+
+        try {
+            if (window.TaskManager?.reatribuirTopico) {
+                window.TaskManager.reatribuirTopico(volumeExcluido.id, volumeDestino.id, volumeDestino.cor);
+            }
+        } catch (e) { console.warn('[TopicsManager ED] Falha ao reatribuir tarefas:', e); }
+
+        try {
+            if (window.PdfDrawingManager?.removerTopico) {
+                window.PdfDrawingManager.removerTopico(volumeExcluido.id);
+            }
+        } catch (e) { console.warn('[TopicsManager ED] Falha ao limpar rabiscos do volume excluído:', e); }
+
+        const primeiroUuidTransferido = planoCommit.cartoesTransferidos[0]?.uuid;
+
+        fecharModalExcluirVolume({ restoreFocus: false });
+        if (typeof window.fecharModalGerenciarAbas === 'function') {
+            window.fecharModalGerenciarAbas({ restoreFocus: false });
+        }
+
+        activeTabId = volumeDestino.id;
+        if (!primeiroUuidTransferido) suprimirProximaRestauracao();
+
+        try {
+            if (typeof renderizarTopicos === 'function') renderizarTopicos();
+            else renderizarFichario(topicos);
+        } catch (e) { console.error('[TopicsManager ED] Falha ao re-renderizar fichário pós-exclusão:', e); }
+
+        if (primeiroUuidTransferido) {
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    const wrapperAlvo = document.getElementById(`timeline-wrapper-${primeiroUuidTransferido}`);
+                    const scrollContainer = document.getElementById('history-container');
+                    if (wrapperAlvo && scrollContainer) {
+                        const offset = (wrapperAlvo.getBoundingClientRect().top - scrollContainer.getBoundingClientRect().top) + scrollContainer.scrollTop - 24;
+                        scrollContainer.scrollTo({ top: offset, behavior: 'smooth' });
+                        const cardAlvo = wrapperAlvo.querySelector('.main-card-wrapper > .annotation-card');
+                        if (cardAlvo) {
+                            cardAlvo.classList.remove('card-flash-focus');
+                            void cardAlvo.offsetWidth;
+                            cardAlvo.classList.add('card-flash-focus');
+                        }
+                    }
+                });
+            });
+        }
+
+        try { if (typeof window.sincronizarHighlightsGerais === 'function') window.sincronizarHighlightsGerais(); }
+        catch (e) { console.warn('[TopicsManager ED] Falha ao sincronizar highlights:', e); }
+
+        try { if (typeof salvarBackupAutomatico === 'function') salvarBackupAutomatico(); }
+        catch (e) { console.warn('[TopicsManager ED] Falha ao acionar auto-save:', e); }
+
+        if (typeof exibirToast === 'function') {
+            const infoDir = planoCommit.diretrizesMescladas > 0 ? ` e ${planoCommit.diretrizesMescladas} diretriz(es)` : '';
+            const msg = voltarParaTopicoUnico
+                ? (planoCommit.cartoesTransferidos.length > 0
+                    ? `Volume excluído! ${planoCommit.cartoesTransferidos.length} grupo(s)${infoDir} devolvidos e "${volumeAnterior.nome}" voltou a ser um tópico único.`
+                    : `Volume excluído! "${volumeAnterior.nome}" voltou a ser um tópico único.`)
+                : (planoCommit.cartoesTransferidos.length > 0
+                    ? `Último volume excluído! ${planoCommit.cartoesTransferidos.length} grupo(s)${infoDir} movidos para "${volumeDestino.nome}" e "${volumeAnterior.nome}" foi reaberto.`
+                    : `Último volume excluído! "${volumeAnterior.nome}" agora é o volume final ativo.`);
+            exibirToast(msg, 'sucesso');
+        }
+    }
+
+    function obterInfoReversaoExclusaoVolume() {
+        const snap = _ultimoSnapshotExclusaoVolume;
+        if (!snap) return null;
+        const temAnterior = topicos.some(t => t.id === snap.volumeAnteriorId);
+        const temDestino = topicos.some(t => t.id === snap.volumeDestinoId);
+        const jaExisteExcluido = topicos.some(t => t.id === snap.volumeExcluidoClone?.id);
+        if (!temAnterior || !temDestino || jaExisteExcluido) {
+            _ultimoSnapshotExclusaoVolume = null;
+            return null;
+        }
+        return {
+            nomeExcluido: snap.volumeExcluidoClone?.nome || 'Volume',
+            criadoEm: snap.criadoEm
+        };
+    }
+
+    function desfazerUltimaExclusaoVolume() {
+        const snap = _ultimoSnapshotExclusaoVolume;
+        if (!snap) return;
+
+        const NL = String.fromCharCode(10);
+        const idxAnt = topicos.findIndex(t => t.id === snap.volumeAnteriorId);
+        const idxDest = topicos.findIndex(t => t.id === snap.volumeDestinoId);
+        const jaExisteExcluido = topicos.some(t => t.id === snap.volumeExcluidoClone?.id);
+        if (idxAnt === -1 || idxDest === -1 || jaExisteExcluido) {
+            _ultimoSnapshotExclusaoVolume = null;
+            if (typeof exibirToast === 'function') exibirToast('Não foi possível desfazer: o estado dos volumes já foi alterado.', 'aviso');
+            return;
+        }
+
+        const destinoAtual = topicos[idxDest];
+        const anteriorAtual = topicos[idxAnt];
+        const houveEdicao = (
+            _gerarAssinaturaLeveTopico(destinoAtual) !== snap.assinaturaPosCommitDestino ||
+            (idxAnt !== idxDest && _gerarAssinaturaLeveTopico(anteriorAtual) !== snap.assinaturaPosCommitAnterior)
+        );
+        if (houveEdicao) {
+            const msgUndo = `O tópico "${destinoAtual.nome}" sofreu alterações após a exclusão de "${snap.volumeExcluidoClone.nome}".${NL}${NL}Desfazer agora restaurará os volumes exatamente ao estado anterior à exclusão (descartando edições feitas depois). Deseja continuar?`;
+            if (!confirm(msgUndo)) return;
+        }
+
+        // Restaura estado em memória
+        topicos[idxAnt] = _clonarTopicoCompletoLeve(snap.volumeAnteriorClone);
+        if (snap.volumeDestinoClone && idxDest !== idxAnt) {
+            topicos[idxDest] = _clonarTopicoCompletoLeve(snap.volumeDestinoClone);
+        }
+        if (!topicos[idxDest]?.diretrizesGlobais?.length) {
+            _topicosComGlobaisAbertas.delete(snap.volumeDestinoId);
+        }
+        const posInsercao = Math.min(Math.max(0, snap.volumeExcluidoIdx), topicos.length);
+        const volumeRestaurado = _clonarTopicoCompletoLeve(snap.volumeExcluidoClone);
+        topicos.splice(posInsercao, 0, volumeRestaurado);
+
+        _ultimoSnapshotExclusaoVolume = null;
+
+        // Restaura tarefas e rabiscos de forma isolada
+        try {
+            if (Array.isArray(snap.tarefasAntes) && window.TaskManager?.setTarefasState) {
+                TaskManager.setTarefasState(snap.tarefasAntes);
+            }
+        } catch (e) { console.warn('[TopicsManager ED] Falha ao restaurar tarefas:', e); }
+
+        try {
+            if (Array.isArray(snap.rabiscosExcluido) && snap.rabiscosExcluido.length > 0 && window.PdfDrawingManager?.restaurarTopico) {
+                PdfDrawingManager.restaurarTopico(volumeRestaurado.id, snap.rabiscosExcluido);
+            }
+        } catch (e) { console.warn('[TopicsManager ED] Falha ao restaurar rabiscos:', e); }
+
+        activeTabId = volumeRestaurado.id;
+        suprimirProximaRestauracao();
+
+        if (typeof window.fecharModalGerenciarAbas === 'function') {
+            window.fecharModalGerenciarAbas({ restoreFocus: false });
+        }
+        if (typeof renderizarTopicos === 'function') renderizarTopicos();
+        else renderizarFichario(topicos);
+
+        if (typeof window.sincronizarHighlightsGerais === 'function') window.sincronizarHighlightsGerais();
+        if (typeof salvarBackupAutomatico === 'function') salvarBackupAutomatico();
+        if (typeof exibirToast === 'function') {
+            exibirToast(`Exclusão desfeita! Volume "${volumeRestaurado.nome}" restaurado integralmente.`, 'sucesso');
+        }
     }
 
     // ==========================================
@@ -5062,6 +6254,13 @@ window.TopicsManager = (function () {
         fecharModalTransitarVolumes,
         executarTransitoVolumes,
         desfazerUltimoTransito,
+        obterStatusExclusaoVolume,
+        abrirModalExcluirVolume,
+        fecharModalExcluirVolume,
+        baixarBackupPreExclusao,
+        executarExclusaoVolume,
+        obterInfoReversaoExclusaoVolume,
+        desfazerUltimaExclusaoVolume,
         obterResumoTopicoAtivo,
         obterContextoParaBuscaIA,
         obterEstruturaDestinosParaInsercao,

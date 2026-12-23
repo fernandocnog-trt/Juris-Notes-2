@@ -1684,6 +1684,9 @@ window.FavoritosPanelManager = (function () {
         const transitarBackdrop = document.getElementById('transitar-volumes-backdrop');
         if (transitarBackdrop && transitarBackdrop.classList.contains('is-active')) return true;
 
+        const excluirVolBackdrop = document.getElementById('excluir-volume-backdrop');
+        if (excluirVolBackdrop && excluirVolBackdrop.classList.contains('is-active')) return true;
+
         const thesisModal = document.getElementById('modal-redirecionar-nos-tese');
         if (thesisModal && (thesisModal.style.display === 'flex' || thesisModal.style.display === 'block')) return true;
 
@@ -5810,6 +5813,9 @@ async function retomarProcesso() {
         // Hook de Supressão: Limpa activeTabId residual para abrir sempre na primeira aba
         // da esquerda para a direita (topicos[topicos.length - 1], contrato visual pós-AbaDnD)
         if (window.TopicsManager) {
+            if (typeof TopicsManager.resetVisibilidadeGlobais === 'function') {
+                TopicsManager.resetVisibilidadeGlobais();
+            }
             TopicsManager.setActiveTabId(null);
             if (typeof TopicsManager.suprimirProximaRestauracao === 'function') {
                 TopicsManager.suprimirProximaRestauracao();
@@ -5868,6 +5874,9 @@ async function novoProcesso(event) {
         if (window.RedactionManager) window.RedactionManager.reset();
         if (window.GeneralPinsManager) window.GeneralPinsManager.reset();
         topicos = [];
+        if (window.TopicsManager && typeof TopicsManager.resetVisibilidadeGlobais === 'function') {
+            TopicsManager.resetVisibilidadeGlobais();
+        }
         if (window.AbaAnotacoesIndicator) window.AbaAnotacoesIndicator.reset();
         BackupManager.encerrar();
         if (window.PecaContextManager) window.PecaContextManager.reset();
@@ -6617,6 +6626,7 @@ document.addEventListener('keydown', function (e) {
             if (modal.id === 'modal-notas-ocultas' && window.TopicsManager) { TopicsManager.fecharModalNotasOcultas(); fechouModal = true; }
             if (modal.id === 'modal-predivisao' && window.TopicsManager) { TopicsManager.fecharModalPreDivisao(); fechouModal = true; }
             if (modal.id === 'modal-transitar-volumes' && window.TopicsManager) { TopicsManager.fecharModalTransitarVolumes(); fechouModal = true; }
+            if (modal.id === 'modal-excluir-volume' && window.TopicsManager) { TopicsManager.fecharModalExcluirVolume(); fechouModal = true; }
             if (modal.id === 'modal-redirecionar-nos-tese' && window.ThesisGuard) { ThesisGuard.desfazerOperacao(); fechouModal = true; }
         }
     });
@@ -6658,12 +6668,64 @@ function abrirModalGerenciarAbas() {
     const container = document.getElementById('lista-abas-gerenciador');
     container.innerHTML = '';
 
-    if(topicos.length === 0) {
+    // Atualiza barra condicional de reversão da última exclusão de volume
+    const barraReversao = document.getElementById('barra-reversao-exclusao-volume');
+    const textoReversao = document.getElementById('texto-reversao-exclusao-volume');
+    const infoReversao = window.TopicsManager?.obterInfoReversaoExclusaoVolume?.() || null;
+    if (barraReversao) {
+        barraReversao.hidden = !infoReversao;
+        if (infoReversao && textoReversao) {
+            textoReversao.textContent = `Volume "${infoReversao.nomeExcluido}" excluído recentemente.`;
+        }
+    }
+
+    if (topicos.length === 0) {
         container.innerHTML = '<p class="popup-label" style="text-align:center;">Nenhuma aba criada.</p>';
     } else {
         let htmlAcumulado = '';
         topicos.forEach((t, index) => {
             const nomeSeguro = TopicsManager.escaparHTML(t.nome);
+            const statusVol = window.TopicsManager?.obterStatusExclusaoVolume?.(t.id) || null;
+
+            let badgeVolumeHtml = '';
+            let btnExcluirHtml = '';
+
+            if (statusVol && statusVol.ehFamiliaVolumes) {
+                const romanoVol = TopicsManager.toRoman(statusVol.numeroVolume);
+                const pillMod = statusVol.podeExcluirVolume ? ' aba-manager-volume-pill--last' : '';
+                const pillTexto = statusVol.podeExcluirVolume
+                    ? `Vol. ${romanoVol} · Último`
+                    : `Vol. ${romanoVol}`;
+                badgeVolumeHtml = `<span class="aba-manager-volume-pill${pillMod}">${pillTexto}</span>`;
+            }
+
+            if (statusVol && statusVol.bloqueado) {
+                const motivoSeguro = TopicsManager.escaparHTML(statusVol.motivoBloqueio);
+                btnExcluirHtml = `
+                    <button class="ann-action-btn ann-action-delete is-locked-volume"
+                            aria-disabled="true"
+                            title="${motivoSeguro}"
+                            onclick="solicitarExclusaoAba(this, '${t.id}')">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                        </svg>
+                    </button>`;
+            } else {
+                const titleExcluir = (statusVol && statusVol.podeExcluirVolume)
+                    ? 'Excluir último volume (permite resgatar grupos de ideias e diretrizes)'
+                    : 'Excluir Aba';
+                btnExcluirHtml = `
+                    <button class="ann-action-btn ann-action-delete"
+                            title="${titleExcluir}"
+                            onclick="solicitarExclusaoAba(this, '${t.id}')">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <polyline points="3 6 5 6 21 6"></polyline>
+                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                        </svg>
+                    </button>`;
+            }
+
             htmlAcumulado += `
                 <div class="aba-manager-item" draggable="true" 
                      data-index="${index}"
@@ -6675,15 +6737,15 @@ function abrirModalGerenciarAbas() {
                      ondragend="AbaDnD.end(event)"
                      style="cursor: grab; transition: opacity 0.2s;">
                     <span class="aba-manager-nome" title="${nomeSeguro}">
-                        <span style="color:#ccc; margin-right:6px; font-size:1.1rem; vertical-align: middle;">⋮⋮</span> ${nomeSeguro}
+                        <span style="color:#ccc; margin-right:2px; font-size:1.1rem; flex-shrink:0;">⋮⋮</span>
+                        <span class="aba-manager-nome-text">${nomeSeguro}</span>
+                        ${badgeVolumeHtml}
                     </span>
                     <div class="aba-manager-actions">
                         <button class="ann-action-btn" title="Editar Nome" onclick="renomearAba('${t.id}')">
                             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
                         </button>
-                        <button class="ann-action-btn ann-action-delete" title="Excluir Aba" onclick="solicitarExclusaoAba(this, '${t.id}')">
-                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
-                        </button>
+                        ${btnExcluirHtml}
                     </div>
                 </div>`;
         });
@@ -6697,6 +6759,8 @@ function abrirModalGerenciarAbas() {
             id: 'gerenciar-abas',
             backdropEl: '#abas-modal-backdrop',
             modalEl: modalAbas,
+            initialFocus: 'modal',
+            returnFocusEl: document.querySelector('.sidebar-logo-container') || undefined,
             onClose: (ctx) => fecharModalGerenciarAbas(ctx)
         });
     } else {
@@ -6708,8 +6772,11 @@ function abrirModalGerenciarAbas() {
 function fecharModalGerenciarAbas(ctx = {}) {
     const modalAbas = document.getElementById('modal-gerenciar-abas');
     if (modalAbas) modalAbas.style.display = 'none';
+    const restoreFocus = (ctx && !(ctx instanceof Event) && ctx.restoreFocus !== undefined)
+        ? ctx.restoreFocus
+        : !ctx?.force;
     if (window.JurisBackdrop) {
-        window.JurisBackdrop.close('gerenciar-abas', { restoreFocus: !ctx?.force });
+        window.JurisBackdrop.close('gerenciar-abas', { restoreFocus });
     } else {
         const bk = document.getElementById('abas-modal-backdrop');
         if (bk) bk.style.display = 'none';
@@ -6737,30 +6804,61 @@ async function renomearAba(id) {
 }
 
 function solicitarExclusaoAba(btnEl, id) {
+    const topicoAlvo = topicos.find(t => t.id === id);
+    if (!topicoAlvo) return;
+
+    const statusVol = (typeof window.TopicsManager?.obterStatusExclusaoVolume === 'function')
+        ? window.TopicsManager.obterStatusExclusaoVolume(id)
+        : null;
+
+    // Fail-closed: se TopicsManager não respondeu e há indícios de volume, aborta em segurança
+    const temIndicioVolume = Boolean(
+        topicoAlvo.volumeData ||
+        (Array.isArray(topicoAlvo.anotacoes) && topicoAlvo.anotacoes.some(a => a && typeof a.tipo === 'string' && a.tipo.startsWith('checkpoint')))
+    );
+    if (!statusVol && temIndicioVolume) {
+        exibirToast('Não foi possível verificar a cadeia de volumes. Recarregue a página antes de excluir esta aba.', 'erro');
+        return;
+    }
+
+    // Bloqueio LIFO: volumes iniciais ou intermediários não podem ser excluídos
+    if (statusVol && statusVol.bloqueado) {
+        exibirToast(statusVol.motivoBloqueio, 'aviso');
+        return;
+    }
+
+    // Último volume da série: aciona modal de reversão/resgate
+    if (statusVol && statusVol.podeExcluirVolume) {
+        window.TopicsManager.abrirModalExcluirVolume(id);
+        return;
+    }
+
+    // Tópico simples (fora de série de volumes): mantém confirmação em 2 cliques
     if (btnEl.dataset.confirming === "true") {
         if (window.TopicsManager && TopicsManager.getActiveTabId() === id) {
             if (window.TimeTrackerManager && typeof window.TimeTrackerManager.tratarExclusaoAba === 'function') {
                 window.TimeTrackerManager.tratarExclusaoAba();
             }
         }
-        
-        const topicoExcluido = topicos.find(t => t.id === id);
-        if (topicoExcluido) {
-            const ancestralHerdado = topicoExcluido.volumeData?.anteriorId || null;
-            topicos.forEach(t => {
-                if (t.volumeData && t.volumeData.anteriorId === id) {
-                    t.volumeData.anteriorId = ancestralHerdado;
-                }
-            });
-        }
-        topicos = topicos.filter(t => t.id !== id);
+
+        // Proteção defensiva mantida: religa eventual anteriorId legado antes de remover
+        const ancestralHerdado = topicoAlvo.volumeData?.anteriorId || null;
+        topicos.forEach(t => {
+            if (t.volumeData && t.volumeData.anteriorId === id) {
+                t.volumeData.anteriorId = ancestralHerdado;
+            }
+        });
+
+        const idxRemover = topicos.findIndex(t => t.id === id);
+        if (idxRemover !== -1) topicos.splice(idxRemover, 1);
+
         if (window.PdfDrawingManager && typeof PdfDrawingManager.removerTopico === 'function') {
             PdfDrawingManager.removerTopico(id);
         }
         renderizarTopicos();
         salvarBackupAutomatico();
         if (window.sincronizarHighlightsGerais) window.sincronizarHighlightsGerais();
-        abrirModalGerenciarAbas(); 
+        abrirModalGerenciarAbas();
         exibirToast('Aba excluída.', 'sucesso');
     } else {
         btnEl.dataset.confirming = "true";
@@ -6768,7 +6866,7 @@ function solicitarExclusaoAba(btnEl, id) {
         btnEl.innerHTML = "<span style='font-size:0.75rem; font-weight:bold;'>Confirma?</span>";
         btnEl.style.color = "#c62828";
         btnEl.style.backgroundColor = "#ffebee";
-        
+
         setTimeout(() => {
             if (document.body.contains(btnEl)) {
                 btnEl.dataset.confirming = "false";
@@ -7608,7 +7706,29 @@ window.TaskManager = (function() {
         }
     }
 
-    return { abrirModal, fecharModal, adicionarTarefa, toggleConcluido, atualizarBadge, abrirSeletorTemas, getTarefasState, setTarefasState, sinalizarTarefasPendentes };
+    function reatribuirTopico(origemId, destinoId, destinoCor) {
+        const container = document.getElementById('native-obs-list');
+        if (!container || !origemId || !destinoId) return 0;
+
+        let atualizadas = 0;
+        container.querySelectorAll('.topic-circle-indicator').forEach(ind => {
+            if (ind.dataset.topicId !== origemId) return;
+            ind.dataset.topicId = destinoId;
+            if (destinoCor) {
+                ind.style.backgroundColor = destinoCor;
+                ind.style.border = '2px solid transparent';
+                ind.style.boxShadow = `0 0 6px ${destinoCor}40`;
+            }
+            atualizadas++;
+        });
+        return atualizadas;
+    }
+
+    return {
+        abrirModal, fecharModal, adicionarTarefa, toggleConcluido, atualizarBadge,
+        abrirSeletorTemas, getTarefasState, setTarefasState, sinalizarTarefasPendentes,
+        reatribuirTopico
+    };
 })();
 
 /* ================================================
