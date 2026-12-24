@@ -808,6 +808,31 @@ button#btn-ferramenta-extrator.extrator-completo:not(:disabled) svg {
     border-color: rgba(255, 255, 255, 0.55);
 }
 
+/* Estado apagado/vazado porém interativo (documentos comuns do sumário, Capa e Sumário PJe):
+   Mantém fundo transparente e borda tracejada para distinção periférica imediata frente ao botão
+   preenchido das peças principais/favoritas, mas com contraste >= 3:1 (WCAG 2.1 SC 1.4.11)
+   tanto no tema Branco quanto no tema Jasmine (#FFD580). */
+.fab-btn.is-piece-inactive.is-piece-muted-navigable {
+    background-color: transparent;
+    border: 2px dashed rgba(26, 58, 92, 0.56);
+    color: rgba(26, 58, 92, 0.72);
+    box-shadow: none;
+    cursor: pointer;
+}
+
+.fab-btn.is-piece-inactive.is-piece-muted-navigable:hover,
+.fab-btn.is-piece-inactive.is-piece-muted-navigable:focus-visible {
+    background-color: rgba(26, 58, 92, 0.10);
+    border-style: solid;
+    border-color: rgba(26, 58, 92, 0.80);
+    color: var(--trt-blue);
+    transform: scale(1.06);
+}
+
+.fab-btn.is-piece-inactive.is-piece-muted-navigable:active {
+    transform: scale(0.94);
+}
+
 /* Hub fixo de marcadores favoritos (estrela no topo do #scroll-fab-container) */
 .fab-btn.fab-favorito-hub {
     position: relative;
@@ -961,6 +986,11 @@ button#btn-ferramenta-extrator.extrator-completo:not(:disabled) svg {
     max-width: min(300px, calc(100vw - 56px));
 }
 
+#btn-scroll-top[data-tooltip]::after,
+#btn-scroll-bottom[data-tooltip]::after {
+    max-width: min(300px, calc(100vw - 56px));
+}
+
 @media (prefers-reduced-motion: reduce) {
     .fab-btn.is-piece-inactive,
     .fab-btn.is-piece-active,
@@ -982,6 +1012,12 @@ button#btn-ferramenta-extrator.extrator-completo:not(:disabled) svg {
         opacity: 0.78;
         transform: scale(1.08);
         will-change: auto;
+    }
+
+    .fab-btn.is-piece-inactive.is-piece-muted-navigable:hover,
+    .fab-btn.is-piece-inactive.is-piece-muted-navigable:focus-visible,
+    .fab-btn.is-piece-inactive.is-piece-muted-navigable:active {
+        transform: none;
     }
 }
 

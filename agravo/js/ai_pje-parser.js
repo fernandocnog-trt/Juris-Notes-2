@@ -41,7 +41,7 @@ window.PjeParser = (function () {
     // No rito do AI, tipos amplos (Certidão, Despacho, Decisão, Comprovante, Guia, Procuração)
     // priorizam a descrição da coluna Documento para preservar qualificadores de admissibilidade
     const REGEX_TIPO_GENERICO_TITULO = /^(DOCUMENTO DIVERSO|OUTROS? DOCUMENTOS?|PETICAO(\s*\(OUTRAS\))?|MANIFESTACAO|ANEXO|CERTIDAO|DESPACHO|DECISAO|COMPROVANTE|GUIA|PROCURACAO)$/;
-    const REGEX_ATO_PROCEDIMENTAL = /^(DOCUMENTO DIVERSO|OUTROS? DOCUMENTOS?|ANEXO|EXPEDIENTE|TERMO|NOTIFICACAO|CERTIDAO(\s+DE\s+(JUNTADA|DISTRIBUICAO|AUTUACAO|CONCLUSAO|REMESSA|DEVOLUCAO|TRIAGEM))?)$/;
+    const REGEX_ATO_PROCEDIMENTAL = /^(DOCUMENTO DIVERSO|OUTROS? DOCUMENTOS?|ANEXO|EXPEDIENTE|TERMO|NOTIFICACAO|CERTIDAO(?!\s+DE\s+(?:PUBLICACAO|INTIMACAO|PRAZO|TEMPESTIVIDADE)))\b/;
     const SIGLAS_JURIDICAS = new Set([
         'PJE', 'DEJT', 'CTPS', 'TRCT', 'FGTS', 'INSS', 'CCT', 'ACT', 'EPI', 'CAT', 'PPP',
         'CLT', 'CPC', 'TRT', 'TST', 'STF', 'STJ', 'CPF', 'CNPJ', 'RO', 'AP', 'ED',
@@ -106,7 +106,7 @@ window.PjeParser = (function () {
             return {
                 titulo: docOrig,
                 tipoNorm,
-                prioritario: !REGEX_ATO_PROCEDIMENTAL.test(docNorm)
+                prioritario: !REGEX_ATO_PROCEDIMENTAL.test(docNorm) && tipoNorm !== 'ANEXO'
             };
         }
 
