@@ -30,6 +30,25 @@ window.PdfEngine = (function () {
     let _sincronizarPaginaNoScroll = false;
     let _scrollSyncRafId = null;
     let _navListenersBound = false;
+    let _pendingBottomAlign = null; // { pageNum: number, seq: number } | null
+    let _bottomAlignSeq = 0;
+
+    function _cancelarAlinhamentoPendente() {
+        _pendingBottomAlign = null;
+    }
+
+    function _calcularScrollTopPagina(scrollContainer, pageContainer, align) {
+        const containerRect = scrollContainer.getBoundingClientRect();
+        const pageRect = pageContainer.getBoundingClientRect();
+        const pageTopInScroll = scrollContainer.scrollTop + (pageRect.top - containerRect.top);
+
+        if (align === 'bottom') {
+            // Alinha a base da página ao fundo da viewport (margem 16px) sem subir além do topo da própria folha
+            const pageBottomTarget = pageTopInScroll + pageRect.height - scrollContainer.clientHeight + 16;
+            return Math.max(0, Math.max(pageTopInScroll - 16, pageBottomTarget));
+        }
+        return Math.max(0, pageTopInScroll - 16);
+    }
 
     // Dependências Injetadas pelo app.js (Inversão de Controle)
     let _deps = {
@@ -120,24 +139,34 @@ window.PdfEngine = (function () {
             }
         },
 
-        goTo: function(pageNum) {
+        goTo: function(pageNum, options = {}) {
             const pageContainer = document.querySelector(`.pdf-page-container[data-page-number="${pageNum}"]`);
             const scrollContainer = document.getElementById('pdf-container');
 
             if (pageContainer && scrollContainer) {
                 _liberarTravaPaginaAlvo(false);
+                _cancelarAlinhamentoPendente();
                 _currentPage = pageNum;
 
-                const containerRect = scrollContainer.getBoundingClientRect();
-                const pageRect = pageContainer.getBoundingClientRect();
-                const targetScrollTop = scrollContainer.scrollTop + (pageRect.top - containerRect.top) - 16;
+                const align = options?.align === 'bottom' ? 'bottom' : 'top';
+                const targetScrollTop = _calcularScrollTopPagina(scrollContainer, pageContainer, align);
+
+                // Se alinhou pela base de uma página ainda não renderizada (altura placeholder),
+                // agenda reconciliação pós-commit caso a página real tenha dimensões diferentes (ex.: paisagem)
+                if (align === 'bottom' && pageContainer.dataset.loaded !== 'true') {
+                    _bottomAlignSeq += 1;
+                    _pendingBottomAlign = { pageNum, seq: _bottomAlignSeq };
+                }
 
                 // Zera left explicitamente para eliminar scrollLeft residual herdado de páginas ampliadas
-                scrollContainer.scrollTo({ top: Math.max(0, targetScrollTop), left: 0, behavior: 'auto' });
+                scrollContainer.scrollTo({ top: targetScrollTop, left: 0, behavior: 'auto' });
 
                 _deps.atualizarDisplayPaginador(pageNum);
                 _notificarEstadoVisualizacao(pageNum);
-                _deps.exibirToast(`Acessando fl. ${getDisplayLabel(pageNum)}.`, 'sucesso');
+                const mensagem = (typeof options?.toastTexto === 'string' && options.toastTexto.trim())
+                    ? options.toastTexto.trim()
+                    : `Acessando fl. ${getDisplayLabel(pageNum)}.`;
+                _deps.exibirToast(mensagem, 'sucesso');
             } else {
                 _deps.exibirToast('Página alvo não encontrada no DOM.', 'erro');
             }
@@ -555,10 +584,15 @@ window.PdfEngine = (function () {
 
         const NAV_KEYS = new Set(['PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', 'Home', 'End', 'Space']);
 
-        scrollContainer.addEventListener('wheel', () => _liberarTravaPaginaAlvo(true), { passive: true });
-        scrollContainer.addEventListener('touchstart', () => _liberarTravaPaginaAlvo(true), { passive: true });
+        const cancelarInteracaoManual = () => {
+            _cancelarAlinhamentoPendente();
+            _liberarTravaPaginaAlvo(true);
+        };
+
+        scrollContainer.addEventListener('wheel', cancelarInteracaoManual, { passive: true });
+        scrollContainer.addEventListener('touchstart', cancelarInteracaoManual, { passive: true });
         scrollContainer.addEventListener('pointerdown', (e) => {
-            if (e.target === scrollContainer) _liberarTravaPaginaAlvo(true);
+            if (e.target === scrollContainer) cancelarInteracaoManual();
         }, { passive: true });
 
         scrollContainer.addEventListener('scroll', () => {
@@ -572,11 +606,12 @@ window.PdfEngine = (function () {
         }, { passive: true });
 
         document.addEventListener('keydown', (e) => {
-            if (_paginaAlvoTravada === null) return;
+            if (_paginaAlvoTravada === null && _pendingBottomAlign === null) return;
+            if (e.defaultPrevented || e.altKey) return;
             if (document.body.dataset.activeTab !== 'leitura') return;
             const active = document.activeElement;
             if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) return;
-            if (NAV_KEYS.has(e.code)) _liberarTravaPaginaAlvo(true);
+            if (NAV_KEYS.has(e.code)) cancelarInteracaoManual();
         }, { passive: true });
 
         _navListenersBound = true;
@@ -702,6 +737,7 @@ window.PdfEngine = (function () {
         }
 
         // Trava a página-alvo para impedir que o observer troque _currentPage durante ajustes
+        _cancelarAlinhamentoPendente();
         _paginaAlvoTravada = pageNum;
         _currentPage = pageNum;
         _deps.atualizarDisplayPaginador(pageNum);
@@ -794,6 +830,7 @@ window.PdfEngine = (function () {
         _pageViewOverrides.clear();
         _pendingTransforms.clear();
         _scrollAnchors.clear();
+        _cancelarAlinhamentoPendente();
         _paginaAlvoTravada = null;
         _sincronizarPaginaNoScroll = false;
         _notificarEstadoVisualizacao(_currentPage);
@@ -882,6 +919,7 @@ window.PdfEngine = (function () {
                     _pageBaseDimensions.clear();
                     _pendingTransforms.clear();
                     _scrollAnchors.clear();
+                    _cancelarAlinhamentoPendente();
                     _paginaAlvoTravada = null;
                     _sincronizarPaginaNoScroll = false;
 
@@ -1437,6 +1475,15 @@ window.PdfEngine = (function () {
                 }
             }
 
+            if (!anchor && _pendingBottomAlign && _pendingBottomAlign.pageNum === num) {
+                _cancelarAlinhamentoPendente();
+                const scrollContainer = document.getElementById('pdf-container');
+                if (scrollContainer) {
+                    const adjustedTop = _calcularScrollTopPagina(scrollContainer, container, 'bottom');
+                    scrollContainer.scrollTo({ top: adjustedTop, left: 0, behavior: 'auto' });
+                }
+            }
+
             // 4. Desenha highlights e rabiscos vetoriais sincronamente
             _renderizarHighlightsDaPagina(num, highlightLayerDiv);
             if (window.PdfDrawingManager && typeof PdfDrawingManager.renderizarPagina === 'function') {
@@ -1832,6 +1879,9 @@ window.PdfEngine = (function () {
         if (!isNaN(pageNum)) {
             _pendingTransforms.delete(pageNum);
             _scrollAnchors.delete(pageNum);
+            if (_pendingBottomAlign && _pendingBottomAlign.pageNum === pageNum) {
+                _cancelarAlinhamentoPendente();
+            }
             if (window.RedactionManager?.onPaginaDescarregada) {
                 window.RedactionManager.onPaginaDescarregada(pageNum);
             }
@@ -1907,6 +1957,7 @@ window.PdfEngine = (function () {
         _pageViewOverrides.clear();
         _pendingTransforms.clear();
         _scrollAnchors.clear();
+        _cancelarAlinhamentoPendente();
         _paginaAlvoTravada = null;
         _sincronizarPaginaNoScroll = false;
         _currentPage = 1;

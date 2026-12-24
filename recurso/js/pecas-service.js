@@ -489,7 +489,7 @@ window.JurisPecas = (function () {
 
     const REGEX_ATO_PARTE_SOBRE_LAUDO = /\b(MANIFESTACAO|CIENCIA|CONCORDANCIA|DISCORDANCIA|QUESITOS|HONORARIOS)\b/;
     const REGEX_AGRAVO_NAO_PETICAO    = /\b(INSTRUMENTO|REGIMENTAL|INTERNO|RETIDO)\b/;
-    const REGEX_NAO_DECISAO_JUDICIAL  = /\b(MANIFESTACAO|CIENCIA|RECURSO|CONTRARRAZOES|IMPUGNACAO|PETICAO)\b/;
+    const REGEX_NAO_DECISAO_JUDICIAL  = /\b(MANIFESTACAO|CIENCIA|RECURSO|CONTRARRAZOES|IMPUGNACAO|PETICAO|CERTIDAO|INTIMACAO|NOTIFICACAO|DESPACHO|PUBLICACAO|EXPEDIENTE|COMPROVANTE|GUIA|DEPOSITO|EDITAL)\b/;
 
     /**
      * Classificador léxico leve para nomes livres de Marcadores Favoritos.
@@ -618,6 +618,21 @@ window.JurisPecas = (function () {
             }
         }
 
+        // 13.5. Embargos de Declaração (petição de parte; exclui Embargos à Execução, Decisão de Embargos e atos acessórios)
+        if (/\bEMBARGOS\s+DE\s+DECLARACAO\b/.test(norm)
+            && !/\b(EXECUCAO|MANIFESTACAO|IMPUGNACAO|CIENCIA|CERTIDAO|INTIMACAO|NOTIFICACAO|DESPACHO)\b/.test(norm)) {
+            const p = _detectarPoloLivre(norm);
+            const mapa = { autora: 'embargos_autora', re: 'embargos_re', re2: 'embargos_re2' };
+            const dt = p && mapa[p.chave] ? mapa[p.chave] : null;
+            // Mantém extratorAmbiguidade = null para evitar contrato não mapeado nos consumidores externos
+            return res(
+                'Documento / Manifestação', 4,
+                dt ? p.polo : null, !dt,
+                dt, null, null,
+                'Embargos de Declaração'
+            );
+        }
+
         // 14. Laudo Complementar (antes de Laudo Pericial; exclui manifestações/ciência de parte)
         if (!REGEX_ATO_PARTE_SOBRE_LAUDO.test(norm)
             && ((/\bLAUDO\b/.test(norm) && /\b(COMPLEMENTAR|ESCLARECIMENT|ADITIVO|RETIFICADOR)\b/.test(norm))
@@ -651,6 +666,62 @@ window.JurisPecas = (function () {
 
         // 18. Fallback para nomes livres (ex.: "Cartões de Ponto", "PPP", "Atestado Médico", "Agravo de Instrumento")
         return res('Documento (Prova Pré-constituída)', 4, null, false, slugCustom, textoOriginal, null, textoOriginal);
+    }
+
+    const REGEX_SUMARIO_TIPO_BLOQUEADO = /\b(CERTIDAO|INTIMACAO|NOTIFICACAO|DESPACHO|COMPROVANTE|GUIA|CUSTAS|DEPOSITO|OFICIO|MANDADO|ALVARA|EXPEDIENTE|TERMO|ATO ORDINATORIO|PUBLICACAO|EDITAL|ANEXO)\b/;
+    const REGEX_SUMARIO_PREFIXO_BLOQUEADO = /^(CERTIDAO|INTIMACAO|NOTIFICACAO|COMPROVANTE|GUIA|DESPACHO|OFICIO|MANDADO|ALVARA|EXPEDIENTE|TERMO(?!\s+DE\s+(?:RESCISAO|AUDIENCIA))|PROTOCOLO|CUSTAS|DEPOSITO|ATO ORDINATORIO|PUBLICACAO|EDITAL|DISTRIBUICAO|AUTUACAO|JUNTADA|VISTA|REMESSA|DEVOLUCAO|CONCLUSAO|CAPA DO PROCESSO|SUMARIO PJE|DOCUMENTO DIVERSO|OUTROS? DOCUMENTOS?|PETICAO(\s*\(OUTRAS\))?|MANIFESTACAO|ANEXO)\b/;
+    const REGEX_TERMO_ACESSORIO_ENGLOBANTE = /\b(COMPROVANTE|GUIA|CUSTAS|DEPOSITO|ADMISSIBILIDADE|PUBLICACAO|CERTIDAO|INTIMACAO|NOTIFICACAO|DESPACHO|EDITAL)\b/;
+
+    const DOC_LABELS_SUMARIO_CONFIAVEIS = new Set([
+        'Petição Inicial',
+        'Contestação',
+        'Impugnação à Contestação',
+        'Reconvenção',
+        'Defesa à Reconvenção',
+        'Razões Finais',
+        'Recurso Ordinário',
+        'Contrarrazões',
+        'Agravo de Petição',
+        'Contraminuta (ao Agravo)',
+        'Sentença',
+        'Sentença de Embargos de Declaração',
+        'Sentença de Liquidação',
+        'Decisão de Embargos à Execução',
+        'Acórdão / Decisão TRT',
+        'Ata de Audiência',
+        'Laudo Pericial',
+        'Laudo Complementar',
+        'Impugnação ao Laudo Pericial',
+        'Impugnação aos Cálculos',
+        'CCT/ACT',
+        'TRCT',
+        'CTPS',
+        'Holerite'
+    ]);
+
+    /**
+     * Classifica um título extraído do Sumário PJe para uso em sugestões automáticas.
+     * Aplica bloqueio por coluna Tipo, bloqueio por prefixo procedimental e allowlist estrita,
+     * impedindo falsos positivos como "Comprovante de Depósito Recursal - RO" -> Recurso Ordinário.
+     */
+    function classificarTituloSumario(titulo, tipoColunaNorm = '') {
+        const tipoNorm = _normalizarLexico(tipoColunaNorm);
+        if (tipoNorm && REGEX_SUMARIO_TIPO_BLOQUEADO.test(tipoNorm)) return null;
+
+        const norm = _normalizarLexico(titulo);
+        if (!norm || norm.length < 3) return null;
+        if (REGEX_SUMARIO_PREFIXO_BLOQUEADO.test(norm)) return null;
+        if (REGEX_TERMO_ACESSORIO_ENGLOBANTE.test(norm)) return null;
+
+        const cl = classificarNomeLivre(titulo);
+        if (!cl) return null;
+
+        // Allowlist: impede que o fallback genérico "Documento (Prova Pré-constituída)" gere sugestões ruidosas
+        const ehEmbargosPeticao = cl.docLabel === 'Documento / Manifestação' && cl.nomeManualSugerido === 'Embargos de Declaração';
+        if (!DOC_LABELS_SUMARIO_CONFIAVEIS.has(cl.docLabel) && !ehEmbargosPeticao) {
+            return null;
+        }
+        return cl;
     }
 
     // Catálogo Declarativo de Peças Auto-Favoritáveis via Alfinete (SSOT extensível)
@@ -711,6 +782,7 @@ window.JurisPecas = (function () {
         gerarDocTipoCustom,
         mapearDocTipoParaClassificacao,
         classificarNomeLivre,
+        classificarTituloSumario,
         FAVORITOS_AUTO_CONFIG,
         obterRegrasFavoritosAuto,
         obterRegraFavoritoAuto,
