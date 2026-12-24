@@ -539,7 +539,7 @@ window.JurisPecas = (function () {
 
     const REGEX_ATO_PARTE_SOBRE_LAUDO = /\b(MANIFESTACAO|CIENCIA|CONCORDANCIA|DISCORDANCIA|QUESITOS|HONORARIOS)\b/;
     const REGEX_AGRAVO_NAO_PETICAO    = /\b(INSTRUMENTO|REGIMENTAL|INTERNO|RETIDO)\b/;
-    const REGEX_NAO_DECISAO_JUDICIAL  = /\b(MANIFESTACAO|CIENCIA|RECURSO|CONTRARRAZOES|CONTRAMINUTA|IMPUGNACAO|PETICAO)\b/;
+    const REGEX_NAO_DECISAO_JUDICIAL  = /\b(MANIFESTACAO|CIENCIA|RECURSO|CONTRARRAZOES|CONTRAMINUTA|IMPUGNACAO|PETICAO|CERTIDAO|INTIMACAO|NOTIFICACAO|DESPACHO|PUBLICACAO|EXPEDIENTE|COMPROVANTE|GUIA|DEPOSITO|EDITAL)\b/;
 
     /**
      * Classificador léxico leve para nomes livres de Marcadores Favoritos no painel ED.
@@ -628,8 +628,10 @@ window.JurisPecas = (function () {
             return res('Embargos à Execução', 1, 'Parte Executada', false, slugCustom, 'Comum', textoOriginal);
         }
 
-        // 10. Embargos de Declaração / EDs (Fase 1 no ED — neutraliza rebaixamento sobre Tier 4)
-        if (!REGEX_ATO_PARTE_SOBRE_LAUDO.test(norm) && /\b(EMBARGOS(\s+(DE\s+DECLARACAO|DECLARATORIOS?))?|EDS?)\b/.test(norm)) {
+        // 10. Embargos de Declaração / EDs (Fase 1 no ED — neutraliza rebaixamento sobre Tier 4; exclui atos procedimentais)
+        if (!REGEX_ATO_PARTE_SOBRE_LAUDO.test(norm)
+            && !/\b(IMPUGNACAO|CERTIDAO|INTIMACAO|NOTIFICACAO|DESPACHO|PUBLICACAO|EXPEDIENTE|COMPROVANTE|GUIA|DEPOSITO|EDITAL)\b/.test(norm)
+            && /\b(EMBARGOS(\s+(DE\s+DECLARACAO|DECLARATORIOS?))?|EDS?)\b/.test(norm)) {
             const p = _detectarPoloLivre(norm);
             const poloExt = p && ['autora', 're', 're2'].includes(p.chave) ? p.poloExtrator : null;
             return res('Embargos de Declaração', 1, p?.poloPopup || null, !p?.poloPopup, 'embargos', poloExt, null, poloExt ? null : 'embargos_polo');
@@ -737,6 +739,67 @@ window.JurisPecas = (function () {
         return res('Documento (Prova Pré-constituída)', 4, null, false, slugCustom, 'Comum', textoOriginal, null, textoOriginal);
     }
 
+    const REGEX_SUMARIO_TIPO_BLOQUEADO = /\b(CERTIDAO|INTIMACAO|NOTIFICACAO|DESPACHO|COMPROVANTE|GUIA|CUSTAS|DEPOSITO|OFICIO|MANDADO|ALVARA|EXPEDIENTE|TERMO|ATO ORDINATORIO|PUBLICACAO|EDITAL|ANEXO)\b/;
+    const REGEX_SUMARIO_PREFIXO_BLOQUEADO = /^(CERTIDAO|INTIMACAO|NOTIFICACAO|COMPROVANTE|GUIA|DESPACHO|OFICIO|MANDADO|ALVARA|EXPEDIENTE|TERMO(?!\s+DE\s+(?:RESCISAO|AUDIENCIA))|PROTOCOLO|CUSTAS|DEPOSITO|ATO ORDINATORIO|PUBLICACAO|EDITAL|DISTRIBUICAO|AUTUACAO|JUNTADA|VISTA|REMESSA|DEVOLUCAO|CONCLUSAO|CAPA DO PROCESSO|SUMARIO PJE|DOCUMENTO DIVERSO|OUTROS? DOCUMENTOS?|PETICAO(?!\s+INICIAL)(\s*\(OUTRAS\))?|MANIFESTACAO|ANEXO)\b/;
+    const REGEX_TERMO_ACESSORIO_ENGLOBANTE = /\b(COMPROVANTE|GUIA|CUSTAS|DEPOSITO|ADMISSIBILIDADE|PUBLICACAO|CERTIDAO|INTIMACAO|NOTIFICACAO|DESPACHO|EDITAL)\b/;
+
+    // Allowlist alinhada estritamente aos rótulos nativos do módulo ED (Fases 1 a 4);
+    // mantém Certidões, Despachos e o fallback genérico "Documento (Prova Pré-constituída)" bloqueados no sumário.
+    const DOC_LABELS_SUMARIO_CONFIAVEIS = new Set([
+        'Embargos de Declaração',
+        'Contraminuta aos EDs',
+        'Embargos à Execução',
+        'Impugnação aos Cálculos',
+        'Recurso Ordinário',
+        'Contrarrazões ao RO',
+        'Petição Inicial',
+        'Contestação',
+        'Impugnação à Contestação',
+        'Reconvenção',
+        'Defesa à Reconvenção',
+        'Razões Finais',
+        'Audiência de Instrução',
+        'Agravo de Petição',
+        'Contraminuta (ao Agravo)',
+        'Acórdão Embargado',
+        'Sentença Embargada',
+        'Sentença de Embargos de Declaração',
+        'Sentença de Liquidação',
+        'Decisão de Embargos à Execução',
+        'Sentença de 1º Grau (Origem)',
+        'Ata de Audiência',
+        'Laudo Pericial',
+        'Laudo Complementar',
+        'Impugnação ao Laudo Pericial',
+        'CCT/ACT',
+        'TRCT',
+        'CTPS',
+        'Holerite'
+    ]);
+
+    /**
+     * Classifica um título extraído do Sumário PJe para uso em sugestões automáticas (ED).
+     * Aplica bloqueio por coluna Tipo, bloqueio por prefixo procedimental e allowlist estrita,
+     * impedindo falsos positivos como "Comprovante de Depósito Recursal - RO" -> Recurso Ordinário.
+     */
+    function classificarTituloSumario(titulo, tipoColunaNorm = '') {
+        const tipoNorm = _normalizarLexico(tipoColunaNorm);
+        if (tipoNorm && REGEX_SUMARIO_TIPO_BLOQUEADO.test(tipoNorm)) return null;
+
+        const norm = _normalizarLexico(titulo);
+        if (!norm || norm.length < 3) return null;
+        if (REGEX_SUMARIO_PREFIXO_BLOQUEADO.test(norm)) return null;
+        if (REGEX_TERMO_ACESSORIO_ENGLOBANTE.test(norm)) return null;
+
+        const cl = classificarNomeLivre(titulo);
+        if (!cl) return null;
+
+        if (!DOC_LABELS_SUMARIO_CONFIAVEIS.has(cl.docLabel)) {
+            return null;
+        }
+        return cl;
+    }
+
     // Catálogo Declarativo de Peças Auto-Favoritáveis via Alfinete (ED — SSOT extensível)
     const FAVORITOS_AUTO_CONFIG = Object.freeze([
         Object.freeze({ docTipo: 'peticao_inicial',        rotuloPadrao: 'Petição Inicial',          incluirPoloNoRotulo: false, ativo: true }),
@@ -797,6 +860,7 @@ window.JurisPecas = (function () {
         gerarDocTipoCustom,
         mapearDocTipoParaClassificacao,
         classificarNomeLivre,
+        classificarTituloSumario,
         FAVORITOS_AUTO_CONFIG,
         obterRegrasFavoritosAuto,
         obterRegraFavoritoAuto,
