@@ -12,7 +12,7 @@ window.PjeParser = (function () {
         return str.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
     };
 
-    const PARSER_VERSION = 5;
+    const PARSER_VERSION = 6;
     const BATCH_RESOLUCAO_DESTINOS = 32;
     const MAX_BUSCA_CAUDA_SUMARIO = 5;
     const MAX_PAGINAS_SUMARIO = 150;
@@ -36,6 +36,98 @@ window.PjeParser = (function () {
     // Permite "Decisão/Despacho de Admissibilidade de Recurso Ordinário" e "...de Agravo de Petição" sem aceitar AI nem Petição isolada
     const REGEX_FALSO_POSITIVO_DENEGATORIA = /(AGRAVO DE INSTRUMENTO|CONTRAMINUTA|CONTRARRAZO|INTIMACAO|CERTIDAO|EXPEDIENTE|IMPUGNACAO|MANIFESTACAO|(?<!AGRAVO\s+DE\s+)PETICAO|TERMO|OFICIO|ALVARA|MANDADO|DOCUMENTO DIVERSO)/;
     const REGEX_FALSO_POSITIVO_DESPACHO = /(AGRAVO|RECURSO|CONTRAMINUTA|CONTRARRAZO|INTIMACAO|CERTIDAO|EXPEDIENTE|IMPUGNACAO|MANIFESTACAO|PETICAO|TERMO|OFICIO|ALVARA|MANDADO|DOCUMENTO DIVERSO)/;
+    const REGEX_PREFIXO_ID_DATA_INICIO = /^(?:[a-f0-9]{7,8}\s+)?(?:\d{2}\/\d{2}\/\d{4}(?:\s+\d{2}:\d{2}(?::\d{2})?)?\s+)?(?:[a-f0-9]{7,8}\s+)?/i;
+    const REGEX_TOKEN_DATA_HORA_SOLTO = /\b\d{2}\/\d{2}\/\d{4}(?:\s+\d{2}:\d{2}(?::\d{2})?)?\b/g;
+    // No rito do AI, tipos amplos (Certidão, Despacho, Decisão, Comprovante, Guia, Procuração)
+    // priorizam a descrição da coluna Documento para preservar qualificadores de admissibilidade
+    const REGEX_TIPO_GENERICO_TITULO = /^(DOCUMENTO DIVERSO|OUTROS? DOCUMENTOS?|PETICAO(\s*\(OUTRAS\))?|MANIFESTACAO|ANEXO|CERTIDAO|DESPACHO|DECISAO|COMPROVANTE|GUIA|PROCURACAO)$/;
+    const REGEX_ATO_PROCEDIMENTAL = /^(DOCUMENTO DIVERSO|OUTROS? DOCUMENTOS?|ANEXO|EXPEDIENTE|TERMO|NOTIFICACAO|CERTIDAO(\s+DE\s+(JUNTADA|DISTRIBUICAO|AUTUACAO|CONCLUSAO|REMESSA|DEVOLUCAO|TRIAGEM))?)$/;
+    const SIGLAS_JURIDICAS = new Set([
+        'PJE', 'DEJT', 'CTPS', 'TRCT', 'FGTS', 'INSS', 'CCT', 'ACT', 'EPI', 'CAT', 'PPP',
+        'CLT', 'CPC', 'TRT', 'TST', 'STF', 'STJ', 'CPF', 'CNPJ', 'RO', 'AP', 'ED',
+        'AI', 'AIRR', 'RR', 'ID', 'RG', 'CNJ', 'OAB', 'MPT', 'RAIS', 'CAGED', 'PPRA',
+        'PCMSO', 'LTCAT', 'ASO', 'IRRF', 'GFIP', 'SEFIP', 'GPS', 'DARF', 'GRU', 'PIX'
+    ]);
+    const PREPOSICOES_TITULO = new Set([
+        'de', 'da', 'do', 'das', 'dos', 'e', 'a', 'o', 'as', 'os',
+        'ao', 'aos', 'à', 'às', 'em', 'no', 'na', 'nos', 'nas',
+        'para', 'por', 'com', 'sem', 'sobre', 'sob'
+    ]);
+
+    function _limparDescricaoColunaEsquerda(textoEsquerdaBruto, idPje = null) {
+        let limpo = String(textoEsquerdaBruto || '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .replace(REGEX_PREFIXO_ID_DATA_INICIO, '')
+            .replace(REGEX_TOKEN_DATA_HORA_SOLTO, ' ');
+
+        if (idPje) {
+            const esc = idPje.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            limpo = limpo.replace(new RegExp(`\\b${esc}\\b`, 'gi'), ' ');
+        }
+
+        return limpo.replace(/\s+/g, ' ').replace(/^[-–—:.\s]+|[-–—:\s]+$/g, '').trim();
+    }
+
+    function _formatarTituloSumario(textoBruto) {
+        const limpo = String(textoBruto || '')
+            .replace(/\s+/g, ' ')
+            .replace(/^[-–—:.\s]+|[-–—:\s]+$/g, '')
+            .trim();
+        if (!limpo) return '';
+
+        const temMinuscula = /[a-zà-öø-ÿ]/.test(limpo);
+        let formatado = limpo;
+
+        if (!temMinuscula) {
+            formatado = limpo.split(' ').map((palavra, idx) => {
+                const limpaSemPontuacao = palavra.replace(/[^A-ZÀ-ÖØ-Þ0-9]/gi, '').toUpperCase();
+                if (SIGLAS_JURIDICAS.has(limpaSemPontuacao)) {
+                    return limpaSemPontuacao === 'PJE' ? palavra.replace(/PJE/i, 'PJe') : palavra.toUpperCase();
+                }
+                const lower = palavra.toLowerCase();
+                if (idx > 0 && PREPOSICOES_TITULO.has(lower)) return lower;
+                return lower.charAt(0).toUpperCase() + lower.slice(1);
+            }).join(' ');
+        }
+
+        return formatado.length > 60 ? formatado.slice(0, 59).trimEnd() + '…' : formatado;
+    }
+
+    function _escolherTituloLegivelEntrada(colunas) {
+        const tipoOrig = _formatarTituloSumario(colunas.textoTipoOriginal);
+        const docOrig = _formatarTituloSumario(colunas.textoDocLimpoOriginal);
+        const tipoNorm = colunas.textoTipo || '';
+        const docNorm = normalizeString(docOrig);
+
+        // Prioriza a descrição quando o "Tipo" for amplo/genérico (ex.: "Certidão" -> "Certidão de Publicação no DEJT")
+        const tipoEhGenerico = !tipoNorm || REGEX_TIPO_GENERICO_TITULO.test(tipoNorm);
+        if (tipoEhGenerico && docOrig.length >= 3 && !REGEX_TIPO_GENERICO_TITULO.test(docNorm)) {
+            return {
+                titulo: docOrig,
+                tipoNorm,
+                prioritario: !REGEX_ATO_PROCEDIMENTAL.test(docNorm)
+            };
+        }
+
+        if (tipoOrig) {
+            return {
+                titulo: tipoOrig,
+                tipoNorm,
+                prioritario: !REGEX_ATO_PROCEDIMENTAL.test(tipoNorm)
+            };
+        }
+
+        if (docOrig.length >= 3) {
+            return {
+                titulo: docOrig,
+                tipoNorm,
+                prioritario: !REGEX_ATO_PROCEDIMENTAL.test(docNorm)
+            };
+        }
+
+        return { titulo: '', tipoNorm, prioritario: false };
+    }
 
     // Cede controle à thread principal entre páginas para manter a UI fluida
     const cederThreadPrincipal = () =>
@@ -100,7 +192,10 @@ window.PjeParser = (function () {
 
     function extrairColunasDaEntrada(itens, xTipo, xDocumento = null, xId = null) {
         if (!Array.isArray(itens) || itens.length === 0) {
-            return { textoTipo: '', textoDocumento: '', textoCompleto: '', idPje: null };
+            return {
+                textoTipo: '', textoDocumento: '', textoCompleto: '', idPje: null,
+                textoTipoOriginal: '', textoDocLimpoOriginal: ''
+            };
         }
 
         // Agrupa em linhas (tolerância de 2pt) usando apenas ordenações estritamente transitivas
@@ -117,11 +212,19 @@ window.PjeParser = (function () {
         });
         const linhas = linhasAgrupadas.map(l => l.itens.sort((a, b) => a.x - b.x));
 
-        const textoCompleto = normalizeString(linhas.flat().map(i => i.str).join(' '));
+        const textoCompletoBruto = linhas.flat().map(i => i.str).join(' ');
+        const textoCompleto = normalizeString(textoCompletoBruto);
         const idPje = _extrairIdPjeDaEntrada(linhas, textoCompleto, xId);
 
         if (typeof xTipo !== 'number' || (typeof xDocumento === 'number' && xTipo <= xDocumento)) {
-            return { textoTipo: '', textoDocumento: textoCompleto, textoCompleto, idPje };
+            return {
+                textoTipo: '',
+                textoDocumento: textoCompleto,
+                textoCompleto,
+                idPje,
+                textoTipoOriginal: '',
+                textoDocLimpoOriginal: _limparDescricaoColunaEsquerda(textoCompletoBruto, idPje)
+            };
         }
 
         // Faixa horizontal plausível para a borda esquerda da coluna "Tipo":
@@ -154,11 +257,17 @@ window.PjeParser = (function () {
             itensLinha.forEach(it => (it.x >= corteEntrada ? partesTipo : partesDoc).push(it.str));
         });
 
+        const textoTipoOriginal = partesTipo.join(' ').replace(/\s+/g, ' ').trim();
+        const textoDocEsquerdaBruto = partesDoc.join(' ');
+        const textoDocLimpoOriginal = _limparDescricaoColunaEsquerda(textoDocEsquerdaBruto, idPje);
+
         return {
-            textoTipo: normalizeString(partesTipo.join(' ')),
-            textoDocumento: normalizeString(partesDoc.join(' ')),
+            textoTipo: normalizeString(textoTipoOriginal),
+            textoDocumento: normalizeString(textoDocEsquerdaBruto),
             textoCompleto,
-            idPje
+            idPje,
+            textoTipoOriginal,
+            textoDocLimpoOriginal
         };
     }
 
@@ -393,7 +502,11 @@ window.PjeParser = (function () {
             recursosTrancados: [],
             contraminutas: [],
             contrarrazoes: [],
-            idsPorPaginaInicio: {}
+            idsPorPaginaInicio: {},
+            titulosPorPaginaInicio: {},
+            tiposPorPaginaInicio: {},
+            atosMultiplosPorPagina: {},
+            paginasFimEstimado: []
         });
 
         if (!pdfDoc || !Number.isInteger(pdfDoc.numPages) || pdfDoc.numPages <= 0) {
@@ -612,6 +725,8 @@ window.PjeParser = (function () {
         const contraminutasPorInicio = new Map();
         const contrarrazoesPorInicio = new Map();
         const idsPorPaginaInicio = {};
+        const metaTituloPorInicio = new Map();
+        const paginasFimEstimadoSet = new Set();
 
         for (let idx = 0; idx < entradasCronologicas.length; idx++) {
             const entrada = entradasCronologicas[idx];
@@ -619,6 +734,30 @@ window.PjeParser = (function () {
             const colunas = extrairColunasDaEntrada(entrada.itens, entrada.xTipo, entrada.xDocumento, entrada.xId);
             if (inicio && colunas.idPje && !idsPorPaginaInicio[inicio]) {
                 idsPorPaginaInicio[inicio] = colunas.idPje;
+            }
+
+            if (inicio && inicio >= 1 && inicio <= limiteAntesSumario) {
+                const infoTitulo = _escolherTituloLegivelEntrada(colunas);
+                const atual = metaTituloPorInicio.get(inicio);
+                if (!atual) {
+                    metaTituloPorInicio.set(inicio, {
+                        titulo: infoTitulo.titulo,
+                        tipoNorm: infoTitulo.tipoNorm,
+                        prioritario: infoTitulo.prioritario,
+                        contagem: 1
+                    });
+                } else {
+                    atual.contagem += 1;
+                    if (infoTitulo.titulo && (!atual.titulo || (!atual.prioritario && infoTitulo.prioritario))) {
+                        atual.titulo = infoTitulo.titulo;
+                        atual.tipoNorm = infoTitulo.tipoNorm;
+                        atual.prioritario = infoTitulo.prioritario;
+                    }
+                }
+                // Transparência para links seguintes quebrados (evita afirmar fim exato quando o próximo link falhou)
+                if (idx + 1 < paginasEntradas.length && !paginasEntradas[idx + 1]) {
+                    paginasFimEstimadoSet.add(inicio);
+                }
             }
 
             const classificacao = classificarEntradaSumario(entrada, entrada.xTipo, entrada.xDocumento, colunas);
@@ -757,6 +896,16 @@ window.PjeParser = (function () {
             acordao: (decisaoPrincipal && temFimValido(decisaoPrincipal)) ? decisaoPrincipal : null
         };
 
+        const titulosPorPaginaInicio = {};
+        const tiposPorPaginaInicio = {};
+        const atosMultiplosPorPagina = {};
+        metaTituloPorInicio.forEach((meta, paginaInicio) => {
+            if (meta.titulo) titulosPorPaginaInicio[paginaInicio] = meta.titulo;
+            if (meta.tipoNorm) tiposPorPaginaInicio[paginaInicio] = meta.tipoNorm;
+            if (meta.contagem > 1) atosMultiplosPorPagina[paginaInicio] = meta.contagem;
+        });
+        const paginasFimEstimado = Array.from(paginasFimEstimadoSet).sort((a, b) => a - b);
+
         return {
             parserVersion: PARSER_VERSION,
             encontrado: true,
@@ -771,7 +920,11 @@ window.PjeParser = (function () {
             recursosTrancados,
             contraminutas,
             contrarrazoes,
-            idsPorPaginaInicio
+            idsPorPaginaInicio,
+            titulosPorPaginaInicio,
+            tiposPorPaginaInicio,
+            atosMultiplosPorPagina,
+            paginasFimEstimado
         };
     }
 

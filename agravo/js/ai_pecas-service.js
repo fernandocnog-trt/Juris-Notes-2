@@ -497,8 +497,8 @@ window.JurisPecas = (function () {
     }
 
     const REGEX_ATO_PARTE_MANIFESTACAO = /\b(MANIFESTACAO|CIENCIA|CONCORDANCIA|DISCORDANCIA)\b/;
-    const REGEX_NAO_DECISAO_AI         = /\b(MANIFESTACAO|CIENCIA|CONCORDANCIA|DISCORDANCIA|CONTRAMINUTA|CONTRARRAZOES|CERTIDAO|GUIA|COMPROVANTE|PROCURACAO)\b/;
-    const REGEX_NAO_RECURSO_AI         = /\b(MANIFESTACAO|CIENCIA|CONCORDANCIA|DISCORDANCIA|CERTIDAO|GUIA|COMPROVANTE|PROCURACAO)\b/;
+    const REGEX_NAO_DECISAO_AI         = /\b(MANIFESTACAO|CIENCIA|CONCORDANCIA|DISCORDANCIA|CONTRAMINUTA|CONTRARRAZOES|CERTIDAO|INTIMACAO|NOTIFICACAO|PUBLICACAO|EXPEDIENTE|EDITAL|GUIA|COMPROVANTE|CUSTAS|DEPOSITO|PROCURACAO)\b/;
+    const REGEX_NAO_RECURSO_AI         = /\b(MANIFESTACAO|CIENCIA|CONCORDANCIA|DISCORDANCIA|CERTIDAO|INTIMACAO|NOTIFICACAO|PUBLICACAO|EXPEDIENTE|EDITAL|DESPACHO|DECISAO|SENTENCA|ACORDAO|GUIA|COMPROVANTE|CUSTAS|DEPOSITO|PROCURACAO)\b/;
     const POLOS_VALIDOS_PROCURACAO     = new Set(['autora', 're', 're2', 'agravante', 'agravado', 'exequente', 'executada']);
     const POLOS_VALIDOS_MANIFESTACAO   = new Set(['autora', 're', 're2', 'agravante', 'agravado', 'exequente', 'executada', 'juizo', 'secretaria']);
 
@@ -637,6 +637,57 @@ window.JurisPecas = (function () {
         return res('Prova Documental Genérica', 4, pLivre?.poloFlex || null, false, slugCustom, textoOriginal, null, textoOriginal);
     }
 
+    // Classificador estrito para títulos oriundos do Sumário PJe (calibrado ao rito do Agravo de Instrumento):
+    // bloqueia notificações, intimações soltas, certidões/despachos/termos administrativos genéricos e
+    // comprovantes não financeiros, mas libera provas legítimas de admissibilidade e mérito recursal do AI.
+    const REGEX_SUMARIO_TIPO_BLOQUEADO_AI = /\b(INTIMACAO|NOTIFICACAO|OFICIO|MANDADO|ALVARA|EXPEDIENTE|TERMO|ATO ORDINATORIO|EDITAL|ANEXO)\b/;
+    const REGEX_SUMARIO_PREFIXO_BLOQUEADO_AI = /^(INTIMACAO|NOTIFICACAO|OFICIO|MANDADO|ALVARA|EXPEDIENTE|TERMO|PROTOCOLO|ATO ORDINATORIO|EDITAL|DISTRIBUICAO|AUTUACAO|JUNTADA|VISTA|REMESSA|DEVOLUCAO|CONCLUSAO|CAPA DO PROCESSO|SUMARIO PJE|DOCUMENTO DIVERSO|OUTROS? DOCUMENTOS?|PETICAO(\s*\(OUTRAS\))?|MANIFESTACAO|ANEXO|CERTIDAO(?!\s+DE\s+(?:PUBLICACAO|INTIMACAO|PRAZO|TEMPESTIVIDADE))|DESPACHO(?!\s+(?:DENEGATORI|DE\s+ADMISSIBILIDADE|DE\s+INADMISSIBILIDADE))|DECISAO(?!\s+(?:DENEGATORI|DE\s+ADMISSIBILIDADE|DE\s+INADMISSIBILIDADE|MONOCRATICA|INTERLOCUTORIA|ORIGINARIA|DE\s+EMBARGOS|DOS\s+EMBARGOS))|COMPROVANTE(?!\s+(?:BANCARI|DE\s+(?:PAGAMENTO|DEPOSITO|RECOLHIMENTO|CUSTAS|PREPARO|TRANSFERENCIA|PIX|BOLETO)))|GUIA(?!\s+(?:DE\s+(?:CUSTAS|DEPOSITO|RECOLHIMENTO|PREPARO)|GRU|GFIP|DARF)))\b/;
+
+    const DOC_LABELS_SUMARIO_CONFIAVEIS_AI = new Set([
+        'Agravo de Instrumento',
+        'Contraminuta ao Agravo',
+        'Recurso Ordinário (Trancado)',
+        'Agravo de Petição (Trancado)',
+        'Despacho Denegatório (1ª Instância)',
+        'Despacho de Admissibilidade',
+        'Decisão Monocrática do Relator',
+        'Acórdão do Colegiado (TRT)',
+        'Outras Decisões Interlocutórias',
+        'Certidão de Publicação',
+        'Certidão de Intimação/Prazo',
+        'Guia de Recolhimento (Custas/GFIP)',
+        'Comprovante Bancário',
+        'Procuração / Substabelecimento'
+    ]);
+
+    /**
+     * Classifica um título extraído do Sumário PJe para uso em sugestões automáticas no módulo AI.
+     * Mantém a flag `abrirEtapaPolo` e impede falsos positivos de atos procedimentais genéricos.
+     */
+    function classificarTituloSumario(titulo, tipoColunaNorm = '') {
+        const tipoNorm = _normalizarLexico(tipoColunaNorm);
+        if (tipoNorm && REGEX_SUMARIO_TIPO_BLOQUEADO_AI.test(tipoNorm)) return null;
+
+        const norm = _normalizarLexico(titulo);
+        if (!norm || norm.length < 3) return null;
+        if (REGEX_SUMARIO_PREFIXO_BLOQUEADO_AI.test(norm)) return null;
+
+        const cl = classificarNomeLivre(titulo);
+        if (!cl) return null;
+
+        const ehDecisaoOriginaria = cl.docLabel === null && cl.fase === 3 && cl.extratorDocTipo === 'decisao_originaria';
+        const ehEmbargosPeticao = cl.docLabel === 'Prova Documental Genérica' && cl.extratorDocTipo === 'embargos_declaracao';
+        const ehContrarrazoesPrincipal = cl.docLabel === 'Prova Documental Genérica' && cl.nomeManualSugerido === 'Contrarrazões ao Recurso Principal';
+
+        if (!DOC_LABELS_SUMARIO_CONFIAVEIS_AI.has(cl.docLabel)
+            && !ehDecisaoOriginaria
+            && !ehEmbargosPeticao
+            && !ehContrarrazoesPrincipal) {
+            return null;
+        }
+        return cl;
+    }
+
     // Catálogo Declarativo de Peças Auto-Favoritáveis via Alfinete — Módulo AI (Opção A: peças-tronco sem FAB dedicado)
     const FAVORITOS_AUTO_CONFIG = Object.freeze([
         Object.freeze({ docTipo: 'decisao_originaria',           rotuloPadrao: 'Sentença / Decisão Originária',              ativo: true }),
@@ -707,6 +758,7 @@ window.JurisPecas = (function () {
         gerarDocTipoCustom,
         mapearDocTipoParaClassificacao,
         classificarNomeLivre,
+        classificarTituloSumario,
         FAVORITOS_AUTO_CONFIG,
         obterRegrasFavoritosAuto,
         obterRegraFavoritoAuto,
