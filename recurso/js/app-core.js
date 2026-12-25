@@ -3045,7 +3045,7 @@ window.PecaContextManager = (function () {
     const getParserVersion = () =>
         (window.PjeParser && Number.isInteger(window.PjeParser.PARSER_VERSION))
             ? window.PjeParser.PARSER_VERSION
-            : 6;
+            : 7;
 
     const PECAS_PRINCIPAIS = Object.freeze([
         'recursoAutora',
@@ -3124,6 +3124,21 @@ window.PecaContextManager = (function () {
     let _atosMultiplosPorPagina = {};
     let _paginasFimEstimado = [];
     let _intervalosSumario = _criarIntervalosSumarioVazios();
+    let _peticaoInicial = null;
+
+    function _sanitizarPeticaoInicial(raw) {
+        if (!raw || typeof raw !== 'object') return null;
+        const inicio = Number(raw.inicio);
+        if (!Number.isInteger(inicio) || inicio <= 0) return null;
+        const fimNum = Number(raw.fim);
+        const fim = (Number.isInteger(fimNum) && fimNum >= inicio) ? fimNum : inicio;
+        return {
+            inicio,
+            fim,
+            fimEstimado: Boolean(raw.fimEstimado),
+            ...(typeof raw.idPje === 'string' && raw.idPje.trim() ? { idPje: raw.idPje.trim().toLowerCase() } : {})
+        };
+    }
 
     // Feature flag de controle da Fase 3: ativar após validar o contrato de `origem: 'sumario_generico'`
     // no módulo consumidor externo (interaction-tools.js / popup de classificação).
@@ -3541,7 +3556,8 @@ window.PecaContextManager = (function () {
             tiposPorPaginaInicio: { ..._tiposPorPaginaInicio },
             atosMultiplosPorPagina: { ..._atosMultiplosPorPagina },
             paginasFimEstimado: _paginasFimEstimado.slice(),
-            intervalos: intervalosClone
+            intervalos: intervalosClone,
+            peticaoInicial: _peticaoInicial ? { ..._peticaoInicial } : null
         };
 
         if (_possuiCampoAgravos) {
@@ -3595,6 +3611,7 @@ window.PecaContextManager = (function () {
         _tiposPorPaginaInicio = _sanitizarMapaTexto(dados.tiposPorPaginaInicio);
         _atosMultiplosPorPagina = _sanitizarMapaContagem(dados.atosMultiplosPorPagina);
         _paginasFimEstimado = _sanitizarFronteiras(dados.paginasFimEstimado);
+        _peticaoInicial = _sanitizarPeticaoInicial(dados.peticaoInicial);
 
         _intervalos = _criarIntervalosVazios();
         if (dados.intervalos && typeof dados.intervalos === 'object') {
@@ -3605,7 +3622,7 @@ window.PecaContextManager = (function () {
 
         _encontrado = typeof dados.encontrado === 'boolean'
             ? dados.encontrado
-            : Boolean(_primeiraPaginaSumario || _fronteirasSumario.length > 0 || _decisoes.length > 0 || _contestacoes.length > 0 || _recursosOrdinarios.length > 0 || _agravosPeticao.length > 0 || _contrarrazoes.length > 0 || _embargosDeclaracao.length > 0 || _temAlgumIntervalo());
+            : Boolean(_peticaoInicial || _primeiraPaginaSumario || _fronteirasSumario.length > 0 || _decisoes.length > 0 || _contestacoes.length > 0 || _recursosOrdinarios.length > 0 || _agravosPeticao.length > 0 || _contrarrazoes.length > 0 || _embargosDeclaracao.length > 0 || _temAlgumIntervalo());
 
         _intervalosSumario = _derivarIntervalosSumarioDasListas(dados.intervalos, dados);
         _intervalosSecundariosGerais = [];
@@ -3642,6 +3659,7 @@ window.PecaContextManager = (function () {
         _atosMultiplosPorPagina = {};
         _paginasFimEstimado = [];
         _intervalosSumario = _criarIntervalosSumarioVazios();
+        _peticaoInicial = null;
         _intervalos = _criarIntervalosVazios();
         _intervalosSecundariosGerais = [];
         _intervalosFavoritos = [];
@@ -3675,6 +3693,7 @@ window.PecaContextManager = (function () {
         _atosMultiplosPorPagina = {};
         _paginasFimEstimado = [];
         _intervalosSumario = _criarIntervalosSumarioVazios();
+        _peticaoInicial = null;
         _intervalos = _criarIntervalosVazios();
         _intervalosSecundariosGerais = [];
         _intervalosFavoritos = [];
@@ -3770,6 +3789,7 @@ window.PecaContextManager = (function () {
         _atosMultiplosPorPagina = _sanitizarMapaContagem(resultado.atosMultiplosPorPagina);
         _paginasFimEstimado = _sanitizarFronteiras(resultado.paginasFimEstimado);
         _possuiCampoAgravos = true;
+        _peticaoInicial = _sanitizarPeticaoInicial(resultado.peticaoInicial);
 
         const ivRes = resultado.intervalos || {};
         _intervalosSumario = {
@@ -4571,8 +4591,35 @@ window.PecaContextManager = (function () {
         };
     }
 
+    function obterPaginaPeticaoInicial() {
+        if (_peticaoInicial && Number.isInteger(_peticaoInicial.inicio) && _peticaoInicial.inicio > 0) {
+            return _peticaoInicial.inicio;
+        }
+
+        // Fallback 1: Petição Inicial marcada manualmente em Peças Gerais
+        const pecasGerais = window.GeneralPinsManager?.obterPecasAgrupadas?.() || [];
+        const inicialGeral = pecasGerais.find(p => p && p.docTipo === 'inicial' && !p.invalida);
+        const ext = inicialGeral ? _extrairExtremosPeca(inicialGeral) : null;
+        if (ext && Number.isInteger(ext.min) && ext.min > 0) return ext.min;
+
+        // Fallback 2: Sumário v6 já carregado antes do upgrade para v7
+        const REGEX_EXCL_DOC = /\b(AUDIENCIA|ATA|EMENDA|ADITAMENTO|DESPACHO|CERTIDAO|DECISAO|SENTENCA|ACORDAO|CONTESTACAO|IMPUGNACAO|RECURSO)\b/;
+        const candidatas = [];
+        Object.entries(_titulosPorPaginaInicio).forEach(([pagStr, titulo]) => {
+            const pag = parseInt(pagStr, 10);
+            if (!Number.isInteger(pag) || pag <= 0) return;
+            const normTit = String(titulo || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+            const normTipo = String(_tiposPorPaginaInicio[pag] || '').toUpperCase();
+            const bate = (normTipo === 'PETICAO INICIAL' || /\bPETICAO\s+INICIAL\b/.test(normTit))
+                && !REGEX_EXCL_DOC.test(`${normTit} ${normTipo}`);
+            if (bate) candidatas.push(pag);
+        });
+        return candidatas.length > 0 ? Math.min(...candidatas) : null;
+    }
+
     return {
         PECAS_PRINCIPAIS,
+        obterPaginaPeticaoInicial,
         DOC_TIPO_RECURSO_PARA_ATALHO,
         isModoLegado,
         getState,
@@ -4888,7 +4935,14 @@ function _analisarSumarioPjeSeNecessario(isRetomada) {
     if (isRetomada && !PecaContextManager.precisaReanalisar(pdfHash, numPages)) {
         const resRec = PecaContextManager.reconciliarRecursosComAlfinete();
         PecaContextManager.atualizarEstadoNavegacao(PdfEngine.getCurrentPage(), true);
-        if (resRec && resRec.preenchidos.length > 0 && typeof salvarBackupAutomatico === 'function') {
+        const promessaAuto = window.ContratoManager?.tentarPreencherAjuizamentoAutomatico?.({ silencioso: true });
+        if (promessaAuto && typeof promessaAuto.then === 'function') {
+            promessaAuto.then(res => {
+                if ((res?.preenchido || (resRec && resRec.preenchidos.length > 0)) && typeof salvarBackupAutomatico === 'function') {
+                    salvarBackupAutomatico();
+                }
+            });
+        } else if (resRec && resRec.preenchidos.length > 0 && typeof salvarBackupAutomatico === 'function') {
             salvarBackupAutomatico();
         }
         return;
@@ -4918,10 +4972,11 @@ function _analisarSumarioPjeSeNecessario(isRetomada) {
         .then(async (resultado) => {
             if (!PecaContextManager.isTokenValido(token, pdfDoc)) return;
 
-            // Upgrade de schema (ex.: backup v5 -> v6): enriquece títulos/tipos SEM tocar em botões FAB limpos
+            // Upgrade de schema (ex.: backup v6 -> v7): enriquece títulos/tipos SEM tocar em botões FAB limpos
             if (isUpgradeSilencioso) {
                 if (resultado && resultado.encontrado) {
                     PecaContextManager.atualizarSumarioSilencioso(resultado, pdfHash);
+                    await window.ContratoManager?.tentarPreencherAjuizamentoAutomatico?.({ silencioso: true });
                     if (typeof salvarBackupAutomatico === 'function') {
                         await salvarBackupAutomatico();
                     }
@@ -4930,6 +4985,7 @@ function _analisarSumarioPjeSeNecessario(isRetomada) {
             }
 
             const { preenchidos, recursosSemVinculo } = PecaContextManager.aplicarResultadoSumario(resultado, pdfHash);
+            await window.ContratoManager?.tentarPreencherAjuizamentoAutomatico?.({ silencioso: isRetomada });
 
             if (window.ShortcutManager) {
                 ShortcutManager.toggleVisibility(

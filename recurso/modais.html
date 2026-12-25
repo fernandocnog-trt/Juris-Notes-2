@@ -1091,12 +1091,16 @@
 
     <!-- Stepper Fixo (Visível nas Etapas 1, 2 e 3) -->
     <div id="contrato-stepper" class="contrato-stepper" style="display: none;" role="navigation" aria-label="Etapas da confrontação">
+        <button type="button" class="contrato-step-pill" data-step="0" onclick="ContratoManager.irParaEtapa(0)" title="Voltar aos Parâmetros Oficiais">
+            <span class="step-dot">0</span> Parâmetros
+        </button>
+        <span class="contrato-step-connector" aria-hidden="true"></span>
         <button type="button" class="contrato-step-pill" data-step="1" onclick="ContratoManager.irParaEtapa(1)">
-            <span class="step-dot">1</span> Parte Autora
+            <span class="step-dot">1</span> Autora
         </button>
         <span class="contrato-step-connector" aria-hidden="true"></span>
         <button type="button" class="contrato-step-pill" data-step="2" onclick="ContratoManager.irParaEtapa(2)">
-            <span class="step-dot">2</span> Parte Ré
+            <span class="step-dot">2</span> Ré
         </button>
         <span class="contrato-step-connector" aria-hidden="true"></span>
         <button type="button" class="contrato-step-pill" data-step="3" onclick="ContratoManager.irParaEtapa(3)">
@@ -1112,34 +1116,86 @@
             <p class="popup-label" style="margin-bottom: 12px; color: #555; text-transform: none; letter-spacing: normal;">
                 Estes dados alimentarão a IA para análise de prescrição e limites da condenação.
             </p>
+
             <div class="contrato-fields-stack">
-                <div>
-                    <label class="popup-label" for="input-contrato-inicio">Data de Admissão:</label>
-                    <input type="date" id="input-contrato-inicio" class="topic-select">
+                <div class="contrato-field-row" data-contrato-field="inicio">
+                    <div class="contrato-field-label-row">
+                        <label class="popup-label" for="input-contrato-inicio">Data de Admissão:</label>
+                        <div class="contrato-field-badges">
+                            <button type="button" id="badge-field-status-inicio" class="contrato-field-status-pill" hidden onclick="ContratoManager.irParaEtapa(3)"></button>
+                            <button type="button" id="btn-quick-sync-inicio" class="btn-contrato-micro-sync" hidden onclick="ContratoManager.aplicarIncontroversoNoRascunho('inicio')"></button>
+                        </div>
+                    </div>
+                    <input type="date" id="input-contrato-inicio" class="topic-select" oninput="ContratoManager.registrarInputOficial('inicio', this.value)">
+                    <div id="confronto-inline-hint-inicio" class="contrato-field-conflict-hint" hidden></div>
                 </div>
-                <div>
-                    <label class="popup-label" for="input-contrato-fim">Data de Demissão (Término):</label>
-                    <input type="date" id="input-contrato-fim" class="topic-select">
+
+                <div class="contrato-field-row" data-contrato-field="fim">
+                    <div class="contrato-field-label-row">
+                        <label class="popup-label" for="input-contrato-fim">Data de Demissão (Término):</label>
+                        <div class="contrato-field-badges">
+                            <button type="button" id="badge-field-status-fim" class="contrato-field-status-pill" hidden onclick="ContratoManager.irParaEtapa(3)"></button>
+                            <button type="button" id="btn-quick-sync-fim" class="btn-contrato-micro-sync" hidden onclick="ContratoManager.aplicarIncontroversoNoRascunho('fim')"></button>
+                        </div>
+                    </div>
+                    <input type="date" id="input-contrato-fim" class="topic-select" oninput="ContratoManager.registrarInputOficial('fim', this.value)">
+                    <div id="confronto-inline-hint-fim" class="contrato-field-conflict-hint" hidden></div>
                     <p class="contrato-field-hint">
                         Considere a projeção do aviso prévio, inclusive indenizado (OJs 82 e 83 da SDI-1/TST).
                     </p>
                 </div>
-                <div>
-                    <label class="popup-label" for="input-contrato-ajuizamento">Data de Ajuizamento da Ação:</label>
-                    <input type="date" id="input-contrato-ajuizamento" class="topic-select">
+
+                <div class="contrato-field-row" data-contrato-field="ajuizamento">
+                    <div class="contrato-field-label-row">
+                        <label class="popup-label" for="input-contrato-ajuizamento">Data de Ajuizamento da Ação:</label>
+                        <div class="contrato-ajuizamento-tools">
+                            <button type="button" id="badge-ajuizamento-auto" class="contrato-auto-pill" hidden onclick="ContratoManager.irParaPaginaAjuizamento()" title="Abrir 1ª página da Petição Inicial no PDF para conferir protocolo"></button>
+                            <button type="button" id="btn-detectar-ajuizamento" class="btn-contrato-micro-action" onclick="ContratoManager.tentarPreencherAjuizamentoAutomatico({ forcar: true, silencioso: false })" title="Ler data da assinatura eletrônica na 1ª página da Petição Inicial">↻ Detectar da Inicial</button>
+                        </div>
+                    </div>
+                    <input type="date" id="input-contrato-ajuizamento" class="topic-select" oninput="ContratoManager.registrarInputOficial('ajuizamento', this.value)">
                     <p class="contrato-field-hint">
-                        Necessária para o cálculo da prescrição quinquenal (5 anos retroativos desta data).
+                        Indispensável para a prescrição quinquenal (com suspensão da Lei 14.010/2020 quando aplicável).
                     </p>
                 </div>
-                <div>
-                    <label class="popup-label" for="input-contrato-funcao">Função(ões):</label>
-                    <input type="text" id="input-contrato-funcao" class="topic-select" placeholder="Ex: Auxiliar de Produção; Op. de Empilhadeira (a partir de 2019)">
+
+                <div class="contrato-field-row" data-contrato-field="funcao">
+                    <div class="contrato-field-label-row">
+                        <label class="popup-label" for="input-contrato-funcao">Função(ões):</label>
+                        <div class="contrato-field-badges">
+                            <button type="button" id="badge-field-status-funcao" class="contrato-field-status-pill" hidden onclick="ContratoManager.irParaEtapa(3)"></button>
+                            <button type="button" id="btn-quick-sync-funcao" class="btn-contrato-micro-sync" hidden onclick="ContratoManager.aplicarIncontroversoNoRascunho('funcao')"></button>
+                        </div>
+                    </div>
+                    <input type="text" id="input-contrato-funcao" class="topic-select" placeholder="Ex: Auxiliar de Produção; Op. de Empilhadeira (a partir de 2019)" oninput="ContratoManager.registrarInputOficial('funcao', this.value)">
+                    <div id="confronto-inline-hint-funcao" class="contrato-field-conflict-hint" hidden></div>
                 </div>
             </div>
 
+            <!-- Resumo dinâmico de Prescrição (Bienal por contrato/unicidade + Quinquenal + Lei 14.010/2020) -->
+            <div id="contrato-prescricao-radar" class="contrato-prescricao-radar" hidden aria-live="polite"></div>
+
+            <!-- Progressive Disclosure: Contratos Sucessivos / Pedido de Unicidade -->
+            <details id="contrato-periodos-extras-details" class="contrato-extras-details">
+                <summary class="contrato-extras-summary">
+                    <span>Contratos sucessivos / Unicidade contratual</span>
+                    <span id="badge-periodos-extras-count" class="contrato-extras-count" hidden>0</span>
+                </summary>
+                <div class="contrato-extras-body">
+                    <label class="contrato-unicidade-check">
+                        <input type="checkbox" id="chk-contrato-unicidade" onchange="ContratoManager.togglePedidoUnicidade(this.checked)">
+                        <span>Há pedido de reconhecimento de unicidade contratual</span>
+                    </label>
+                    <div id="contrato-periodos-extras-list" class="contrato-extras-list"></div>
+                    <button type="button" class="btn-contrato-add-periodo" onclick="ContratoManager.adicionarPeriodoExtra()">
+                        + Adicionar contrato / período sucessivo
+                    </button>
+                </div>
+            </details>
+
             <!-- Botão Inteligente Condicional -->
             <div id="contrato-confronto-cta-wrapper" class="contrato-confronto-cta-wrapper" style="display: none;">
-                <button type="button" id="btn-verificar-controversia" class="btn-verificar-controversia" onclick="ContratoManager.irParaEtapa(1)">
+                <button type="button" id="btn-verificar-controversia" class="btn-verificar-controversia" onclick="ContratoManager.abrirFluxoConfrontoInteligente()">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"></path>
                         <path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"></path>
@@ -1154,7 +1210,7 @@
         </div>
 
         <div class="wizard-actions contrato-pane-footer">
-            <button type="button" class="chip-btn chip-cancelar" onclick="ContratoManager.fecharModal()" title="Descarta edições não salvas nos Parâmetros Oficiais (rascunho do confronto é preservado)">Cancelar</button>
+            <button type="button" class="chip-btn chip-cancelar" onclick="ContratoManager.fecharModal()" title="Descarta alterações não salvas na Etapa 0 (o rascunho do confronto é preservado)">Cancelar</button>
             <button type="button" class="chip-btn contrato-btn-primario" onclick="ContratoManager.salvar()">Salvar Parâmetros</button>
         </div>
     </div>
@@ -1187,8 +1243,13 @@
         </div>
 
         <div class="wizard-actions contrato-pane-footer contrato-step-actions">
-            <button type="button" class="chip-btn chip-cancelar" onclick="ContratoManager.irParaEtapa(0)">← Voltar aos Parâmetros</button>
-            <button type="button" class="chip-btn contrato-btn-primario" onclick="ContratoManager.irParaEtapa(2)">Avançar: Parte Ré →</button>
+            <button type="button" class="chip-btn chip-cancelar" onclick="ContratoManager.irParaEtapa(0)">← Parâmetros</button>
+            <div class="contrato-step-right-actions">
+                <button type="button" id="btn-confronto-pausar-etapa1" class="chip-btn btn-confronto-pausar" onclick="ContratoManager.pausarELerPdf(1)" title="Guarda os dados da Parte Autora e fecha para ler a defesa; ao reabrir, continuará na Parte Ré">
+                    Ler PDF
+                </button>
+                <button type="button" class="chip-btn contrato-btn-primario" onclick="ContratoManager.irParaEtapa(2)">Parte Ré →</button>
+            </div>
         </div>
     </div>
 
@@ -1269,7 +1330,12 @@
 
         <div class="wizard-actions contrato-pane-footer contrato-step-actions">
             <button type="button" class="chip-btn chip-cancelar" onclick="ContratoManager.irParaEtapa(1)">← Parte Autora</button>
-            <button type="button" class="chip-btn contrato-btn-primario" onclick="ContratoManager.irParaEtapa(3)">Analisar Controvérsia →</button>
+            <div class="contrato-step-right-actions">
+                <button type="button" id="btn-confronto-pausar-etapa2" class="chip-btn btn-confronto-pausar" onclick="ContratoManager.pausarELerPdf(2)" title="Guarda o progresso e fecha para consultar o PDF">
+                    Ler PDF
+                </button>
+                <button type="button" class="chip-btn contrato-btn-primario" onclick="ContratoManager.irParaEtapa(3)">Analisar Controvérsia →</button>
+            </div>
         </div>
     </div>
 
@@ -1284,6 +1350,13 @@
                     <span id="confronto-defesa-subtitle" style="font-size: 0.74rem; color: #64748b;">Confronto entre Inicial e Contestação</span>
                 </div>
                 <div id="confronto-summary-pills" class="confronto-summary-pills" aria-live="polite"></div>
+            </div>
+
+            <div id="confronto-batch-apply-bar" class="confronto-batch-apply-bar" hidden>
+                <span id="confronto-batch-apply-text">Há pontos incontroversos prontos para envio aos Parâmetros Oficiais.</span>
+                <button type="button" id="btn-aplicar-todos-incontroversos" class="btn-apply-all-incontr" onclick="ContratoManager.aplicarTodosIncontroversos()">
+                    ✔ Aplicar Incontroversos
+                </button>
             </div>
 
             <div id="confronto-resultado-lista" class="confronto-resultado-lista"></div>

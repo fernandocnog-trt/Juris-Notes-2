@@ -1177,25 +1177,73 @@ window.ExportManager = (function () {
             }
 
             const dadosContrato = window.ContratoManager ? window.ContratoManager.getDados() : null;
-            if (dadosContrato && (dadosContrato.inicio || dadosContrato.fim)) {
+            const periodosExtras = Array.isArray(dadosContrato?.periodosExtras)
+                ? dadosContrato.periodosExtras.filter(p => p && (p.inicio || p.fim || p.funcao))
+                : [];
+            const temDadosContrato = Boolean(
+                dadosContrato && (
+                    dadosContrato.inicio ||
+                    dadosContrato.fim ||
+                    dadosContrato.ajuizamento ||
+                    dadosContrato.funcao ||
+                    periodosExtras.length > 0
+                )
+            );
+
+            if (temDadosContrato) {
                 const formatarData = (d) => d ? d.split('-').reverse().join('/') : 'Não informado';
+                const meta = dadosContrato.camposMeta || {};
+
+                const tagEstatuto = (chave, valor) => {
+                    if (!valor) return '';
+                    const m = meta[chave];
+                    if (!m || !m.status || m.status === 'manual') return ' [informado pelo assessor]';
+                    if (m.status === 'incontroverso') return ' [incontroverso]';
+                    if (m.status === 'presuncao_inicial') return ' [presunção relativa — alegação da Inicial; conferir conjunto probatório]';
+                    if (m.status === 'auto_conferir') {
+                        return m.fonte === 'carimbo_pje'
+                            ? ' [extraída de carimbo PJe na Inicial — conferir data de protocolo]'
+                            : ' [extraída da assinatura eletrônica na Inicial — conferir data de protocolo]';
+                    }
+                    return ' [informado pelo assessor]';
+                };
+
+                const prescResumo = typeof window.ContratoManager?.avaliarPrescricao === 'function'
+                    ? window.ContratoManager.avaliarPrescricao()
+                    : null;
+
                 const instrucaoPrescricaoContrato = auditoriaAtiva
-                    ? `Use estes marcos objetivos para aferir prescrição bienal (2 anos do término) e quinquenal (5 anos retroativos do ajuizamento, somente se a data de ajuizamento foi informada). JAMAIS insira tags ou avisos prescricionais no corpo da minuta; se faltar a data de ajuizamento ou houver erro prescricional evidente, registre o alerta EXCLUSIVAMENTE na seção final "${TITULO_SECAO_AUDITORIA}".`
-                    : 'Referência fática objetiva do vínculo contratual (subordinada aos Nós de Ideia). Não insira avisos editoriais ou marcadores prescricionais no corpo da minuta.';
+                    ? `Use estes marcos respeitando estritamente o estatuto entre colchetes de cada campo (jamais afirme como "incontroverso" dado marcado como presunção relativa ou a conferir). Ao aferir prescrição bienal e quinquenal, observe a suspensão de 12/06/2020 a 30/10/2020 (141 dias — Lei 14.010/2020, Tema 46/TST) quando aplicável. JAMAIS insira avisos prescricionais no corpo da minuta; registre eventuais alertas EXCLUSIVAMENTE na seção final "${TITULO_SECAO_AUDITORIA}".`
+                    : 'Referência objetiva de parâmetros contratuais (subordinada aos Nós de Ideia e respeitando o estatuto de cada campo). Não insira avisos editoriais ou marcadores prescricionais no corpo da minuta.';
 
                 const contratoLinhas = [
                     '<parametros_contratuais>',
-                    '[MARCO PRESCRICIONAL DO CONTRATO DE TRABALHO]:',
-                    'O Assessor definiu os seguintes parâmetros incontroversos de vínculo:',
-                    `- Início do contrato: ${formatarData(dadosContrato.inicio)}`,
-                    `- Término do contrato: ${formatarData(dadosContrato.fim)}`,
-                    `- Data de ajuizamento da ação: ${formatarData(dadosContrato.ajuizamento)}`,
-                    `- Função(ões): ${_safeMD(dadosContrato.funcao || 'Não informada', ' ')}`,
-                    '',
-                    `INSTRUÇÃO: ${instrucaoPrescricaoContrato}`,
-                    '</parametros_contratuais>\n'
+                    '[PARÂMETROS CONTRATUAIS E MARCOS PRESCRICIONAIS]:',
+                    'O Assessor registrou os seguintes parâmetros do vínculo (respeite o estatuto individual de cada item):',
+                    `- ${periodosExtras.length > 0 ? '1º Vínculo — Início' : 'Início do contrato'}: ${formatarData(dadosContrato.inicio)}${tagEstatuto('inicio', dadosContrato.inicio)}`,
+                    `- ${periodosExtras.length > 0 ? '1º Vínculo — Término' : 'Término do contrato'}: ${formatarData(dadosContrato.fim)}${tagEstatuto('fim', dadosContrato.fim)}`,
+                    `- Data de ajuizamento da ação: ${formatarData(dadosContrato.ajuizamento)}${tagEstatuto('ajuizamento', dadosContrato.ajuizamento)}`,
+                    `- ${periodosExtras.length > 0 ? '1º Vínculo — Função(ões)' : 'Função(ões)'}: ${_safeMD(dadosContrato.funcao || 'Não informada', ' ')}${tagEstatuto('funcao', dadosContrato.funcao)}`
                 ];
 
+                if (periodosExtras.length > 0) {
+                    periodosExtras.forEach((ext, i) => {
+                        const num = i + 2;
+                        const funcTxt = ext.funcao ? ` | Função(ões): ${_safeMD(ext.funcao, ' ')}` : '';
+                        contratoLinhas.push(`- ${num}º Vínculo: ${formatarData(ext.inicio)} a ${formatarData(ext.fim)}${funcTxt} [informado pelo assessor]`);
+                    });
+                }
+
+                if (dadosContrato.pedidoUnicidade) {
+                    contratoLinhas.push('- Regime especial: Há PEDIDO de reconhecimento de unicidade contratual (art. 453 CLT / Súmula 156 TST). Atenção: o mero pedido não afasta a bienal de vínculo anterior; se a unicidade for rejeitada, a prescrição bienal corre autonomamente de cada rescisão.');
+                }
+
+                if (prescResumo?.incidiuPandemia) {
+                    const marcoQ = prescResumo.quinquenal ? ` (marco quinquenal auxiliar estimado: ${formatarData(prescResumo.quinquenal.marcoISO)})` : '';
+                    contratoLinhas.push(`- Nota de suspensão legal: Incide sobre o período a suspensão da Lei 14.010/2020 (12/06/2020 a 30/10/2020 — 141 dias, Tema 46/TST)${marcoQ}.`);
+                }
+
+                contratoLinhas.push('', `INSTRUÇÃO: ${instrucaoPrescricaoContrato}`, '</parametros_contratuais>\n');
                 partesDoc.push(contratoLinhas.join('\n'));
             }
 
