@@ -1781,8 +1781,7 @@ window.ContratoManager = (function () {
                     ? '⚠ Possível prescrição bienal em vínculo anterior caso a unicidade seja rejeitada (Súmula 156/TST).'
                     : '⚠ Possível prescrição bienal — verificar projeção do aviso prévio (OJ 83 SDI-1/TST) e Lei 14.010/2020.');
             }
-            btn.title = linhas.join('
-');
+            btn.title = linhas.join('\n');
         } else {
             btn.title = 'Adicionar Parâmetros do Contrato';
         }

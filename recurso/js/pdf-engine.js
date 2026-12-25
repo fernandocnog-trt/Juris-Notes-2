@@ -412,13 +412,11 @@ window.PdfEngine = (function () {
 
         // Padrão 1 (Prioridade máxima): rodapé horizontal com vírgula ou "em" (permite hífen e OAB)
         const REGEX_ASSINATURA_VIRGULA_EM =
-            /(?:Documento\s+assinado\s+eletronicamente\s+por|Assinado\s+(?:digitalmente|eletronicamente)\s+por)\s*:?\s*[^
-]{2,140}?(?:,\s*(?:em\s+)?|\s+em\s+)(\d{1,2})\/(\d{2})\/(\d{4})/i;
+            /(?:Documento\s+assinado\s+eletronicamente\s+por|Assinado\s+(?:digitalmente|eletronicamente)\s+por)\s*:?\s*[^\n]{2,140}?(?:,\s*(?:em\s+)?|\s+em\s+)(\d{1,2})\/(\d{2})\/(\d{4})/i;
 
         // Padrão 2: assinatura seguida de traço separador cercado por espaços ("Nome - 14/08/2024" ou "- Juntado em:")
         const REGEX_ASSINATURA_TRACO =
-            /(?:Documento\s+assinado\s+eletronicamente\s+por|Assinado\s+(?:digitalmente|eletronicamente)\s+por)\s*:?\s*[^
-]{2,140}?\s+[–-]\s+(?:Juntado\s+em\s*:\s*)?(\d{1,2})\/(\d{2})\/(\d{4})/i;
+            /(?:Documento\s+assinado\s+eletronicamente\s+por|Assinado\s+(?:digitalmente|eletronicamente)\s+por)\s*:?\s*[^\n]{2,140}?\s+[–-]\s+(?:Juntado\s+em\s*:\s*)?(\d{1,2})\/(\d{2})\/(\d{4})/i;
 
         // Padrão 3 (Fallback de menor confiança): carimbo PJe "DD/MM/AAAA HH:MM:SS - idPje"
         const REGEX_CARIMBO_PJE_DATA_ID =
@@ -431,8 +429,7 @@ window.PdfEngine = (function () {
             const textContent = await page.getTextContent();
             const meta = await extrairMetadadosDaPagina(pageNum, textContent);
 
-            const textoHorizontal = _extrairLinhasHorizontaisNormalizadas(textContent, viewport).join('
-');
+            const textoHorizontal = _extrairLinhasHorizontaisNormalizadas(textContent, viewport).join('\n');
             const textoCompleto = (textContent.items || []).map(i => i?.str || '').join(' ');
 
             let match = textoHorizontal.match(REGEX_ASSINATURA_VIRGULA_EM)
