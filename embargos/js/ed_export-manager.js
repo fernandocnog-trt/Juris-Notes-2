@@ -1181,25 +1181,72 @@ window.ExportManager = (function () {
                 const demissao = dadosContrato ? (dadosContrato.fim || dadosContrato.demissao || '') : '';
                 const ajuizamento = dadosContrato ? (dadosContrato.ajuizamento || '') : '';
                 const funcao = dadosContrato ? (dadosContrato.funcao || '') : '';
+                const periodosExtras = Array.isArray(dadosContrato?.periodosExtras)
+                    ? dadosContrato.periodosExtras.filter(p => p && (p.inicio || p.fim || p.funcao))
+                    : [];
 
-                if (admissao || demissao || ajuizamento || funcao) {
+                if (admissao || demissao || ajuizamento || funcao || periodosExtras.length > 0) {
                     const formatarIsoBr = (iso) => {
+                        if (!iso) return 'Não informado';
                         const arr = String(iso).split('-');
                         return arr.length === 3 ? `${arr[2]}/${arr[1]}/${arr[0]}` : iso;
                     };
+                    const meta = dadosContrato?.camposMeta || {};
+                    const tagEstatuto = (chave, valor) => {
+                        if (!valor) return '';
+                        const m = meta[chave];
+                        if (!m || !m.status || m.status === 'manual') return ' [informado pelo assessor]';
+                        if (m.status === 'incontroverso') return ' [incontroverso]';
+                        if (m.status === 'presuncao_inicial') return ' [presunção relativa — alegação da Inicial; conferir conjunto probatório]';
+                        if (m.status === 'auto_conferir') {
+                            return m.fonte === 'carimbo_pje'
+                                ? ' [extraída de carimbo PJe na Inicial — conferir data de protocolo]'
+                                : ' [extraída da assinatura eletrônica na Inicial — conferir data de protocolo]';
+                        }
+                        return ' [informado pelo assessor]';
+                    };
+
+                    const prescResumo = typeof window.ContratoManager.avaliarPrescricao === 'function'
+                        ? window.ContratoManager.avaliarPrescricao()
+                        : null;
+
+                    const temExtras = periodosExtras.length > 0;
                     const contratoLinhas = ['<contexto_fatico_vinculo_empregaticio>'];
                     if (funcao) {
-                        contratoLinhas.push(`  [Função Exercida]: ${_safeMD(funcao, ' ')}`);
+                        contratoLinhas.push(`  [${temExtras ? '1º Vínculo — Função Exercida' : 'Função Exercida'}]: ${_safeMD(funcao, ' ')}${tagEstatuto('funcao', funcao)}`);
                     }
                     if (admissao) {
-                        contratoLinhas.push(`  [Data de Admissão]: ${formatarIsoBr(admissao)}`);
+                        contratoLinhas.push(`  [${temExtras ? '1º Vínculo — Data de Admissão' : 'Data de Admissão'}]: ${formatarIsoBr(admissao)}${tagEstatuto('inicio', admissao)}`);
                     }
                     if (demissao) {
-                        contratoLinhas.push(`  [Data de Demissão]: ${formatarIsoBr(demissao)}`);
+                        contratoLinhas.push(`  [${temExtras ? '1º Vínculo — Data de Demissão' : 'Data de Demissão'}]: ${formatarIsoBr(demissao)}${tagEstatuto('fim', demissao)}`);
                     }
                     if (ajuizamento) {
-                        contratoLinhas.push(`  [Data de Ajuizamento da Ação]: ${formatarIsoBr(ajuizamento)}`);
+                        contratoLinhas.push(`  [Data de Ajuizamento da Ação]: ${formatarIsoBr(ajuizamento)}${tagEstatuto('ajuizamento', ajuizamento)}`);
                     }
+
+                    if (temExtras) {
+                        periodosExtras.forEach((ext, i) => {
+                            const num = i + 2;
+                            const funcTxt = ext.funcao ? ` | Função(ões): ${_safeMD(ext.funcao, ' ')}` : '';
+                            contratoLinhas.push(`  [${num}º Vínculo]: ${formatarIsoBr(ext.inicio)} a ${formatarIsoBr(ext.fim)}${funcTxt} [informado pelo assessor]`);
+                        });
+                    }
+
+                    if (dadosContrato.pedidoUnicidade) {
+                        contratoLinhas.push('  [Regime Especial]: Há PEDIDO de reconhecimento de unicidade contratual (art. 453 CLT / Súmula 156 TST). Atenção: o mero pedido não afasta a bienal de vínculo anterior; se a unicidade for rejeitada, a prescrição bienal corre autonomamente de cada rescisão.');
+                    }
+
+                    if (prescResumo?.incidiuPandemia) {
+                        const marcoQ = prescResumo.quinquenal ? ` (marco quinquenal auxiliar estimado: ${formatarIsoBr(prescResumo.quinquenal.marcoISO)})` : '';
+                        contratoLinhas.push(`  [Nota de Suspensão Legal]: Incide sobre o período a suspensão da Lei 14.010/2020 (12/06/2020 a 30/10/2020 — 141 dias, Tema 46/TST)${marcoQ}.`);
+                    }
+
+                    const instrucaoContratoED = auditoriaAtiva
+                        ? `Referência fática auxiliar subordinada aos Nós de Ideia e limitada estritamente ao vício embargado (ex.: conferência de erro material de datas ou omissão/contradição sobre prescrição/unicidade efetivamente devolvida nos EDs). Respeite estritamente o estatuto entre colchetes de cada item (jamais afirme como "incontroverso" dado marcado como presunção relativa ou a conferir). É VEDADO reexaminar mérito não embargado ou suscitar prescrição de ofício fora do escopo dos EDs. Quando a prescrição integrar o vício embargado, observe a suspensão de 12/06/2020 a 30/10/2020 (141 dias — Lei 14.010/2020, Tema 46/TST). JAMAIS insira avisos inline no corpo da minuta; registre eventuais alertas EXCLUSIVAMENTE na seção final "${TITULO_SECAO_AUDITORIA}".`
+                        : 'Referência fática auxiliar do vínculo (subordinada aos Nós de Ideia, respeitando o estatuto de cada campo e restrita ao vício embargado; vedado rejulgamento de mérito). Não insira avisos editoriais ou marcadores prescricionais no corpo da minuta.';
+
+                    contratoLinhas.push(`  [INSTRUÇÃO]: ${instrucaoContratoED}`);
                     contratoLinhas.push('</contexto_fatico_vinculo_empregaticio>\n');
                     partesDoc.push(contratoLinhas.join('\n'));
                 }

@@ -1,22 +1,31 @@
 /* ================================================
-   ed_contrato-manager.js — v2.2 (Módulo ED)
-   Gerenciador de Parâmetros Contratuais Globais +
-   Confrontação Inteligente de Controvérsia (Apoio)
+   ed_contrato-manager.js — v2.5.0 (Módulo ED)
+   Parâmetros Contratuais Globais (v2) + Confrontação Inteligente
+   + Ajuizamento Automático + Prescrição (Lei 14.010/2020 — Tema 46/TST)
 
    SEPARAÇÃO ESTRITA DE RESPONSABILIDADES:
-   - _dados.periodos[0] (getDados/setDados):
-     ÚNICO estado consumido pelo ed_export-manager.js (IA).
+   - _dados (getDados/setDados):
+     ÚNICO estado consumido pelo ed_export-manager.js (IA), com metadados
+     de estatuto por campo (camposMeta), períodos extras e unicidade.
+   - _draftOficial:
+     Cópia transacional da Etapa 0 enquanto o modal está aberto
+     (garante atomicidade do botão "Cancelar").
    - _confronto (getConfronto/setConfronto):
-     Estado de conferência salvo em metadata.contratoConfronto.
+     Estado privado de conferência salvo em metadata.contratoConfronto.
      Jamais vaza para a exportação externa.
-   - Preferência da chave "Confrontar":
-     Persistida em localStorage (escopo de UI do usuário).
    ================================================ */
 window.ContratoManager = (function () {
     'use strict';
 
     const STORAGE_KEY_UI = 'juris_contrato_confronto_ui';
     const DEBOUNCE_BACKUP_MS = 450;
+
+    // Suspensão legal da prescrição trabalhista: Lei 14.010/2020 (Tema 46/TST)
+    // Período: 12/06/2020 a 30/10/2020 (141 dias corridos, extremos inclusos)
+    const MS_POR_DIA = 86400000;
+    const INICIO_SUSPENSAO_PANDEMIA_UTC = Date.UTC(2020, 5, 12);
+    const FIM_SUSPENSAO_PANDEMIA_UTC = Date.UTC(2020, 9, 30);
+    const DIAS_SUSPENSAO_PANDEMIA = 141;
 
     // Configuração declarativa dos campos confrontáveis
     const CAMPOS_CONFRONTO = Object.freeze([
@@ -25,39 +34,80 @@ window.ContratoManager = (function () {
         { chave: 'funcao', rotulo: 'Função(ões)',      tipo: 'text' }
     ]);
 
-    // Estado oficial do vínculo (ÚNICO estado lido pelo ed_export-manager.js)
-    let _dados = {
-        periodos: [
-            { inicio: '', fim: '', ajuizamento: '', funcao: '' }
-        ]
-    };
-
-    // Estado versionado da ferramenta de apoio (Confrontação)
-    let _confronto = _criarEstadoConfrontoVazio();
-    let _etapaAtual = 0; // 0: Parâmetros | 1: Autora | 2: Ré | 3: Diagnóstico
-    let _confrontoSujo = false;
-    let _debounceTimer = null;
-    let _limparConfirmTimer = null;
-    let _delegacaoDiagnosticoVinculada = false;
+    function _criarEstadoOficialVazio() {
+        return {
+            v: 2,
+            periodos: [{ inicio: '', fim: '', ajuizamento: '', funcao: '' }],
+            pedidoUnicidade: false,
+            camposMeta: {
+                inicio: null,
+                fim: null,
+                funcao: null,
+                ajuizamento: null
+            }
+        };
+    }
 
     function _criarEstadoConfrontoVazio() {
         return {
-            v: 1,
+            v: 2,
             defesa: 'contesta', // 'contesta' | 'nega_vinculo' | 'revelia'
             autora:       { inicio: '', fim: '', funcao: '' },
             re:           { inicio: '', fim: '', funcao: '' },
             posturaRe:    { inicio: '', fim: '', funcao: '' }, // '' | 'confirma' | 'diverge' | 'silente'
-            ajusteManual: { inicio: null, fim: null, funcao: null } // null | 'incontroverso' | 'controvertido'
+            ajusteManual: { inicio: null, fim: null, funcao: null }, // null | 'incontroverso' | 'controvertido'
+            etapaPausada: null // null | 2
         };
     }
 
+    function _clonarDadosOficiais(src) {
+        const base = _criarEstadoOficialVazio();
+        if (!src || typeof src !== 'object') return base;
+        const periodos = Array.isArray(src.periodos) && src.periodos.length > 0
+            ? src.periodos.map((p, idx) => idx === 0
+                ? { inicio: p.inicio || '', fim: p.fim || '', ajuizamento: p.ajuizamento || '', funcao: p.funcao || '' }
+                : { inicio: p.inicio || '', fim: p.fim || '', funcao: p.funcao || '' })
+            : base.periodos;
+
+        const metaSrc = src.camposMeta || {};
+        return {
+            v: 2,
+            periodos,
+            pedidoUnicidade: Boolean(src.pedidoUnicidade),
+            camposMeta: {
+                inicio:      metaSrc.inicio      ? { ...metaSrc.inicio }      : null,
+                fim:         metaSrc.fim         ? { ...metaSrc.fim }         : null,
+                funcao:      metaSrc.funcao      ? { ...metaSrc.funcao }      : null,
+                ajuizamento: metaSrc.ajuizamento ? { ...metaSrc.ajuizamento } : null
+            }
+        };
+    }
+
+    // Estado oficial do vínculo (ÚNICO estado lido pelo ed_export-manager.js)
+    let _dados = _criarEstadoOficialVazio();
+    let _draftOficial = null; // Working copy transacional da Etapa 0 enquanto o modal está aberto
+    let _confronto = _criarEstadoConfrontoVazio();
+    let _etapaAtual = 0; // 0: Parâmetros | 1: Autora | 2: Ré | 3: Diagnóstico
+    let _modalAberto = false;
+    let _ajuizamentoEditadoNoModal = false;
+    let _autoAjuizamentoSeq = 0;
+    let _confrontoSujo = false;
+    let _debounceTimer = null;
+    let _limparConfirmTimer = null;
+    let _delegacaoDiagnosticoVinculada = false;
+    let _delegacaoExtrasVinculada = false;
+
     /* ── Utilitários Privados ────────────────────────── */
 
-    function _periodoAtivo() {
-        if (!_dados.periodos || _dados.periodos.length === 0) {
-            _dados.periodos = [{ inicio: '', fim: '', ajuizamento: '', funcao: '' }];
+    function _alvoOficialEdicao() {
+        return _draftOficial || _dados;
+    }
+
+    function _periodoPrincipal(obj = _dados) {
+        if (!obj.periodos || obj.periodos.length === 0) {
+            obj.periodos = [{ inicio: '', fim: '', ajuizamento: '', funcao: '' }];
         }
-        return _dados.periodos[0];
+        return obj.periodos[0];
     }
 
     function _isModoConfrontoHabilitadoUI() {
@@ -210,14 +260,138 @@ window.ContratoManager = (function () {
         return { anos, meses, dias, totalDias, texto: partes.join(', ') };
     }
 
-    function _avaliarRiscoBienal() {
-        const p = _periodoAtivo();
-        if (!p.fim || !p.ajuizamento) return null;
-        const dataFim = new Date(p.fim + 'T00:00:00');
-        const dataAjuizamento = new Date(p.ajuizamento + 'T00:00:00');
-        const doisAnosDepois = new Date(dataFim);
-        doisAnosDepois.setFullYear(doisAnosDepois.getFullYear() + 2);
-        return dataAjuizamento > doisAnosDepois;
+    /* ── Aritmética de Calendário UTC & Motor Prescricional (Tema 46/TST) ── */
+
+    function _isoParaUTC(iso) {
+        if (!iso || typeof iso !== 'string') return null;
+        const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if (!m) return null;
+        const a = parseInt(m[1], 10);
+        const mes = parseInt(m[2], 10);
+        const d = parseInt(m[3], 10);
+        const ms = Date.UTC(a, mes - 1, d);
+        const dt = new Date(ms);
+        if (dt.getUTCFullYear() !== a || dt.getUTCMonth() !== (mes - 1) || dt.getUTCDate() !== d) return null;
+        return ms;
+    }
+
+    function _utcParaISO(utcMs) {
+        const dt = new Date(utcMs);
+        const a = dt.getUTCFullYear();
+        const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+        const d = String(dt.getUTCDate()).padStart(2, '0');
+        return `${a}-${m}-${d}`;
+    }
+
+    function _somarAnosUTC(iso, deltaAnos) {
+        const ms = _isoParaUTC(iso);
+        if (ms === null) return null;
+        const dt = new Date(ms);
+        const anoAlvo = dt.getUTCFullYear() + deltaAnos;
+        const mes = dt.getUTCMonth();
+        const dia = dt.getUTCDate();
+        const ultimoDiaMes = new Date(Date.UTC(anoAlvo, mes + 1, 0)).getUTCDate();
+        return Date.UTC(anoAlvo, mes, Math.min(dia, ultimoDiaMes));
+    }
+
+    function _avaliarBienalContrato(fimISO, ajuizamentoISO) {
+        const fimMs = _isoParaUTC(fimISO);
+        const ajuizMs = _isoParaUTC(ajuizamentoISO);
+        if (fimMs === null || ajuizMs === null) return null;
+
+        const limiteBaseMs = _somarAnosUTC(fimISO, 2);
+        let limiteEfetivoMs = limiteBaseMs;
+        let incidiuPandemia = false;
+
+        if (fimMs < INICIO_SUSPENSAO_PANDEMIA_UTC && limiteBaseMs >= INICIO_SUSPENSAO_PANDEMIA_UTC) {
+            limiteEfetivoMs = limiteBaseMs + (DIAS_SUSPENSAO_PANDEMIA * MS_POR_DIA);
+            incidiuPandemia = true;
+        } else if (fimMs >= INICIO_SUSPENSAO_PANDEMIA_UTC && fimMs <= FIM_SUSPENSAO_PANDEMIA_UTC) {
+            // Prazo bienal inicia curso somente após 30/10/2020 (31/10/2020 -> limite 31/10/2022)
+            limiteEfetivoMs = Date.UTC(2022, 9, 31);
+            incidiuPandemia = true;
+        }
+
+        const diasExcedentes = Math.round((ajuizMs - limiteEfetivoMs) / MS_POR_DIA);
+        const risco = diasExcedentes > 0;
+        const zonaAvisoPrevio = risco && diasExcedentes <= 93;
+
+        return {
+            risco,
+            diasExcedentes,
+            zonaAvisoPrevio,
+            incidiuPandemia,
+            limiteISO: _utcParaISO(limiteEfetivoMs)
+        };
+    }
+
+    function _calcularMarcoQuinquenal(ajuizamentoISO) {
+        const ajuizMs = _isoParaUTC(ajuizamentoISO);
+        if (ajuizMs === null) return null;
+
+        const marcoBaseMs = _somarAnosUTC(ajuizamentoISO, -5);
+        let marcoEfetivoMs = marcoBaseMs;
+        let incidiuPandemia = false;
+
+        if (ajuizMs >= INICIO_SUSPENSAO_PANDEMIA_UTC && ajuizMs <= FIM_SUSPENSAO_PANDEMIA_UTC) {
+            marcoEfetivoMs = Date.UTC(2015, 5, 12);
+            incidiuPandemia = true;
+        } else if (ajuizMs > FIM_SUSPENSAO_PANDEMIA_UTC && marcoBaseMs <= FIM_SUSPENSAO_PANDEMIA_UTC) {
+            marcoEfetivoMs = marcoBaseMs - (DIAS_SUSPENSAO_PANDEMIA * MS_POR_DIA);
+            incidiuPandemia = true;
+        }
+
+        return {
+            marcoISO: _utcParaISO(marcoEfetivoMs),
+            incidiuPandemia
+        };
+    }
+
+    /**
+     * Avalia prescrição bienal por contrato (sem unicidade) e, se houver pedido de unicidade,
+     * avalia também o cenário unificado (último término), jamais escondendo bienal de vínculo anterior.
+     */
+    function _avaliarPrescricaoCompleta(fonteDados = _dados) {
+        const p0 = _periodoPrincipal(fonteDados);
+        const ajuizamento = (p0.ajuizamento || '').trim();
+        const quinquenal = _calcularMarcoQuinquenal(ajuizamento);
+
+        const contratosAvaliados = (fonteDados.periodos || [])
+            .map((per, idx) => {
+                const bienal = per.fim && ajuizamento ? _avaliarBienalContrato(per.fim, ajuizamento) : null;
+                return { indice: idx + 1, inicio: per.inicio || '', fim: per.fim || '', bienal };
+            })
+            .filter(c => c.bienal !== null);
+
+        const contratosComRisco = contratosAvaliados.filter(c => c.bienal.risco);
+        let cenarioUnicidadeReconhecida = null;
+
+        if (fonteDados.pedidoUnicidade && (fonteDados.periodos || []).length > 1 && ajuizamento) {
+            const finsOrdenados = fonteDados.periodos.map(x => x.fim).filter(Boolean).sort();
+            const ultimoFim = finsOrdenados[finsOrdenados.length - 1] || null;
+            if (ultimoFim) {
+                cenarioUnicidadeReconhecida = {
+                    ultimoFim,
+                    bienal: _avaliarBienalContrato(ultimoFim, ajuizamento)
+                };
+            }
+        }
+
+        const incidiuPandemia = Boolean(
+            quinquenal?.incidiuPandemia ||
+            contratosAvaliados.some(c => c.bienal.incidiuPandemia) ||
+            cenarioUnicidadeReconhecida?.bienal?.incidiuPandemia
+        );
+
+        return {
+            ajuizamento,
+            quinquenal,
+            contratosAvaliados,
+            contratosComRisco,
+            cenarioUnicidadeReconhecida,
+            temAlgumRiscoBienal: contratosComRisco.length > 0,
+            incidiuPandemia
+        };
     }
 
     function _confrontoPossuiDados() {
@@ -445,7 +619,7 @@ window.ContratoManager = (function () {
      */
     function _detectarDivergenciaComOficial(campoConfig, analise) {
         if (analise.status !== 'incontroverso' || !analise.valorIncontroverso) return null;
-        const valorOficial = (_periodoAtivo()[campoConfig.chave] || '').trim();
+        const valorOficial = (_periodoPrincipal(_dados)[campoConfig.chave] || '').trim();
         if (!valorOficial) return null;
 
         if (campoConfig.tipo === 'date') {
@@ -547,12 +721,595 @@ window.ContratoManager = (function () {
         _sincronizarEtapa2UI();
     }
 
+    /* ── Utilitários de Fluxo e Feedback de Persistência ── */
+
+    function _autoraPossuiDados() {
+        return CAMPOS_CONFRONTO.some(({ chave }) => Boolean((_confronto.autora[chave] || '').trim()));
+    }
+
+    function _rePossuiPendencia() {
+        if (_confronto.defesa !== 'contesta') return false;
+        return CAMPOS_CONFRONTO.some(({ chave }) => {
+            if (!(_confronto.autora[chave] || '').trim()) return false;
+            const temRe = Boolean((_confronto.re[chave] || '').trim());
+            const postura = _confronto.posturaRe[chave] || '';
+            return !temRe && postura !== 'confirma' && postura !== 'silente';
+        });
+    }
+
+    function _resolverEtapaConfrontoIdeal() {
+        if (_confronto.etapaPausada === 2) return 2;
+        if (_autoraPossuiDados() && _rePossuiPendencia()) return 2;
+        if (_autoraPossuiDados() && !_rePossuiPendencia()) return 3;
+        return 1;
+    }
+
+    function _obterPaginaContestacao() {
+        // No ED não há botão FAB dedicado para Contestação; consulta Sumário (_contestacoes) + Peças Gerais
+        const pag = window.PecaContextManager?.obterPaginaContestacao?.();
+        return (Number.isInteger(pag) && pag > 0) ? pag : null;
+    }
+
+    function _valorOficialEquivalente(campoConfig, valorCandidato, fonteDados = _alvoOficialEdicao()) {
+        if (!valorCandidato) return false;
+        const atual = (_periodoPrincipal(fonteDados)[campoConfig.chave] || '').trim();
+        if (!atual) return false;
+        return _valoresEfetivamenteEquivalentes(campoConfig, atual, valorCandidato);
+    }
+
+    function _notificarPersistencia(msgComBackup, msgSemBackup, tipo = 'sucesso') {
+        if (typeof exibirToast !== 'function') return;
+        const ativo = Boolean(window.BackupManager?.isAtivo?.());
+        exibirToast(ativo ? msgComBackup : msgSemBackup, tipo);
+    }
+
+    function _atualizarBotaoPausaEtapa1() {
+        const btnPausa1 = document.getElementById('btn-confronto-pausar-etapa1');
+        if (!btnPausa1) return;
+        const pagCont = _obterPaginaContestacao();
+        if (pagCont && window.PdfEngine?.getPdfDoc?.()) {
+            const fl = window.PdfEngine.getDisplayLabel?.(pagCont) || pagCont;
+            btnPausa1.textContent = `Ir p/ Defesa (fl. ${fl})`;
+        } else {
+            btnPausa1.textContent = 'Ler PDF';
+        }
+    }
+
+    /* ── Destaques Fiéis na Etapa 0 + Radar Prescricional ── */
+
+    function _renderizarRadarPrescricao(fonteDados = _alvoOficialEdicao()) {
+        const box = document.getElementById('contrato-prescricao-radar');
+        if (!box) return;
+
+        const info = _avaliarPrescricaoCompleta(fonteDados);
+        if (!info.quinquenal && info.contratosAvaliados.length === 0) {
+            box.hidden = true;
+            box.innerHTML = '';
+            return;
+        }
+
+        const linhas = [];
+        if (info.quinquenal) {
+            const notaPand = info.quinquenal.incidiuPandemia ? ' (com +141 dias da Lei 14.010/2020 — Tema 46/TST)' : '';
+            linhas.push(`<div class="contrato-prescricao-line"><span>📅 <strong>Marco quinquenal estimado:</strong> ${_formatarDataBR(info.quinquenal.marcoISO)}${notaPand}</span></div>`);
+        }
+
+        if (info.cenarioUnicidadeReconhecida) {
+            const rec = info.cenarioUnicidadeReconhecida.bienal;
+            const statusRec = rec.risco
+                ? `⚠ Risco bienal mesmo com unicidade (último término ${_formatarDataBR(info.cenarioUnicidadeReconhecida.ultimoFim)})`
+                : `✔ Se unicidade reconhecida: sem bienal (último término ${_formatarDataBR(info.cenarioUnicidadeReconhecida.ultimoFim)})`;
+            linhas.push(`<div class="contrato-prescricao-line"><span>${statusRec}</span></div>`);
+
+            if (info.contratosComRisco.length > 0) {
+                const nums = info.contratosComRisco.map(c => `${c.indice}º vínculo (${_formatarDataBR(c.fim)})`).join(', ');
+                linhas.push(`<div class="contrato-prescricao-line"><span>⚠ <strong>Se unicidade rejeitada:</strong> possível bienal em ${nums}.</span></div>`);
+            }
+        } else if (info.contratosComRisco.length > 0) {
+            info.contratosComRisco.forEach(c => {
+                const prefixo = fonteDados.periodos.length > 1 ? `${c.indice}º vínculo: ` : '';
+                const avisoProj = c.bienal.zonaAvisoPrevio ? ' — conferir projeção do aviso prévio (OJ 83 SDI-1/TST)' : '';
+                linhas.push(`<div class="contrato-prescricao-line"><span>⚠ <strong>${prefixo}Possível prescrição bienal</strong> (limite ${_formatarDataBR(c.bienal.limiteISO)}${avisoProj}).</span></div>`);
+            });
+        } else if (info.contratosAvaliados.length > 0) {
+            const notaPand = info.contratosAvaliados.some(c => c.bienal.incidiuPandemia)
+                ? ' (considerando suspensão da Lei 14.010/2020)'
+                : '';
+            linhas.push(`<div class="contrato-prescricao-line"><span>✔ <strong>Bienal:</strong> ajuizamento dentro do biênio${notaPand}.</span></div>`);
+        }
+
+        if (info.incidiuPandemia) {
+            linhas.push('<div class="contrato-prescricao-note">ℹ️ Referência auxiliar sujeita a conferência (aviso prévio projetado, causas interruptivas e suspensão de 12/06/2020 a 30/10/2020 — Tema 46/TST).</div>');
+        }
+
+        box.innerHTML = linhas.join('');
+        box.classList.toggle('has-risk', info.temAlgumRiscoBienal);
+        box.classList.toggle('has-pandemic-note', info.incidiuPandemia);
+        box.hidden = false;
+    }
+
+    function _atualizarDestaquesEtapa0() {
+        const fonte = _alvoOficialEdicao();
+        const p0 = _periodoPrincipal(fonte);
+        const exibir = _isModoConfrontoHabilitadoUI() && _confrontoPossuiDados();
+        const statusClasses = [
+            'is-status-controvertido', 'is-status-incontroverso',
+            'is-status-pronto-aplicar', 'is-status-divergente-oficial',
+            'is-status-presuncao', 'is-status-pendente'
+        ];
+
+        let qtdControvertidos = 0;
+        let qtdIncontroversos = 0;
+
+        CAMPOS_CONFRONTO.forEach(campo => {
+            const row = document.querySelector(`.contrato-field-row[data-contrato-field="${campo.chave}"]`);
+            const pill = document.getElementById(`badge-field-status-${campo.chave}`);
+            const btnSync = document.getElementById(`btn-quick-sync-${campo.chave}`);
+            const hint = document.getElementById(`confronto-inline-hint-${campo.chave}`);
+            if (!row) return;
+
+            row.classList.remove(...statusClasses);
+            if (btnSync) btnSync.hidden = true;
+
+            if (!exibir) {
+                if (pill) pill.hidden = true;
+                if (hint) { hint.hidden = true; hint.textContent = ''; }
+                return;
+            }
+
+            const analise = _analisarCampo(campo);
+            const valorOficial = (p0[campo.chave] || '').trim();
+            if (analise.status === 'controvertido') qtdControvertidos++;
+            if (analise.status === 'incontroverso') qtdIncontroversos++;
+
+            if (analise.status === 'incontroverso' && analise.valorIncontroverso) {
+                const coincide = _valorOficialEquivalente(campo, analise.valorIncontroverso, fonte);
+                const valFmt = campo.tipo === 'date' ? _formatarDataBR(analise.valorIncontroverso) : analise.valorIncontroverso;
+
+                if (coincide) {
+                    row.classList.add('is-status-incontroverso');
+                    if (pill) { pill.hidden = false; pill.textContent = '✔ Incontroverso'; }
+                    if (hint) { hint.hidden = true; hint.textContent = ''; }
+                } else if (!valorOficial) {
+                    row.classList.add('is-status-pronto-aplicar');
+                    if (pill) { pill.hidden = false; pill.textContent = 'Incontroverso (não aplicado)'; }
+                    if (btnSync) { btnSync.hidden = false; btnSync.textContent = '✔ Aplicar'; btnSync.title = `Preencher com ${valFmt}`; }
+                    if (hint) { hint.hidden = true; hint.textContent = ''; }
+                } else {
+                    row.classList.add('is-status-divergente-oficial');
+                    if (pill) { pill.hidden = false; pill.textContent = '⚠ Diverge do confronto'; }
+                    if (btnSync) { btnSync.hidden = false; btnSync.textContent = '↻ Sincronizar'; btnSync.title = `Atualizar para ${valFmt}`; }
+                    if (hint) { hint.textContent = `Valor incontroverso no confronto: ${valFmt}`; hint.hidden = false; }
+                }
+            } else if (analise.status === 'incontroverso') {
+                const vA = (_confronto.autora[campo.chave] || '').trim();
+                const vR = (_confronto.re[campo.chave] || '').trim();
+                const alinhado = _valorOficialEquivalente(campo, vA, fonte) || _valorOficialEquivalente(campo, vR, fonte);
+                row.classList.add(alinhado ? 'is-status-incontroverso' : 'is-status-divergente-oficial');
+                if (pill) { pill.hidden = false; pill.textContent = alinhado ? '✔ Incontroverso (Manual)' : '⚠ Conferir no Diagnóstico'; }
+                if (hint) { hint.hidden = true; hint.textContent = ''; }
+            } else if (analise.status === 'controvertido') {
+                row.classList.add('is-status-controvertido');
+                if (pill) { pill.hidden = false; pill.textContent = `⚡ ${analise.tag}`; }
+                if (hint) {
+                    const vA = (_confronto.autora[campo.chave] || '').trim();
+                    const vR = (_confronto.re[campo.chave] || '').trim();
+                    const fA = vA ? (campo.tipo === 'date' ? _formatarDataBR(vA) : vA) : 'não inf.';
+                    const fR = _confronto.defesa === 'nega_vinculo'
+                        ? 'nega vínculo'
+                        : (vR ? (campo.tipo === 'date' ? _formatarDataBR(vR) : vR) : 'não inf.');
+                    hint.textContent = `Confronto — Inicial: ${fA} × Defesa: ${fR}`;
+                    hint.hidden = false;
+                }
+            } else if (analise.status === 'presuncao') {
+                row.classList.add('is-status-presuncao');
+                if (pill) { pill.hidden = false; pill.textContent = `◐ ${analise.tag}`; }
+                if (hint) { hint.hidden = true; hint.textContent = ''; }
+            } else {
+                row.classList.add('is-status-pendente');
+                if (pill) { pill.hidden = false; pill.textContent = `— ${analise.tag}`; }
+                if (hint) { hint.hidden = true; hint.textContent = ''; }
+            }
+        });
+
+        const ctaLabel = document.getElementById('btn-verificar-controversia-label');
+        if (ctaLabel) {
+            if (!_confrontoPossuiDados()) {
+                ctaLabel.textContent = 'Verificar Controvérsia dos Dados';
+            } else if (_autoraPossuiDados() && _rePossuiPendencia()) {
+                ctaLabel.textContent = 'Continuar Confronto: Preencher Parte Ré →';
+            } else {
+                const resumo = [];
+                if (qtdControvertidos > 0) resumo.push(`${qtdControvertidos} controv.`);
+                if (qtdIncontroversos > 0) resumo.push(`${qtdIncontroversos} incontrov.`);
+                ctaLabel.textContent = resumo.length > 0
+                    ? `Ver Diagnóstico (${resumo.join(' · ')})`
+                    : 'Abrir Diagnóstico de Controvérsia';
+            }
+        }
+
+        _atualizarBotaoPausaEtapa1();
+        _renderizarRadarPrescricao(fonte);
+    }
+
+    function _atualizarBadgeAjuizamento(fonteDados = _alvoOficialEdicao()) {
+        const badge = document.getElementById('badge-ajuizamento-auto');
+        if (!badge) return;
+        const meta = fonteDados.camposMeta?.ajuizamento;
+        const temData = Boolean((_periodoPrincipal(fonteDados).ajuizamento || '').trim());
+
+        if (temData && meta && meta.status === 'auto_conferir') {
+            const flStr = meta.flsLabel || meta.paginaFisica || '?';
+            const prefixo = meta.fonte === 'carimbo_pje' ? '✨ Carimbo PJe' : '✨ Assinatura Inicial';
+            badge.textContent = `${prefixo} (fl. ${flStr}) — conferir`;
+            badge.hidden = false;
+        } else {
+            badge.hidden = true;
+        }
+    }
+
+    /* ── Edição em Rascunho Transacional na Etapa 0 ── */
+
+    function registrarInputOficial(chave, valor) {
+        const alvo = _alvoOficialEdicao();
+        const p0 = _periodoPrincipal(alvo);
+        p0[chave] = valor;
+
+        if (chave === 'ajuizamento') {
+            _ajuizamentoEditadoNoModal = true;
+            alvo.camposMeta.ajuizamento = valor.trim()
+                ? { status: 'manual', origem: 'manual', paginaFisica: null, flsLabel: null, fonte: null }
+                : null;
+            _atualizarBadgeAjuizamento(alvo);
+        } else if (alvo.camposMeta[chave]) {
+            alvo.camposMeta[chave] = valor.trim() ? { status: 'manual', origem: 'manual' } : null;
+        }
+
+        _atualizarDestaquesEtapa0();
+    }
+
+    function aplicarIncontroversoNoRascunho(chave) {
+        const campo = CAMPOS_CONFRONTO.find(c => c.chave === chave);
+        if (!campo) return;
+        const analise = _analisarCampo(campo);
+        if (analise.status !== 'incontroverso' || !analise.valorIncontroverso) return;
+
+        const alvo = _alvoOficialEdicao();
+        _periodoPrincipal(alvo)[chave] = analise.valorIncontroverso;
+        alvo.camposMeta[chave] = { status: 'incontroverso', origem: 'confronto_incontroverso' };
+
+        const input = document.getElementById(`input-contrato-${chave}`);
+        if (input) input.value = analise.valorIncontroverso;
+
+        _atualizarDestaquesEtapa0();
+    }
+
+    /* ── Detecção Automática de Ajuizamento (Blindada contra Race e Sobrescrita) ── */
+
+    async function tentarPreencherAjuizamentoAutomatico(opcoes = {}) {
+        const { forcar = false, silencioso = false } = opcoes;
+        const pdfDocRef = window.PdfEngine?.getPdfDoc?.() || null;
+
+        if (!pdfDocRef) {
+            if (!silencioso && typeof exibirToast === 'function') {
+                exibirToast('Carregue um PDF para detectar a data de ajuizamento.', 'aviso');
+            }
+            return { preenchido: false, motivo: 'sem_pdf' };
+        }
+
+        const inputDom = document.getElementById('input-contrato-ajuizamento');
+        const temValorAtual = Boolean(
+            (_periodoPrincipal(_dados).ajuizamento || '').trim() ||
+            (_draftOficial && (_periodoPrincipal(_draftOficial).ajuizamento || '').trim()) ||
+            (_modalAberto && inputDom && inputDom.value.trim()) ||
+            (_modalAberto && _ajuizamentoEditadoNoModal)
+        );
+        if (!forcar && temValorAtual) {
+            return { preenchido: false, motivo: 'ja_preenchido' };
+        }
+
+        const pagInicial = window.PecaContextManager?.obterPaginaPeticaoInicial?.() || null;
+        if (!pagInicial) {
+            if (!silencioso && typeof exibirToast === 'function') {
+                exibirToast('Petição Inicial não localizada no Sumário PJe. Informe manualmente ou marque a Inicial no Alfinete.', 'aviso');
+            }
+            return { preenchido: false, motivo: 'inicial_nao_encontrada' };
+        }
+
+        const seq = ++_autoAjuizamentoSeq;
+        const info = await window.PdfEngine.extrairDataAssinaturaPagina?.(pagInicial);
+
+        // Barreira 1: Proteção contra encerramento/troca de processo durante o await
+        if (seq !== _autoAjuizamentoSeq || window.PdfEngine?.getPdfDoc?.() !== pdfDocRef) {
+            return { preenchido: false, motivo: 'sessao_alterada' };
+        }
+
+        if (!info || !info.dataISO) {
+            if (!silencioso && typeof exibirToast === 'function') {
+                exibirToast(`Data de assinatura eletrônica não encontrada na 1ª página da Inicial (pág. ${pagInicial}).`, 'aviso');
+            }
+            return { preenchido: false, motivo: 'assinatura_nao_encontrada' };
+        }
+
+        // Barreira 2: Proteção contra digitação concorrente na Etapa 0 durante o await
+        const inputVivo = document.getElementById('input-contrato-ajuizamento');
+        const preenchidoEnquantoLia = Boolean(
+            (_periodoPrincipal(_dados).ajuizamento || '').trim() ||
+            (_draftOficial && (_periodoPrincipal(_draftOficial).ajuizamento || '').trim()) ||
+            (_modalAberto && inputVivo && inputVivo.value.trim()) ||
+            (_modalAberto && _ajuizamentoEditadoNoModal)
+        );
+        if (!forcar && preenchidoEnquantoLia) {
+            return { preenchido: false, motivo: 'preenchido_manualmente_durante_leitura' };
+        }
+
+        const metaAuto = {
+            status: 'auto_conferir',
+            origem: 'auto_inicial',
+            paginaFisica: info.paginaFisica,
+            flsLabel: info.flsLabel,
+            fonte: info.fonte
+        };
+
+        if (_modalAberto && _draftOficial) {
+            _periodoPrincipal(_draftOficial).ajuizamento = info.dataISO;
+            _draftOficial.camposMeta.ajuizamento = metaAuto;
+            if (inputVivo) inputVivo.value = info.dataISO;
+            _atualizarBadgeAjuizamento(_draftOficial);
+            _atualizarDestaquesEtapa0();
+            if (!silencioso && typeof exibirToast === 'function') {
+                exibirToast(`Data detectada (${info.dataBR} — Inicial, fl. ${info.flsLabel}). Clique em "Salvar Parâmetros" para confirmar.`, 'info');
+            }
+        } else {
+            _periodoPrincipal(_dados).ajuizamento = info.dataISO;
+            _dados.camposMeta.ajuizamento = metaAuto;
+            _atualizarUI();
+            if (!silencioso) {
+                _notificarPersistencia(
+                    `Data de ajuizamento preenchida (${info.dataBR} — Inicial, fl. ${info.flsLabel}; conferir protocolo).`,
+                    `Data de ajuizamento preenchida na sessão (${info.dataBR} — Inicial, fl. ${info.flsLabel}; conferir protocolo).`,
+                    'info'
+                );
+            }
+        }
+        return { preenchido: true, info };
+    }
+
+    function irParaPaginaAjuizamento() {
+        const fonte = _alvoOficialEdicao();
+        const pag = fonte.camposMeta?.ajuizamento?.paginaFisica;
+        if (!Number.isInteger(pag) || !window.PdfEngine?.getPdfDoc?.()) return;
+        fecharModal({ silencioso: false, restoreFocus: false });
+        if (typeof trocarAba === 'function') trocarAba('leitura');
+        requestAnimationFrame(() => PdfEngine.goToPage(pag));
+    }
+
+    /* ── Retomada Orientada a Estado + Aplicação de Incontroversos ── */
+
+    function _registrarEstadoPausaAoFechar(etapaAoFechar) {
+        if (etapaAoFechar === 1 && _autoraPossuiDados()) {
+            _confronto.etapaPausada = 2;
+            _marcarConfrontoSujo();
+        } else if (etapaAoFechar === 2 && _rePossuiPendencia()) {
+            _confronto.etapaPausada = 2;
+            _marcarConfrontoSujo();
+        } else if (etapaAoFechar === 0 || etapaAoFechar === 3) {
+            if (_confronto.etapaPausada !== null) {
+                _confronto.etapaPausada = null;
+                _marcarConfrontoSujo();
+            }
+        }
+    }
+
+    function abrirFluxoConfrontoInteligente() {
+        _renderizarEtapa(_resolverEtapaConfrontoIdeal(), true);
+    }
+
+    function pausarELerPdf(etapaOrigem = 1) {
+        _confronto.etapaPausada = (etapaOrigem === 1 && _autoraPossuiDados())
+            ? 2
+            : (_rePossuiPendencia() ? 2 : null);
+        _marcarConfrontoSujo();
+        _flushPersistenciaConfronto();
+
+        const pagContestacao = (etapaOrigem === 1) ? _obterPaginaContestacao() : null;
+        fecharModal({ silencioso: true, restoreFocus: false, preservarPausa: true });
+
+        if (pagContestacao && window.PdfEngine?.getPdfDoc?.()) {
+            if (typeof trocarAba === 'function') trocarAba('leitura');
+            requestAnimationFrame(() => PdfEngine.goToPage(pagContestacao));
+            _notificarPersistencia(
+                'Dados da Parte Autora salvos. Indo à Contestação — ao reabrir o Contrato, continuará na Parte Ré.',
+                'Dados da Parte Autora guardados na sessão (backup automático inativo). Indo à Contestação.',
+                'sucesso'
+            );
+        } else {
+            _notificarPersistencia(
+                etapaOrigem === 1
+                    ? 'Dados da Parte Autora salvos. Ao reabrir o Contrato, você continuará direto na Parte Ré.'
+                    : 'Progresso da confrontação salvo. Continue a leitura no PDF.',
+                etapaOrigem === 1
+                    ? 'Dados guardados na sessão (backup inativo). Ao reabrir o Contrato, continuará na Parte Ré.'
+                    : 'Progresso guardado na sessão (backup automático inativo).',
+                'info'
+            );
+        }
+    }
+
+    function _comitarCampoDoDiagnostico(chave, valor, meta) {
+        _periodoPrincipal(_dados)[chave] = valor;
+        _dados.camposMeta[chave] = { ...meta };
+        if (_draftOficial) {
+            _periodoPrincipal(_draftOficial)[chave] = valor;
+            _draftOficial.camposMeta[chave] = { ...meta };
+        }
+        const inputOficial = document.getElementById(`input-contrato-${chave}`);
+        if (inputOficial) inputOficial.value = valor;
+    }
+
+    function aplicarCampoAosParametros(chave, fonte = 'auto') {
+        const campo = CAMPOS_CONFRONTO.find(c => c.chave === chave);
+        if (!campo) return;
+
+        const analise = _analisarCampo(campo);
+        let valor = '';
+        let meta = { status: 'manual', origem: 'manual' };
+
+        if (fonte === 'autora') {
+            valor = (_confronto.autora[chave] || '').trim();
+            meta = analise.status === 'presuncao'
+                ? { status: 'presuncao_inicial', origem: 'confronto_presuncao' }
+                : { status: analise.status === 'incontroverso' ? 'incontroverso' : 'manual', origem: 'confronto_autora' };
+        } else if (fonte === 're') {
+            valor = (_confronto.re[chave] || '').trim();
+            meta = { status: analise.status === 'incontroverso' ? 'incontroverso' : 'manual', origem: 'confronto_re' };
+        } else {
+            valor = analise.valorIncontroverso || '';
+            meta = { status: 'incontroverso', origem: 'confronto_incontroverso' };
+        }
+
+        if (!valor) return;
+
+        _comitarCampoDoDiagnostico(chave, valor, meta);
+        _confronto.etapaPausada = null;
+        _atualizarUI();
+        _atualizarDestaquesEtapa0();
+        _renderizarResultadoConfronto();
+
+        if (typeof salvarBackupAutomatico === 'function') salvarBackupAutomatico();
+        _notificarPersistencia(
+            `${campo.rotulo} gravado nos Parâmetros Oficiais do Vínculo.`,
+            `${campo.rotulo} aplicado na sessão (ative o backup para gravar em disco).`,
+            'sucesso'
+        );
+    }
+
+    function aplicarTodosIncontroversos() {
+        const aplicados = [];
+        CAMPOS_CONFRONTO.forEach(campo => {
+            const analise = _analisarCampo(campo);
+            if (analise.status === 'incontroverso' && analise.valorIncontroverso && !_valorOficialEquivalente(campo, analise.valorIncontroverso, _dados)) {
+                _comitarCampoDoDiagnostico(campo.chave, analise.valorIncontroverso, {
+                    status: 'incontroverso',
+                    origem: 'confronto_incontroverso'
+                });
+                aplicados.push(campo.rotulo);
+            }
+        });
+
+        if (aplicados.length === 0) {
+            if (typeof exibirToast === 'function') exibirToast('Todos os pontos incontroversos já estão sincronizados.', 'info');
+            return;
+        }
+
+        _confronto.etapaPausada = null;
+        _atualizarUI();
+        _atualizarDestaquesEtapa0();
+        _renderizarResultadoConfronto();
+
+        if (typeof salvarBackupAutomatico === 'function') salvarBackupAutomatico();
+        _notificarPersistencia(
+            `Gravados nos Parâmetros Oficiais: ${aplicados.join(', ')}.`,
+            `Aplicados na sessão (backup inativo): ${aplicados.join(', ')}.`,
+            'sucesso'
+        );
+    }
+
+    /* ── Contratos Sucessivos / Unicidade (100% no Rascunho _draftOficial) ── */
+
+    function _vincularDelegacaoExtras() {
+        if (_delegacaoExtrasVinculada) return;
+        const list = document.getElementById('contrato-periodos-extras-list');
+        if (!list) return;
+
+        list.addEventListener('input', (e) => {
+            const idx = parseInt(e.target.dataset.extraIdx, 10);
+            const field = e.target.dataset.extraField;
+            const alvo = _alvoOficialEdicao();
+            if (!Number.isInteger(idx) || !field || !alvo.periodos[idx]) return;
+            alvo.periodos[idx][field] = e.target.value;
+            _renderizarRadarPrescricao(alvo);
+        });
+
+        list.addEventListener('click', (e) => {
+            const btn = e.target.closest('.btn-contrato-remove-periodo');
+            if (!btn) return;
+            const idx = parseInt(btn.dataset.removeIdx, 10);
+            const alvo = _alvoOficialEdicao();
+            if (Number.isInteger(idx) && idx >= 1 && idx < alvo.periodos.length) {
+                alvo.periodos.splice(idx, 1);
+                _renderizarPeriodosExtras(alvo);
+                _renderizarRadarPrescricao(alvo);
+            }
+        });
+        _delegacaoExtrasVinculada = true;
+    }
+
+    function _renderizarPeriodosExtras(fonteDados = _alvoOficialEdicao()) {
+        _vincularDelegacaoExtras();
+        const list = document.getElementById('contrato-periodos-extras-list');
+        const badge = document.getElementById('badge-periodos-extras-count');
+        const chkUnic = document.getElementById('chk-contrato-unicidade');
+        const details = document.getElementById('contrato-periodos-extras-details');
+        if (!list) return;
+
+        const extras = (fonteDados.periodos || []).slice(1);
+        if (chkUnic) chkUnic.checked = Boolean(fonteDados.pedidoUnicidade);
+        if (badge) {
+            badge.textContent = String(extras.length);
+            badge.hidden = extras.length === 0 && !fonteDados.pedidoUnicidade;
+        }
+        if (details && (extras.length > 0 || fonteDados.pedidoUnicidade)) {
+            details.open = true;
+        }
+
+        list.innerHTML = extras.map((per, i) => {
+            const realIdx = i + 1;
+            return `
+                <div class="contrato-extra-period-card">
+                    <div class="contrato-extra-period-top">
+                        <span>${realIdx + 1}º Contrato / Período</span>
+                        <button type="button" class="btn-contrato-remove-periodo" data-remove-idx="${realIdx}" aria-label="Remover ${realIdx + 1}º período">✕</button>
+                    </div>
+                    <div class="contrato-extra-period-dates">
+                        <input type="date" class="topic-select" data-extra-idx="${realIdx}" data-extra-field="inicio" value="${_escaparSeguro(per.inicio || '')}" aria-label="Admissão ${realIdx + 1}º período">
+                        <input type="date" class="topic-select" data-extra-idx="${realIdx}" data-extra-field="fim" value="${_escaparSeguro(per.fim || '')}" aria-label="Demissão ${realIdx + 1}º período">
+                    </div>
+                    <input type="text" class="topic-select" data-extra-idx="${realIdx}" data-extra-field="funcao" value="${_escaparSeguro(per.funcao || '')}" placeholder="Função(ões) neste período (opcional)">
+                </div>`;
+        }).join('');
+    }
+
+    function adicionarPeriodoExtra() {
+        const alvo = _alvoOficialEdicao();
+        alvo.periodos.push({ inicio: '', fim: '', funcao: '' });
+        _renderizarPeriodosExtras(alvo);
+        _renderizarRadarPrescricao(alvo);
+    }
+
+    function togglePedidoUnicidade(ativo) {
+        const alvo = _alvoOficialEdicao();
+        alvo.pedidoUnicidade = Boolean(ativo);
+        _renderizarPeriodosExtras(alvo);
+        _renderizarRadarPrescricao(alvo);
+    }
+
+    /* ── Diagnóstico (Delegação + Renderização com Envio Individual e em Lote) ── */
+
     function _vincularDelegacaoDiagnostico() {
         if (_delegacaoDiagnosticoVinculada) return;
         const lista = document.getElementById('confronto-resultado-lista');
         if (!lista) return;
 
         lista.addEventListener('click', (e) => {
+            const btnApply = e.target.closest('.btn-apply-param');
+            if (btnApply) {
+                const chave = btnApply.dataset.field;
+                const fonte = btnApply.dataset.fonte || 'auto';
+                if (chave) aplicarCampoAosParametros(chave, fonte);
+                return;
+            }
+
             const btn = e.target.closest('.btn-override-status');
             if (!btn) return;
             const chave = btn.dataset.field;
@@ -571,6 +1328,8 @@ window.ContratoManager = (function () {
         const listaEl = document.getElementById('confronto-resultado-lista');
         const summaryEl = document.getElementById('confronto-summary-pills');
         const subtitleEl = document.getElementById('confronto-defesa-subtitle');
+        const batchBar = document.getElementById('confronto-batch-apply-bar');
+        const batchText = document.getElementById('confronto-batch-apply-text');
         if (!listaEl || !summaryEl) return;
 
         const descDefesa = {
@@ -582,6 +1341,7 @@ window.ContratoManager = (function () {
 
         const contadores = { incontroverso: 0, controvertido: 0, presuncao: 0, pendente: 0 };
         const icones = { incontroverso: '✔', controvertido: '⚡', presuncao: '◐', pendente: '—' };
+        let qtdIncontroversosPendentes = 0;
 
         const cardsHtml = CAMPOS_CONFRONTO.map(campo => {
             const analise = _analisarCampo(campo);
@@ -591,24 +1351,25 @@ window.ContratoManager = (function () {
             const valRe = (_confronto.re[campo.chave] || '').trim();
             const postura = _confronto.posturaRe[campo.chave] || '';
             const ajusteAtual = _confronto.ajusteManual[campo.chave];
+            const defesaAtual = _confronto.defesa || 'contesta';
 
             const autoraFmt = valAutora ? (campo.tipo === 'date' ? _formatarDataBR(valAutora) : valAutora) : null;
             let reFmt = null;
-            if (_confronto.defesa === 'revelia') reFmt = 'Revelia (sem contestação)';
-            else if (_confronto.defesa === 'nega_vinculo') reFmt = 'Nega o vínculo';
+            if (defesaAtual === 'revelia') reFmt = 'Revelia (sem contestação)';
+            else if (defesaAtual === 'nega_vinculo') reFmt = 'Nega o vínculo';
             else if (postura === 'silente') reFmt = 'Não impugnou especificamente';
             else if (valRe) reFmt = campo.tipo === 'date' ? _formatarDataBR(valRe) : valRe;
 
             const txtAutora = autoraFmt
                 ? `<span class="confronto-val-text">${_escaparSeguro(autoraFmt)}</span>`
-                : `<span class="confronto-val-text is-empty">Não informado</span>`;
+                : '<span class="confronto-val-text is-empty">Não informado</span>';
 
             const txtRe = reFmt
                 ? `<span class="confronto-val-text">${_escaparSeguro(reFmt)}</span>`
-                : `<span class="confronto-val-text is-empty">Não informado</span>`;
+                : '<span class="confronto-val-text is-empty">Não informado</span>';
 
             const alertaAvisoHtml = analise.alertaAvisoPrevio
-                ? `<div class="confronto-aviso-pratico">💡 Diferença compatível com projeção do aviso prévio (30 a 90 dias — OJ 82 da SDI-1/TST). Se for apenas projeção, você pode confirmar como Incontroverso abaixo.</div>`
+                ? '<div class="confronto-aviso-pratico">💡 Diferença compatível com projeção do aviso prévio (30 a 90 dias — OJ 82 da SDI-1/TST). Se for apenas projeção, você pode confirmar como Incontroverso abaixo.</div>'
                 : '';
 
             const alertaOficial = _detectarDivergenciaComOficial(campo, analise);
@@ -619,6 +1380,39 @@ window.ContratoManager = (function () {
             const btnAutoHtml = ajusteAtual
                 ? `<button type="button" class="btn-override-status" data-field="${campo.chave}" data-ajuste="auto" title="Voltar para a análise automática">↺ Auto</button>`
                 : '';
+
+            let applyBarHtml = '';
+            const podeUsarRe = Boolean(valRe && defesaAtual === 'contesta');
+            const oficialUsaAutora = Boolean(valAutora && _valorOficialEquivalente(campo, valAutora, _dados));
+            const oficialUsaRe = Boolean(podeUsarRe && _valorOficialEquivalente(campo, valRe, _dados));
+
+            if (analise.status === 'incontroverso' && analise.valorIncontroverso) {
+                if (_valorOficialEquivalente(campo, analise.valorIncontroverso, _dados)) {
+                    applyBarHtml = '<div class="confronto-apply-bar"><span class="confronto-applied-pill">✔ Sincronizado nos Parâmetros Oficiais</span></div>';
+                } else {
+                    qtdIncontroversosPendentes++;
+                    const valFmt = campo.tipo === 'date' ? _formatarDataBR(analise.valorIncontroverso) : analise.valorIncontroverso;
+                    applyBarHtml = `<div class="confronto-apply-bar"><button type="button" class="btn-apply-param" data-field="${campo.chave}" data-fonte="auto">✔ Aplicar nos Parâmetros (${_escaparSeguro(valFmt)})</button></div>`;
+                }
+            } else if (analise.status === 'incontroverso' && (valAutora || podeUsarRe)) {
+                const acoes = [];
+                if (oficialUsaAutora) acoes.push('<span class="confronto-applied-pill">✔ Aplicado (Inicial)</span>');
+                else if (valAutora) acoes.push(`<button type="button" class="btn-apply-param" data-field="${campo.chave}" data-fonte="autora">✔ Usar Inicial</button>`);
+                if (oficialUsaRe) acoes.push('<span class="confronto-applied-pill">✔ Aplicado (Defesa)</span>');
+                else if (podeUsarRe) acoes.push(`<button type="button" class="btn-apply-param btn-apply-param--secondary" data-field="${campo.chave}" data-fonte="re">Usar Defesa</button>`);
+                if (acoes.length > 0) applyBarHtml = `<div class="confronto-apply-bar">${acoes.join('')}</div>`;
+            } else if (analise.status === 'presuncao' && valAutora) {
+                applyBarHtml = oficialUsaAutora
+                    ? '<div class="confronto-apply-bar"><span class="confronto-applied-pill">✔ Aplicado nos Parâmetros (Presunção)</span></div>'
+                    : `<div class="confronto-apply-bar"><button type="button" class="btn-apply-param btn-apply-param--secondary" data-field="${campo.chave}" data-fonte="autora" title="Envia o valor da Inicial com selo de presunção relativa">Lançar Inicial (Presunção)</button></div>`;
+            } else if (analise.status === 'controvertido' && (valAutora || podeUsarRe)) {
+                const acoes = [];
+                if (oficialUsaAutora) acoes.push('<span class="confronto-applied-pill">✔ Oficial usa Inicial</span>');
+                else if (valAutora) acoes.push(`<button type="button" class="btn-apply-param btn-apply-param--secondary" data-field="${campo.chave}" data-fonte="autora">Usar Inicial</button>`);
+                if (oficialUsaRe) acoes.push('<span class="confronto-applied-pill">✔ Oficial usa Defesa</span>');
+                else if (podeUsarRe) acoes.push(`<button type="button" class="btn-apply-param btn-apply-param--secondary" data-field="${campo.chave}" data-fonte="re">Usar Defesa</button>`);
+                if (acoes.length > 0) applyBarHtml = `<div class="confronto-apply-bar">${acoes.join('')}</div>`;
+            }
 
             return `
                 <div class="confronto-card confronto-card--${analise.status}">
@@ -649,11 +1443,25 @@ window.ContratoManager = (function () {
                             ${btnAutoHtml}
                         </div>
                     </div>
+                    ${applyBarHtml}
                 </div>
             `;
         }).join('');
 
         listaEl.innerHTML = cardsHtml;
+
+        if (batchBar) {
+            if (qtdIncontroversosPendentes > 0) {
+                if (batchText) {
+                    batchText.textContent = qtdIncontroversosPendentes === 1
+                        ? '1 ponto incontroverso pronto para envio aos Parâmetros Oficiais.'
+                        : `${qtdIncontroversosPendentes} pontos incontroversos prontos para envio aos Parâmetros Oficiais.`;
+                }
+                batchBar.hidden = false;
+            } else {
+                batchBar.hidden = true;
+            }
+        }
 
         const pills = [];
         if (contadores.incontroverso > 0) pills.push(`<span class="confronto-status-tag confronto-status-tag--incontroverso">✔ ${contadores.incontroverso} Incontroverso${contadores.incontroverso > 1 ? 's' : ''}</span>`);
@@ -709,9 +1517,20 @@ window.ContratoManager = (function () {
             });
         }
 
-        if (etapa === 0) _atualizarCtaEIndicadores();
+        if (etapa === 0) {
+            _atualizarCtaEIndicadores();
+            _atualizarBadgeAjuizamento();
+            _atualizarDestaquesEtapa0();
+        }
+        if (etapa === 1) _atualizarBotaoPausaEtapa1();
         if (etapa === 2) _sincronizarEtapa2UI();
-        if (etapa === 3) _renderizarResultadoConfronto();
+        if (etapa === 3) {
+            if (_confronto.etapaPausada !== null) {
+                _confronto.etapaPausada = null;
+                _marcarConfrontoSujo();
+            }
+            _renderizarResultadoConfronto();
+        }
         if (moverFoco) _focarPrimeiroCampoDaEtapa(etapa);
     }
 
@@ -722,15 +1541,33 @@ window.ContratoManager = (function () {
         const modal = document.getElementById('modal-contrato-config');
         if (!backdrop || !modal) return;
 
-        const p = _periodoAtivo();
+        _draftOficial = _clonarDadosOficiais(_dados);
+        _ajuizamentoEditadoNoModal = false;
+        _modalAberto = true;
+
+        const p = _periodoPrincipal(_draftOficial);
         document.getElementById('input-contrato-inicio').value = p.inicio || '';
         document.getElementById('input-contrato-fim').value = p.fim || '';
         document.getElementById('input-contrato-ajuizamento').value = p.ajuizamento || '';
         document.getElementById('input-contrato-funcao').value = p.funcao || '';
 
+        const details = document.getElementById('contrato-periodos-extras-details');
+        if (details) details.open = false;
+
         _hidratarInputsConfronto();
+        _renderizarPeriodosExtras(_draftOficial);
         _atualizarCtaEIndicadores();
-        _renderizarEtapa(0, false);
+        _atualizarBadgeAjuizamento(_draftOficial);
+        _atualizarDestaquesEtapa0();
+
+        const retomarNaParteRe = _isModoConfrontoHabilitadoUI() && (
+            _confronto.etapaPausada === 2 || (_autoraPossuiDados() && _rePossuiPendencia())
+        );
+        _renderizarEtapa(retomarNaParteRe ? 2 : 0, true);
+
+        if (!p.ajuizamento && window.PdfEngine?.getPdfDoc?.()) {
+            tentarPreencherAjuizamentoAutomatico({ silencioso: true });
+        }
 
         modal.style.display = 'flex';
         if (window.JurisBackdrop) {
@@ -738,18 +1575,37 @@ window.ContratoManager = (function () {
                 id: 'contrato-trabalho',
                 backdropEl: backdrop,
                 modalEl: modal,
-                initialFocus: '#input-contrato-inicio',
-                onClose: (ctx) => fecharModal({ silencioso: Boolean(ctx?.force), force: Boolean(ctx?.force) })
+                returnFocusEl: document.getElementById('btn-contrato-trabalho') || undefined,
+                onClose: (ctx) => fecharModal({
+                    silencioso: Boolean(ctx?.force),
+                    force: Boolean(ctx?.force),
+                    restoreFocus: !ctx?.force
+                })
             });
         } else {
             backdrop.style.display = 'block';
-            _focarPrimeiroCampoDaEtapa(0);
         }
 
         if (typeof window.toggleFocoModal === 'function') window.toggleFocoModal(true);
     }
 
-    function fecharModal({ silencioso = false, force = false } = {}) {
+    function fecharModal(options = {}) {
+        const opts = (options && !(options instanceof Event)) ? options : {};
+        const force = Boolean(opts.force);
+        const silencioso = Boolean(opts.silencioso) || force;
+        const restoreFocus = opts.restoreFocus !== undefined ? opts.restoreFocus : !force;
+        const preservarPausa = Boolean(opts.preservarPausa);
+
+        const etapaAoFechar = _etapaAtual;
+        if (!silencioso && !preservarPausa) {
+            _registrarEstadoPausaAoFechar(etapaAoFechar);
+        }
+
+        // Descarta rascunho da Etapa 0 -> "Cancelar" é 100% atômico e reversível
+        _draftOficial = null;
+        _modalAberto = false;
+        _ajuizamentoEditadoNoModal = false;
+
         _resetarBotaoLimpar();
         const backdrop = document.getElementById('modal-contrato-backdrop');
         const modal = document.getElementById('modal-contrato-config');
@@ -757,14 +1613,14 @@ window.ContratoManager = (function () {
         _renderizarEtapa(0, false);
 
         if (window.JurisBackdrop) {
-            window.JurisBackdrop.close('contrato-trabalho', { restoreFocus: !force });
+            window.JurisBackdrop.close('contrato-trabalho', { restoreFocus });
         } else if (backdrop) {
             backdrop.style.display = 'none';
         }
 
         if (typeof window.toggleFocoModal === 'function') window.toggleFocoModal(false);
 
-        if (silencioso || force) {
+        if (silencioso) {
             _cancelarPersistenciaPendente();
             _confrontoSujo = false;
         } else {
@@ -775,6 +1631,7 @@ window.ContratoManager = (function () {
     function toggleModoConfronto(ativo) {
         _salvarModoConfrontoUI(!!ativo);
         _atualizarCtaEIndicadores();
+        _atualizarDestaquesEtapa0();
 
         if (!ativo && _etapaAtual !== 0) {
             _renderizarEtapa(0, true);
@@ -859,23 +1716,39 @@ window.ContratoManager = (function () {
         _confronto = _criarEstadoConfrontoVazio();
         _hidratarInputsConfronto();
         _atualizarCtaEIndicadores();
+        _atualizarDestaquesEtapa0();
         _renderizarResultadoConfronto();
         _marcarConfrontoSujo();
         if (typeof exibirToast === 'function') exibirToast('Dados da confrontação limpos.', 'info');
     }
 
     function salvar() {
-        const p = _periodoAtivo();
-        p.inicio = document.getElementById('input-contrato-inicio').value;
-        p.fim = document.getElementById('input-contrato-fim').value;
-        p.ajuizamento = document.getElementById('input-contrato-ajuizamento').value;
-        p.funcao = document.getElementById('input-contrato-funcao').value.trim();
+        const fonte = _draftOficial || _clonarDadosOficiais(_dados);
+        const p0 = _periodoPrincipal(fonte);
+        p0.inicio = document.getElementById('input-contrato-inicio').value;
+        p0.fim = document.getElementById('input-contrato-fim').value;
+        p0.ajuizamento = document.getElementById('input-contrato-ajuizamento').value;
+        p0.funcao = document.getElementById('input-contrato-funcao').value.trim();
+
+        const extrasValidos = fonte.periodos.slice(1)
+            .map(x => ({ inicio: x.inicio || '', fim: x.fim || '', funcao: (x.funcao || '').trim() }))
+            .filter(x => x.inicio || x.fim || x.funcao);
+        fonte.periodos = [p0, ...extrasValidos];
+
+        if (!p0.ajuizamento) fonte.camposMeta.ajuizamento = null;
+
+        _dados = _clonarDadosOficiais(fonte);
+        _confronto.etapaPausada = null;
 
         _atualizarUI();
-        fecharModal({ silencioso: true });
+        fecharModal({ silencioso: true, preservarPausa: true });
 
         if (typeof salvarBackupAutomatico === 'function') salvarBackupAutomatico();
-        if (typeof exibirToast === 'function') exibirToast('Parâmetros contratuais salvos com sucesso.', 'sucesso');
+        _notificarPersistencia(
+            'Parâmetros contratuais salvos com sucesso.',
+            'Parâmetros guardados na sessão (ative o backup para gravar em disco).',
+            'sucesso'
+        );
     }
 
     function _atualizarUI() {
@@ -883,26 +1756,139 @@ window.ContratoManager = (function () {
         const txt = document.getElementById('contrato-status-text');
         if (!btn) return;
 
-        const p = _periodoAtivo();
-        const possuiDados = p.inicio || p.fim || p.ajuizamento || p.funcao;
+        const p = _periodoPrincipal(_dados);
+        const extras = _dados.periodos.slice(1);
+        const possuiDados = Boolean(p.inicio || p.fim || p.ajuizamento || p.funcao || extras.length > 0);
+        const presc = _avaliarPrescricaoCompleta(_dados);
 
-        btn.classList.toggle('has-data', !!possuiDados);
+        btn.classList.toggle('has-data', possuiDados);
         if (txt) txt.textContent = possuiDados ? 'Dados Salvos' : 'Contrato';
-
-        const riscoBienal = _avaliarRiscoBienal();
-        btn.classList.toggle('alerta-prescricao', riscoBienal === true);
+        btn.classList.toggle('alerta-prescricao', presc.temAlgumRiscoBienal);
 
         if (possuiDados) {
-            let tooltip = 'Parâmetros Atuais:\n';
-            tooltip += `Admissão: ${_formatarDataBR(p.inicio) || 'Não inf.'}\n`;
-            tooltip += `Demissão: ${_formatarDataBR(p.fim) || 'Não inf.'}\n`;
-            tooltip += `Ajuizamento: ${_formatarDataBR(p.ajuizamento) || 'Não inf.'}\n`;
-            tooltip += `Função: ${p.funcao || 'Não inf.'}`;
-            if (riscoBienal === true) tooltip += '\n\n⚠ Possível prescrição bienal — verificar (considerar projeção do aviso, OJ 83 SDI-1/TST).';
-            btn.title = tooltip;
+            const linhas = [
+                'Parâmetros Atuais:',
+                `Admissão: ${_formatarDataBR(p.inicio) || 'Não inf.'}`,
+                `Demissão: ${_formatarDataBR(p.fim) || 'Não inf.'}`,
+                `Ajuizamento: ${_formatarDataBR(p.ajuizamento) || 'Não inf.'}`,
+                `Função: ${p.funcao || 'Não inf.'}`
+            ];
+            if (extras.length > 0) linhas.push(`Vínculos extras: ${extras.length}${_dados.pedidoUnicidade ? ' (pedido de unicidade)' : ''}`);
+            if (presc.quinquenal) linhas.push(`Marco quinquenal est.: ${_formatarDataBR(presc.quinquenal.marcoISO)}`);
+            if (presc.temAlgumRiscoBienal) {
+                linhas.push('', _dados.pedidoUnicidade
+                    ? '⚠ Possível prescrição bienal em vínculo anterior caso a unicidade seja rejeitada (Súmula 156/TST).'
+                    : '⚠ Possível prescrição bienal — verificar projeção do aviso prévio (OJ 83 SDI-1/TST) e Lei 14.010/2020.');
+            }
+            btn.title = linhas.join('\n');
         } else {
             btn.title = 'Adicionar Parâmetros do Contrato';
         }
+    }
+
+    /* ── Serialização Completa v2 (Retrocompatível com v1 e legado admissao/demissao) ── */
+
+    function getDados() {
+        const p = _periodoPrincipal(_dados);
+        const extras = _dados.periodos.slice(1).map(x => ({
+            inicio: x.inicio || '',
+            fim: x.fim || '',
+            funcao: x.funcao || ''
+        }));
+
+        const out = {
+            v: 2,
+            inicio: p.inicio || '',
+            fim: p.fim || '',
+            ajuizamento: p.ajuizamento || '',
+            funcao: p.funcao || ''
+        };
+        if (extras.length > 0) out.periodosExtras = extras;
+        if (_dados.pedidoUnicidade) out.pedidoUnicidade = true;
+
+        const metaAtiva = {};
+        ['inicio', 'fim', 'funcao', 'ajuizamento'].forEach(k => {
+            if (_dados.camposMeta[k]) metaAtiva[k] = { ..._dados.camposMeta[k] };
+        });
+        if (Object.keys(metaAtiva).length > 0) out.camposMeta = metaAtiva;
+
+        return out;
+    }
+
+    function setDados(dadosSalvos) {
+        _autoAjuizamentoSeq += 1; // Invalida qualquer leitura assíncrona em voo do processo anterior
+        _draftOficial = null;
+
+        if (!dadosSalvos || typeof dadosSalvos !== 'object') {
+            _dados = _criarEstadoOficialVazio();
+            _atualizarUI();
+            _atualizarBadgeAjuizamento(_dados);
+            return;
+        }
+
+        const p0 = {
+            inicio: dadosSalvos.inicio || dadosSalvos.admissao || '',
+            fim: dadosSalvos.fim || dadosSalvos.demissao || '',
+            ajuizamento: dadosSalvos.ajuizamento || '',
+            funcao: dadosSalvos.funcao || ''
+        };
+        const extras = Array.isArray(dadosSalvos.periodosExtras)
+            ? dadosSalvos.periodosExtras
+                .filter(x => x && typeof x === 'object' && (x.inicio || x.fim || x.funcao))
+                .map(x => ({ inicio: x.inicio || '', fim: x.fim || '', funcao: x.funcao || '' }))
+            : [];
+
+        const metaIn = (dadosSalvos.camposMeta && typeof dadosSalvos.camposMeta === 'object')
+            ? dadosSalvos.camposMeta
+            : {};
+
+        _dados = {
+            v: 2,
+            periodos: [p0, ...extras],
+            pedidoUnicidade: Boolean(dadosSalvos.pedidoUnicidade),
+            camposMeta: {
+                inicio:      metaIn.inicio      ? { ...metaIn.inicio }      : null,
+                fim:         metaIn.fim         ? { ...metaIn.fim }         : null,
+                funcao:      metaIn.funcao      ? { ...metaIn.funcao }      : null,
+                ajuizamento: metaIn.ajuizamento ? { ...metaIn.ajuizamento } : null
+            }
+        };
+        _atualizarUI();
+        _atualizarBadgeAjuizamento(_dados);
+    }
+
+    function getConfronto() {
+        return {
+            v: 2,
+            defesa:       _confronto.defesa,
+            autora:       { ..._confronto.autora },
+            re:           { ..._confronto.re },
+            posturaRe:    { ..._confronto.posturaRe },
+            ajusteManual: { ..._confronto.ajusteManual },
+            etapaPausada: _confronto.etapaPausada === 2 ? 2 : null
+        };
+    }
+
+    function setConfronto(dadosSalvos) {
+        _cancelarPersistenciaPendente();
+        _confrontoSujo = false;
+        if (!dadosSalvos || typeof dadosSalvos !== 'object') {
+            _confronto = _criarEstadoConfrontoVazio();
+        } else {
+            const base = _criarEstadoConfrontoVazio();
+            _confronto = {
+                v: 2,
+                defesa:       ['contesta', 'nega_vinculo', 'revelia'].includes(dadosSalvos.defesa) ? dadosSalvos.defesa : 'contesta',
+                autora:       { ...base.autora,       ...(dadosSalvos.autora || {}) },
+                re:           { ...base.re,           ...(dadosSalvos.re || {}) },
+                posturaRe:    { ...base.posturaRe,    ...(dadosSalvos.posturaRe || {}) },
+                ajusteManual: { ...base.ajusteManual, ...(dadosSalvos.ajusteManual || {}) },
+                etapaPausada: dadosSalvos.etapaPausada === 2 ? 2 : null
+            };
+        }
+        _hidratarInputsConfronto();
+        _atualizarCtaEIndicadores();
+        _atualizarDestaquesEtapa0();
     }
 
     /* ── API Pública ─────────────────────────────────── */
@@ -913,65 +1899,25 @@ window.ContratoManager = (function () {
         salvarContrato: salvar, // Alias retrocompatível do módulo ED
         toggleModoConfronto,
         irParaEtapa,
+        abrirFluxoConfrontoInteligente,
+        pausarELerPdf,
+        registrarInputOficial,
+        aplicarIncontroversoNoRascunho,
+        aplicarCampoAosParametros,
+        aplicarTodosIncontroversos,
+        tentarPreencherAjuizamentoAutomatico,
+        irParaPaginaAjuizamento,
+        adicionarPeriodoExtra,
+        togglePedidoUnicidade,
         registrarInputAutora,
         definirPosturaDefesa,
         definirPosturaCampo,
         registrarInputRe,
         limparConfronto,
-
-        // Contrato imutável com ed_export-manager.js
-        getDados: () => {
-            const p = _periodoAtivo();
-            return { inicio: p.inicio, fim: p.fim, ajuizamento: p.ajuizamento, funcao: p.funcao };
-        },
-
-        // Suporta formato unificado (inicio/fim) e eventual legado ED (admissao/demissao)
-        setDados: (novosDadosFlat) => {
-            if (novosDadosFlat && typeof novosDadosFlat === 'object') {
-                _dados = {
-                    periodos: [{
-                        inicio: novosDadosFlat.inicio || novosDadosFlat.admissao || '',
-                        fim: novosDadosFlat.fim || novosDadosFlat.demissao || '',
-                        ajuizamento: novosDadosFlat.ajuizamento || '',
-                        funcao: novosDadosFlat.funcao || ''
-                    }]
-                };
-            } else {
-                _dados = {
-                    periodos: [{ inicio: '', fim: '', ajuizamento: '', funcao: '' }]
-                };
-            }
-            _atualizarUI();
-        },
-
-        // Persistência isolada para ed_backup-manager.js
-        getConfronto: () => ({
-            v: 1,
-            defesa:       _confronto.defesa,
-            autora:       { ..._confronto.autora },
-            re:           { ..._confronto.re },
-            posturaRe:    { ..._confronto.posturaRe },
-            ajusteManual: { ..._confronto.ajusteManual }
-        }),
-
-        setConfronto: (dadosSalvos) => {
-            _cancelarPersistenciaPendente();
-            _confrontoSujo = false;
-            if (!dadosSalvos || typeof dadosSalvos !== 'object') {
-                _confronto = _criarEstadoConfrontoVazio();
-            } else {
-                const base = _criarEstadoConfrontoVazio();
-                _confronto = {
-                    v: 1,
-                    defesa:       ['contesta', 'nega_vinculo', 'revelia'].includes(dadosSalvos.defesa) ? dadosSalvos.defesa : 'contesta',
-                    autora:       { ...base.autora,       ...(dadosSalvos.autora || {}) },
-                    re:           { ...base.re,           ...(dadosSalvos.re || {}) },
-                    posturaRe:    { ...base.posturaRe,    ...(dadosSalvos.posturaRe || {}) },
-                    ajusteManual: { ...base.ajusteManual, ...(dadosSalvos.ajusteManual || {}) }
-                };
-            }
-            _hidratarInputsConfronto();
-            _atualizarCtaEIndicadores();
-        }
+        getDados,
+        setDados,
+        getConfronto,
+        setConfronto,
+        avaliarPrescricao: () => _avaliarPrescricaoCompleta(_dados)
     };
 })();

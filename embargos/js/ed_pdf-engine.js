@@ -268,6 +268,120 @@ window.PdfEngine = (function () {
         }
     }
 
+    function _extrairLinhasHorizontaisNormalizadas(textContent, viewport) {
+        const normalizado = _normalizarTextContentParaLeitura(textContent, viewport);
+        if (!normalizado || !Array.isArray(normalizado.items)) return [];
+
+        const linhas = [];
+        let buffer = '';
+        for (const item of normalizado.items) {
+            if (!item || typeof item.str !== 'string' || !Array.isArray(item.transform)) continue;
+            const m = _multiplicarMatriz2D(viewport.transform, item.transform);
+            const isHorizontal = Math.abs(m[0]) >= Math.abs(m[1]) && m[0] >= 0;
+            if (!isHorizontal) continue;
+
+            buffer += item.str;
+            if (item.hasEOL) {
+                const limpa = buffer.replace(/\s+/g, ' ').trim();
+                if (limpa) linhas.push(limpa);
+                buffer = '';
+            }
+        }
+        const resto = buffer.replace(/\s+/g, ' ').trim();
+        if (resto) linhas.push(resto);
+        return linhas;
+    }
+
+    function _validarEConverterDataBR(diaStr, mesStr, anoStr) {
+        const d = parseInt(diaStr, 10);
+        const m = parseInt(mesStr, 10);
+        const a = parseInt(anoStr, 10);
+        const anoMax = new Date().getFullYear() + 1;
+        if (!Number.isInteger(d) || !Number.isInteger(m) || !Number.isInteger(a)) return null;
+        if (a < 1980 || a > anoMax || m < 1 || m > 12 || d < 1 || d > 31) return null;
+
+        const dt = new Date(Date.UTC(a, m - 1, d));
+        if (dt.getUTCFullYear() !== a || dt.getUTCMonth() !== (m - 1) || dt.getUTCDate() !== d) return null;
+
+        const dd = String(d).padStart(2, '0');
+        const mm = String(m).padStart(2, '0');
+        return { dataISO: `${a}-${mm}-${dd}`, dataBR: `${dd}/${mm}/${a}` };
+    }
+
+    /**
+     * Extrai a data de assinatura eletrônica de uma página específica (1ª página da Petição Inicial).
+     * Suporta nomes hifenizados ("Ana Souza-Lima"), OAB entre vírgulas e valida _docEpoch.
+     */
+    async function extrairDataAssinaturaPagina(pageNum) {
+        if (!_pdfDoc || !Number.isInteger(pageNum) || pageNum < 1 || pageNum > _pdfDoc.numPages) {
+            return null;
+        }
+
+        const epoch = _docEpoch;
+
+        // Padrão 1 (Prioridade máxima): rodapé horizontal com vírgula ou "em" (permite hífen e OAB)
+        const REGEX_ASSINATURA_VIRGULA_EM =
+            /(?:Documento\s+assinado\s+eletronicamente\s+por|Assinado\s+(?:digitalmente|eletronicamente)\s+por)\s*:?\s*[^\n]{2,140}?(?:,\s*(?:em\s+)?|\s+em\s+)(\d{1,2})\/(\d{2})\/(\d{4})/i;
+
+        // Padrão 2: assinatura seguida de traço separador cercado por espaços ("Nome - 14/08/2024" ou "- Juntado em:")
+        const REGEX_ASSINATURA_TRACO =
+            /(?:Documento\s+assinado\s+eletronicamente\s+por|Assinado\s+(?:digitalmente|eletronicamente)\s+por)\s*:?\s*[^\n]{2,140}?\s+[–-]\s+(?:Juntado\s+em\s*:\s*)?(\d{1,2})\/(\d{2})\/(\d{4})/i;
+
+        // Padrão 3 (Fallback de menor confiança): carimbo PJe "DD/MM/AAAA HH:MM:SS - idPje"
+        const REGEX_CARIMBO_PJE_DATA_ID =
+            /\b(\d{1,2})\/(\d{2})\/(\d{4})\s+\d{2}:\d{2}:\d{2}\s*-\s*[a-f0-9]{7,}\b/gi;
+
+        let page = null;
+        try {
+            page = await _pdfDoc.getPage(pageNum);
+            if (epoch !== _docEpoch || !_pdfDoc) return null;
+
+            const viewport = page.getViewport({ scale: 1.0 });
+            const textContent = await page.getTextContent();
+            if (epoch !== _docEpoch || !_pdfDoc) return null;
+
+            const meta = await extrairMetadadosDaPagina(pageNum, textContent);
+            if (epoch !== _docEpoch || !_pdfDoc) return null;
+
+            const textoHorizontal = _extrairLinhasHorizontaisNormalizadas(textContent, viewport).join('\n');
+            const textoCompleto = (textContent.items || []).map(i => i?.str || '').join(' ');
+
+            let match = textoHorizontal.match(REGEX_ASSINATURA_VIRGULA_EM)
+                || textoHorizontal.match(REGEX_ASSINATURA_TRACO)
+                || textoCompleto.match(REGEX_ASSINATURA_VIRGULA_EM)
+                || textoCompleto.match(REGEX_ASSINATURA_TRACO);
+            let fonte = 'assinatura_inicial';
+
+            if (!match) {
+                const todosCarimbos = [...textoCompleto.matchAll(REGEX_CARIMBO_PJE_DATA_ID)];
+                if (todosCarimbos.length > 0) {
+                    match = todosCarimbos[todosCarimbos.length - 1];
+                    fonte = 'carimbo_pje';
+                }
+            }
+            if (!match) return null;
+
+            const dataValidada = _validarEConverterDataBR(match[1], match[2], match[3]);
+            if (!dataValidada) return null;
+
+            return {
+                ...dataValidada,
+                paginaFisica: pageNum,
+                flsLabel: String(meta?.flsNum || getDisplayLabel(pageNum)),
+                fonte
+            };
+        } catch (err) {
+            if (epoch === _docEpoch) {
+                console.warn(`[PdfEngine ED] Falha ao extrair data de assinatura da página ${pageNum}:`, err);
+            }
+            return null;
+        } finally {
+            if (page && typeof page.cleanup === 'function') {
+                try { page.cleanup(); } catch (_) {}
+            }
+        }
+    }
+
     async function obterLimiteRodape(pageNum) {
         if (_footerBoundaryCache.has(pageNum)) return _footerBoundaryCache.get(pageNum);
         if (!_pdfDoc) return null;
@@ -1972,6 +2086,7 @@ window.PdfEngine = (function () {
         obterRotuloPagina,
         getDisplayLabel,
         extrairMetadadosDaPagina,
+        extrairDataAssinaturaPagina,
         extrairTextoPorRegiao,
         obterLimiteRodape,
         resolverPagina,
