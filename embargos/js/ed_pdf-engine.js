@@ -8,32 +8,63 @@ window.PdfEngine = (function () {
     // Constantes do Motor de Visualização por Página
     const BASE_SCALE = 1.5;
     const ZOOM_STEPS = [0.6, 0.75, 0.9, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5];
-    const MAX_CANVAS_PIXELS = 16777216; // Teto 4096x4096 px (proteção de VRAM em telas HiDPI/4K)
+    const MAX_CANVAS_PIXELS = 16777216;          // Teto 4096x4096 preservado (nitidez total em 200% e zoom 2.5x)
+    const MAX_CONCURRENT_RENDERS = 2;            // Limite de concorrência para o único Web Worker do PDF.js
+    const FAST_SCROLL_VELOCITY_PX_MS = 2.5;      // Limiar de arraste rápido para ativar velocity gating
+    const FAST_SCROLL_DEBOUNCE_MS = 85;          // Retenção aplicada APENAS em rolagem rápida
+    const MAX_PERF_SAMPLES = 50;
     const EXTERNAL_LINK_PROTOCOLS = new Set(['http:', 'https:', 'mailto:']);
 
     // Estado Privado do Motor
+    let _loadingTask = null;
     let _pdfDoc = null;
-    let _docEpoch = 0; // Contador monotônico de geração para invalidar Promises órfãs
+    let _docEpoch = 0;                           // Contador monotônico de geração para invalidar Promises órfãs
+    let _loadSeq = 0;                            // Guarda transacional para cargas/modais de divergência concorrentes
     let _currentPage = 1;
     let _pageLabelsGlobais = null;
     const _pageMetadataCache = new Map();
     const _footerBoundaryCache = new Map();
+
     let _pdfRenderObserver = null;
+    let _pdfInteractiveObserver = null;
     let _pdfReadTracker = null;
     let _pdfDestroyObserver = null;
     const _activePages = new Set();
 
-    const _pageViewOverrides = new Map();  // Map<pageNum, { zoom: number, rotation: number }>
-    const _pageBaseDimensions = new Map(); // Map<pageNum, { width: number, height: number }>
-    const _pendingTransforms = new Map();  // Fila coalescida por página
-    const _scrollAnchors = new Map();      // Map<pageNum, { ratioY, ratioX, baseRotation }>
+    const _pageViewOverrides = new Map();        // Map<pageNum, { zoom: number, rotation: number }>
+    const _pageBaseDimensions = new Map();       // Map<pageNum, { width: number, height: number }>
+    const _pendingTransforms = new Map();        // Fila coalescida por página
+    const _scrollAnchors = new Map();            // Map<pageNum, { ratioY, ratioX, baseRotation }>
+
+    // Estado do Agendador Único (porta exclusiva de renderização)
+    const _renderZonePages = new Set();          // Faixa 1200px
+    const _interactiveZonePages = new Set();     // Faixa 250px (viewport + vizinha cross-page)
+    const _renderQueue = new Map();              // Map<pageNum, { container, isTransformUpdate, urgente }>
+    const _inFlightRenders = new Map();          // Map<pageNum, { jobId, container, isTransformUpdate }>
+    const _textLayerPending = new Map();         // Map<pageNum, { num, container, viewport, renderSeq, textLayer, docRef, epoch }>
+    const _textLayerInFlight = new Map();        // Map<pageNum, renderSeq> (evita corrida entre renderSeq antigo e novo)
+    let _renderJobSeq = 0;
+
+    // Velocity Gating e Direção de Leitura
+    let _scrollDirection = 1;                    // 1 = descendo, -1 = subindo
+    let _lastScrollTop = 0;
+    let _lastScrollTime = 0;
+    let _isFastScrolling = false;
+    let _fastScrollResetTimer = null;
+    let _fastScrollFlushTimer = null;
+    let _idleTextHandle = null;
+    let _idleTextUsesRic = false;
+
+    // Telemetria leve (ativável via ?debugPdfPerf=1 ou PdfEngine.setTelemetryEnabled(true))
+    let _telemetryMarksEnabled = /[?&]debugPdfPerf=1\b/.test(window.location.search);
+    const _perfSamples = [];
 
     let _transformRafId = null;
     let _paginaAlvoTravada = null;
     let _sincronizarPaginaNoScroll = false;
     let _scrollSyncRafId = null;
     let _navListenersBound = false;
-    let _pendingBottomAlign = null; // { pageNum: number, seq: number } | null
+    let _pendingBottomAlign = null;              // { pageNum: number, seq: number } | null
     let _bottomAlignSeq = 0;
 
     function _cancelarAlinhamentoPendente() {
@@ -129,6 +160,42 @@ window.PdfEngine = (function () {
 
                 // Zera left explicitamente para eliminar scrollLeft residual herdado de páginas ampliadas
                 scrollContainer.scrollTo({ top: targetScrollTop, left: 0, behavior: 'auto' });
+
+                // Evita que o salto programático dispare falso velocity gating nas páginas vizinhas
+                _lastScrollTop = scrollContainer.scrollTop;
+                _lastScrollTime = performance.now();
+                _isFastScrolling = false;
+                clearTimeout(_fastScrollResetTimer);
+                _fastScrollResetTimer = null;
+
+                // Sequência atômica de prioridade: purga fila -> enfileira destino -> cancela distantes -> dispara fila 1x
+                for (const [pQueued, item] of Array.from(_renderQueue.entries())) {
+                    if (!item.isTransformUpdate && Math.abs(pQueued - pageNum) > 3) {
+                        _renderQueue.delete(pQueued);
+                        if (item.container.dataset.loaded === 'queued' || item.container.dataset.loaded === 'loading') {
+                            item.container.dataset.loaded = 'false';
+                        }
+                    }
+                }
+
+                _renderZonePages.add(pageNum);
+                _interactiveZonePages.add(pageNum);
+
+                if (pageContainer.dataset.loaded !== 'true') {
+                    _enfileirarRenderizacao(pageNum, pageContainer, { urgente: true, processarFila: false });
+                } else if (_textLayerPending.has(pageNum)) {
+                    const jobTexto = _textLayerPending.get(pageNum);
+                    _textLayerPending.delete(pageNum);
+                    _montarCamadasInterativas(jobTexto);
+                }
+
+                for (const [pEmVoo, info] of Array.from(_inFlightRenders.entries())) {
+                    if (!info.isTransformUpdate && Math.abs(pEmVoo - pageNum) > 2) {
+                        _cancelarRenderJob(pEmVoo, info.container, { processarFila: false });
+                    }
+                }
+
+                _processarFilaRender();
 
                 _deps.atualizarDisplayPaginador(pageNum);
                 _notificarEstadoVisualizacao(pageNum);
@@ -647,6 +714,25 @@ window.PdfEngine = (function () {
         }, { passive: true });
 
         scrollContainer.addEventListener('scroll', () => {
+            const agora = performance.now();
+            const topAtual = scrollContainer.scrollTop;
+            const deltaY = topAtual - _lastScrollTop;
+            const deltaT = Math.max(1, agora - _lastScrollTime);
+
+            if (deltaY !== 0) _scrollDirection = deltaY > 0 ? 1 : -1;
+            const vel = Math.abs(deltaY) / deltaT;
+            _lastScrollTop = topAtual;
+            _lastScrollTime = agora;
+
+            if (vel >= FAST_SCROLL_VELOCITY_PX_MS) {
+                _isFastScrolling = true;
+                clearTimeout(_fastScrollResetTimer);
+                _fastScrollResetTimer = setTimeout(() => {
+                    _isFastScrolling = false;
+                    _processarFilaRender();
+                }, 110);
+            }
+
             if (!_sincronizarPaginaNoScroll || _paginaAlvoTravada !== null) return;
             if (_scrollSyncRafId) return;
             _scrollSyncRafId = requestAnimationFrame(() => {
@@ -819,7 +905,8 @@ window.PdfEngine = (function () {
                 fila.forEach(pNum => {
                     const targetEl = document.querySelector(`.pdf-page-container[data-page-number="${pNum}"]`);
                     if (targetEl) {
-                        renderizarPaginaElemento(pNum, targetEl, { isTransformUpdate: true });
+                        _renderZonePages.add(pNum);
+                        _enfileirarRenderizacao(pNum, targetEl, { isTransformUpdate: true, urgente: true });
                     }
                 });
             });
@@ -903,14 +990,19 @@ window.PdfEngine = (function () {
     }
 
     function _desmontarDocumentoAtual(opcoes = {}) {
-        const { preservarOverrides = false } = opcoes;
+        const { preservarOverrides = false, incrementarLoadSeq = false } = opcoes;
 
         // Incrementa a época ANTES de cancelar/limpar para invalidar qualquer Promise em voo
         _docEpoch++;
+        if (incrementarLoadSeq) _loadSeq++;
 
         if (_pdfRenderObserver) {
             _pdfRenderObserver.disconnect();
             _pdfRenderObserver = null;
+        }
+        if (_pdfInteractiveObserver) {
+            _pdfInteractiveObserver.disconnect();
+            _pdfInteractiveObserver = null;
         }
         if (_pdfDestroyObserver) {
             _pdfDestroyObserver.disconnect();
@@ -920,14 +1012,8 @@ window.PdfEngine = (function () {
             _pdfReadTracker.disconnect();
             _pdfReadTracker = null;
         }
-        if (_transformRafId) {
-            cancelAnimationFrame(_transformRafId);
-            _transformRafId = null;
-        }
-        if (_scrollSyncRafId) {
-            cancelAnimationFrame(_scrollSyncRafId);
-            _scrollSyncRafId = null;
-        }
+
+        _resetarEstadoAgendador();
 
         document.querySelectorAll('.pdf-page-container').forEach(container => {
             descarregarPaginaElemento(container);
@@ -939,6 +1025,7 @@ window.PdfEngine = (function () {
         _pageBaseDimensions.clear();
         _pendingTransforms.clear();
         _scrollAnchors.clear();
+        _perfSamples.length = 0;
         _cancelarAlinhamentoPendente();
         _paginaAlvoTravada = null;
         _sincronizarPaginaNoScroll = false;
@@ -948,10 +1035,11 @@ window.PdfEngine = (function () {
             _pageViewOverrides.clear();
         }
 
-        if (_pdfDoc && typeof _pdfDoc.destroy === 'function') {
-            try { _pdfDoc.destroy(); } catch (e) {}
-        }
+        const oldDoc = _pdfDoc;
+        const oldTask = _loadingTask;
         _pdfDoc = null;
+        _loadingTask = null;
+        _destruirReferenciaDocumento(oldDoc, oldTask);
     }
 
     /* ================================================
@@ -981,6 +1069,8 @@ window.PdfEngine = (function () {
             modo = 'retomada';
         }
 
+        const loadSeq = ++_loadSeq;
+
         let arrayBuffer;
         try {
             arrayBuffer = await file.arrayBuffer();
@@ -989,6 +1079,7 @@ window.PdfEngine = (function () {
             _deps.exibirToast('Não foi possível ler o arquivo selecionado.', 'erro');
             return { ok: false, motivo: 'erro_io' };
         }
+        if (loadSeq !== _loadSeq) return { ok: false, motivo: 'substituido' };
 
         // 1. Calcula o hash SHA-256 uma única vez antes de o pdf.js transferir o ArrayBuffer ao Worker
         let comparacao = { coincide: true, hash: null, isLegado: false };
@@ -998,19 +1089,29 @@ window.PdfEngine = (function () {
             const valido = await _deps.validarPdf(arrayBuffer);
             comparacao = { coincide: valido, hash: null, isLegado: false };
         }
+        if (loadSeq !== _loadSeq) return { ok: false, motivo: 'substituido' };
 
         // 2. Abre o PDF candidato em memória SEM tocar no documento atual
+        let novaTask = null;
         let novoDoc = null;
         try {
             const typedarray = new Uint8Array(arrayBuffer);
-            novoDoc = await pdfjsLib.getDocument({
+            novaTask = pdfjsLib.getDocument({
                 data: typedarray,
+                enableXfa: false,
                 verbosity: _obterVerbosityPdfJs()
-            }).promise;
+            });
+            novoDoc = await novaTask.promise;
         } catch (err) {
+            _destruirReferenciaDocumento(null, novaTask);
             console.error('Erro ao processar estrutura do PDF:', err);
             _deps.exibirToast('Erro ao ler o PDF. Verifique a integridade do arquivo.', 'erro');
             return { ok: false, motivo: 'pdf_invalido' };
+        }
+
+        if (loadSeq !== _loadSeq) {
+            _destruirReferenciaDocumento(novoDoc, novaTask);
+            return { ok: false, motivo: 'substituido' };
         }
 
         // 3. Inspeciona 1ª página (CNJ) e calcula o hash textual da última página do novoDoc
@@ -1022,9 +1123,17 @@ window.PdfEngine = (function () {
             numeroCnjCapa = await _extrairNumeroCnjCapa(firstPage);
             novaUltimaPaginaHash = await _calcularHashTextoPagina(novoDoc, novoDoc.numPages);
         } catch (err) {
-            try { await novoDoc.destroy(); } catch (e) {}
+            _destruirReferenciaDocumento(novoDoc, novaTask);
             _deps.exibirToast('Não foi possível ler as páginas do PDF.', 'erro');
             return { ok: false, motivo: 'pagina_invalida' };
+        }
+
+        if (loadSeq !== _loadSeq) {
+            if (firstPage && typeof firstPage.cleanup === 'function') {
+                try { firstPage.cleanup(); } catch (_) {}
+            }
+            _destruirReferenciaDocumento(novoDoc, novaTask);
+            return { ok: false, motivo: 'substituido' };
         }
 
         // 4. Se for retomada com divergência ou substituição (Hot-Swap), valida com o usuário
@@ -1045,11 +1154,19 @@ window.PdfEngine = (function () {
                 aceito = comparacao.coincide;
             }
 
+            if (loadSeq !== _loadSeq) {
+                if (firstPage && typeof firstPage.cleanup === 'function') {
+                    try { firstPage.cleanup(); } catch (_) {}
+                }
+                _destruirReferenciaDocumento(novoDoc, novaTask);
+                return { ok: false, motivo: 'substituido' };
+            }
+
             if (!aceito) {
                 if (firstPage && typeof firstPage.cleanup === 'function') {
-                    try { firstPage.cleanup(); } catch (e) {}
+                    try { firstPage.cleanup(); } catch (_) {}
                 }
-                try { await novoDoc.destroy(); } catch (e) {}
+                _destruirReferenciaDocumento(novoDoc, novaTask);
 
                 if (modo === 'retomada') {
                     const uploadInput = document.getElementById('pdf-upload');
@@ -1070,30 +1187,39 @@ window.PdfEngine = (function () {
                 processoCnj: numeroCnjCapa,
                 ultimaPaginaHash: novaUltimaPaginaHash
             });
+            if (loadSeq !== _loadSeq) {
+                if (firstPage && typeof firstPage.cleanup === 'function') {
+                    try { firstPage.cleanup(); } catch (_) {}
+                }
+                _destruirReferenciaDocumento(novoDoc, novaTask);
+                return { ok: false, motivo: 'substituido' };
+            }
         }
 
-        // 6. Desmonta o documento antigo (incrementando _docEpoch) e assume o novoDoc
+        // 6. Desmonta o documento antigo (incrementando _docEpoch e zerando o agendador) e assume o novoDoc
         const preservarOverrides = (modo !== 'novo');
         _desmontarDocumentoAtual({ preservarOverrides });
         _pdfDoc = novoDoc;
+        _loadingTask = novaTask;
         _currentPage = 1;
         const activeEpoch = _docEpoch;
+        const numPaginas = _pdfDoc.numPages;
 
         if (preservarOverrides) {
             for (const key of _pageViewOverrides.keys()) {
-                if (key > _pdfDoc.numPages) _pageViewOverrides.delete(key);
+                if (key > numPaginas) _pageViewOverrides.delete(key);
             }
         }
 
         _vincularListenersLiberacaoTrava();
-        document.getElementById('total-page-display').textContent = _pdfDoc.numPages;
+        document.getElementById('total-page-display').textContent = numPaginas;
 
         try {
             _pageLabelsGlobais = await _pdfDoc.getPageLabels();
         } catch (e) {
             _pageLabelsGlobais = null;
         }
-        if (activeEpoch !== _docEpoch) return { ok: false, motivo: 'substituido' };
+        if (activeEpoch !== _docEpoch || loadSeq !== _loadSeq) return { ok: false, motivo: 'substituido' };
 
         _deps.habilitarFerramentas();
 
@@ -1103,33 +1229,57 @@ window.PdfEngine = (function () {
         document.getElementById('pdf-placeholder').style.display = 'none';
         document.getElementById('floating-page-panel').style.display = 'flex';
 
-        _pdfRenderObserver = new IntersectionObserver((entries) => {
-            entries.forEach(entry => {
-                const container = entry.target;
-                if (entry.isIntersecting) {
-                    if (container.dataset.loaded === 'false') {
-                        container.dataset.loaded = 'loading'; 
-                        container._scrollRaf = requestAnimationFrame(() => {
-                            renderizarPaginaElemento(parseInt(container.dataset.pageNumber, 10), container);
-                        });
-                    }
-                } else {
-                    if (container._scrollRaf && container.dataset.loaded === 'loading') {
-                        cancelAnimationFrame(container._scrollRaf);
-                        container._scrollRaf = null;
-                        container.dataset.loaded = 'false';
-                    }
-                }
-            });
-        }, { root: document.getElementById('pdf-container'), rootMargin: '800px 0px', threshold: 0 });
+        const scrollRoot = document.getElementById('pdf-container');
 
         // Raiz oculta (ex.: #pdf-stage em display:none na aba Anotações):
-        // Usa o snapshot imutável da própria entrada (sem race condition em trocas rápidas de aba)
+        // Usa o snapshot imutável da própria entrada para proteger todos os 4 observers em trocas de aba
         const raizOculta = (entry) =>
             !entry.rootBounds || entry.rootBounds.width === 0 || entry.rootBounds.height === 0;
 
-        // Observer de Destruição Agressiva (cobre 'true' e 'loading' para impedir vazamento de VRAM)
+        // 1) Zona Visual (1200px)
+        _pdfRenderObserver = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (raizOculta(entry)) return;
+                const container = entry.target;
+                const pageNum = parseInt(container.dataset.pageNumber, 10);
+
+                if (entry.isIntersecting) {
+                    _renderZonePages.add(pageNum);
+                    if (container.dataset.loaded === 'false') {
+                        _enfileirarRenderizacao(pageNum, container);
+                    }
+                } else {
+                    _renderZonePages.delete(pageNum);
+                    if (container.dataset.loaded !== 'true') {
+                        _cancelarRenderJob(pageNum, container);
+                    }
+                }
+            });
+        }, { root: scrollRoot, rootMargin: '1200px 0px', threshold: 0 });
+
+        // 2) Zona Interativa (250px: garante TextLayer pronta na folha visível e na vizinha cross-page)
+        _pdfInteractiveObserver = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (raizOculta(entry)) return;
+                const container = entry.target;
+                const pageNum = parseInt(container.dataset.pageNumber, 10);
+
+                if (entry.isIntersecting) {
+                    _interactiveZonePages.add(pageNum);
+                    const jobTexto = _textLayerPending.get(pageNum);
+                    if (jobTexto) {
+                        _textLayerPending.delete(pageNum);
+                        _montarCamadasInterativas(jobTexto);
+                    }
+                } else {
+                    _interactiveZonePages.delete(pageNum);
+                }
+            });
+        }, { root: scrollRoot, rootMargin: '250px 0px', threshold: 0 });
+
+        // 3) Zona de Retenção/Descarte (3000px preservados)
         _pdfDestroyObserver = new IntersectionObserver((entries) => {
+            let descarregou = false;
             entries.forEach(entry => {
                 if (raizOculta(entry)) return;
                 const container = entry.target;
@@ -1139,16 +1289,20 @@ window.PdfEngine = (function () {
                     _activePages.delete(container);
                     if (container.dataset.loaded !== 'false') {
                         descarregarPaginaElemento(container);
-                        container.dataset.loaded = 'false';
+                        descarregou = true;
                     }
                 }
             });
-        }, { root: document.getElementById('pdf-container'), rootMargin: '3000px 0px', threshold: 0 });
+            if (descarregou && _inFlightRenders.size < MAX_CONCURRENT_RENDERS && _renderQueue.size > 0) {
+                _processarFilaRender();
+            }
+        }, { root: scrollRoot, rootMargin: '3000px 0px', threshold: 0 });
 
-        // Tracker de Leitura (Atualiza display de página e HUD de visualização)
+        // 4) Tracker de Leitura (Atualiza display de página e HUD de visualização)
         _pdfReadTracker = new IntersectionObserver((entries) => {
             if (_paginaAlvoTravada !== null) return;
             entries.forEach(entry => {
+                if (raizOculta(entry)) return;
                 if (entry.isIntersecting) {
                     const pageNum = parseInt(entry.target.dataset.pageNumber, 10);
                     _currentPage = pageNum;
@@ -1156,12 +1310,12 @@ window.PdfEngine = (function () {
                     _notificarEstadoVisualizacao(pageNum);
                 }
             });
-        }, { root: document.getElementById('pdf-container'), rootMargin: '-15% 0px -80% 0px', threshold: 0 });
+        }, { root: scrollRoot, rootMargin: '-15% 0px -80% 0px', threshold: 0 });
 
         const viewportCSS = firstPage.getViewport({ scale: BASE_SCALE });
         const fragment = document.createDocumentFragment();
 
-        for (let i = 1; i <= _pdfDoc.numPages; i++) {
+        for (let i = 1; i <= numPaginas; i++) {
             const pageContainer = document.createElement('div');
             pageContainer.className = 'pdf-page-container';
             pageContainer.dataset.pageNumber = i;
@@ -1175,12 +1329,13 @@ window.PdfEngine = (function () {
                 box-shadow: var(--shadow-md);
             `;
             fragment.appendChild(pageContainer);
-            
+
             _pdfRenderObserver.observe(pageContainer);
+            _pdfInteractiveObserver.observe(pageContainer);
             _pdfDestroyObserver.observe(pageContainer);
             _pdfReadTracker.observe(pageContainer);
         }
-        
+
         wrapper.appendChild(fragment);
         _notificarEstadoVisualizacao(_currentPage);
 
@@ -1191,15 +1346,17 @@ window.PdfEngine = (function () {
         // Primeiro parâmetro: false quando 'novo' (retrocompatível com checagens booleanas legadas)
         await _deps.onPdfCarregado(modo === 'novo' ? false : modo, {
             modo,
-            numPaginas: _pdfDoc.numPages,
+            numPaginas,
             numeroCnj: numeroCnjCapa,
             hash: comparacao.hash,
             ultimaPaginaHash: novaUltimaPaginaHash
         });
 
+        if (activeEpoch !== _docEpoch) return { ok: false, motivo: 'substituido' };
+
         return {
             ok: true,
-            numPaginas: _pdfDoc.numPages,
+            numPaginas,
             numeroCnj: numeroCnjCapa
         };
     }
@@ -1479,16 +1636,283 @@ window.PdfEngine = (function () {
         };
     }
 
-    async function renderizarPaginaElemento(num, container, options = {}) {
-        if (!_pdfDoc) return;
-        const epoch = _docEpoch;
+    function _registrarMetricaPagina(amostra) {
+        _perfSamples.push(amostra);
+        if (_perfSamples.length > MAX_PERF_SAMPLES) _perfSamples.shift();
+    }
 
+    function _destruirReferenciaDocumento(doc, task) {
+        if (doc && typeof doc.destroy === 'function') {
+            Promise.resolve(doc.destroy()).catch(() => {});
+        } else if (task && typeof task.destroy === 'function') {
+            Promise.resolve(task.destroy()).catch(() => {});
+        }
+    }
+
+    function _agendarPosPintura(fn) {
+        if (document.visibilityState !== 'visible') {
+            setTimeout(fn, 0);
+            return;
+        }
+        // rAF alinha ao próximo frame; setTimeout(0) executa após o paint desse frame
+        requestAnimationFrame(() => {
+            setTimeout(fn, 0);
+        });
+    }
+
+    function _resetarEstadoAgendador() {
+        clearTimeout(_fastScrollResetTimer);
+        _fastScrollResetTimer = null;
+        clearTimeout(_fastScrollFlushTimer);
+        _fastScrollFlushTimer = null;
+        if (_transformRafId) {
+            cancelAnimationFrame(_transformRafId);
+            _transformRafId = null;
+        }
+        if (_scrollSyncRafId) {
+            cancelAnimationFrame(_scrollSyncRafId);
+            _scrollSyncRafId = null;
+        }
+
+        if (_idleTextHandle !== null) {
+            if (_idleTextUsesRic && typeof window.cancelIdleCallback === 'function') {
+                window.cancelIdleCallback(_idleTextHandle);
+            } else {
+                clearTimeout(_idleTextHandle);
+            }
+            _idleTextHandle = null;
+        }
+
+        // Cancela de fato qualquer renderização ativa do documento anterior
+        for (const info of _inFlightRenders.values()) {
+            const c = info.container;
+            if (!c) continue;
+            c._renderSeq = (c._renderSeq || 0) + 1;
+            if (c._renderTask) {
+                try { c._renderTask.cancel(); } catch (_) {}
+                c._renderTask = null;
+            }
+            if (c._pdfPageRef && typeof c._pdfPageRef.cleanup === 'function') {
+                try { c._pdfPageRef.cleanup(); } catch (_) {}
+                c._pdfPageRef = null;
+            }
+        }
+
+        _isFastScrolling = false;
+        _scrollDirection = 1;
+        _lastScrollTop = 0;
+        _lastScrollTime = performance.now();
+        _renderZonePages.clear();
+        _interactiveZonePages.clear();
+        _renderQueue.clear();
+        _inFlightRenders.clear();
+        _textLayerPending.clear();
+        _textLayerInFlight.clear();
+    }
+
+    function _enfileirarRenderizacao(pageNum, container, opcoes = {}) {
+        if (!_pdfDoc || !container) return;
+        const {
+            isTransformUpdate = false,
+            urgente = false,
+            processarFila = true
+        } = opcoes;
+
+        const existente = _renderQueue.get(pageNum);
+        const mergedTransform = isTransformUpdate || Boolean(existente?.isTransformUpdate);
+        const mergedUrgente = urgente || Boolean(existente?.urgente);
+
+        if (!mergedTransform && container.dataset.loaded === 'true') return;
+        if (!mergedTransform && _inFlightRenders.has(pageNum)) return;
+
+        // Em zoom/rotação, libera de imediato eventual render obsoleto da mesma página
+        if (mergedTransform && _inFlightRenders.has(pageNum)) {
+            container._renderSeq = (container._renderSeq || 0) + 1;
+            if (container._renderTask) {
+                try { container._renderTask.cancel(); } catch (_) {}
+                container._renderTask = null;
+            }
+            _inFlightRenders.delete(pageNum);
+        }
+
+        // Estado 'queued' (sem shimmer/spinner) enquanto aguarda vaga ou desaceleração do scroll
+        if (container.dataset.loaded === 'false') {
+            container.dataset.loaded = 'queued';
+        }
+        _renderQueue.set(pageNum, { container, isTransformUpdate: mergedTransform, urgente: mergedUrgente });
+
+        if (!processarFila) return;
+
+        // Velocity gating: debounce SOMENTE em arraste rápido; leitura normal tem 0ms de atraso
+        if (_isFastScrolling && !mergedUrgente && !mergedTransform) {
+            if (_fastScrollFlushTimer === null) {
+                _fastScrollFlushTimer = setTimeout(() => {
+                    _fastScrollFlushTimer = null;
+                    _processarFilaRender();
+                }, FAST_SCROLL_DEBOUNCE_MS);
+            }
+            return;
+        }
+
+        _processarFilaRender();
+    }
+
+    function _cancelarRenderJob(pageNum, container, { processarFila = true, permitirCancelarTransform = false } = {}) {
+        _renderQueue.delete(pageNum);
+        _textLayerPending.delete(pageNum);
+
+        const emVoo = _inFlightRenders.get(pageNum);
+        if (emVoo && (permitirCancelarTransform || !emVoo.isTransformUpdate)) {
+            if (container) {
+                container._renderSeq = (container._renderSeq || 0) + 1;
+                if (container._renderTask) {
+                    try { container._renderTask.cancel(); } catch (_) {}
+                    container._renderTask = null;
+                }
+                if (container._pdfPageRef && container.dataset.loaded !== 'true') {
+                    try { container._pdfPageRef.cleanup(); } catch (_) {}
+                    container._pdfPageRef = null;
+                }
+                if (container.dataset.loaded !== 'true') {
+                    container.dataset.loaded = 'false';
+                }
+            }
+            _inFlightRenders.delete(pageNum);
+        } else if (container && (container.dataset.loaded === 'queued' || container.dataset.loaded === 'loading')) {
+            container.dataset.loaded = 'false';
+        }
+
+        if (processarFila) _processarFilaRender();
+    }
+
+    function _processarFilaRender() {
+        if (!_pdfDoc) return;
+
+        while (_inFlightRenders.size < MAX_CONCURRENT_RENDERS && _renderQueue.size > 0) {
+            let melhorPage = null;
+            let melhorScore = Infinity;
+
+            for (const [pNum, item] of _renderQueue.entries()) {
+                if (!item.isTransformUpdate && !item.urgente && !_renderZonePages.has(pNum)) {
+                    _renderQueue.delete(pNum);
+                    if (item.container.dataset.loaded === 'queued' || item.container.dataset.loaded === 'loading') {
+                        item.container.dataset.loaded = 'false';
+                    }
+                    continue;
+                }
+
+                const delta = pNum - _currentPage;
+                const dist = Math.abs(delta);
+                const naDirecaoScroll = (delta === 0) || ((delta * _scrollDirection) > 0);
+                const bonus =
+                    (item.isTransformUpdate ? -20000 : 0) +
+                    (item.urgente ? -10000 : 0) +
+                    (_interactiveZonePages.has(pNum) ? -1000 : 0) +
+                    (naDirecaoScroll ? -10 : 0);
+                const score = bonus + dist;
+
+                if (score < melhorScore) {
+                    melhorScore = score;
+                    melhorPage = pNum;
+                }
+            }
+
+            if (melhorPage === null) break;
+
+            const item = _renderQueue.get(melhorPage);
+            _renderQueue.delete(melhorPage);
+
+            // Se houver render anterior nessa mesma página (ex.: novo zoom/rotação), cancela antes de substituir
+            const anterior = _inFlightRenders.get(melhorPage);
+            if (anterior) {
+                item.container._renderSeq = (item.container._renderSeq || 0) + 1;
+                if (item.container._renderTask) {
+                    try { item.container._renderTask.cancel(); } catch (_) {}
+                    item.container._renderTask = null;
+                }
+            }
+
+            // SOMENTE ao adquirir vaga real no Worker o estado passa para 'loading' (ativa shimmer/spinner)
+            if (item.container.dataset.loaded !== 'true') {
+                item.container.dataset.loaded = 'loading';
+            }
+
+            const jobId = ++_renderJobSeq;
+            _inFlightRenders.set(melhorPage, {
+                jobId,
+                container: item.container,
+                isTransformUpdate: item.isTransformUpdate
+            });
+
+            _executarRenderJob(melhorPage, item.container, {
+                isTransformUpdate: item.isTransformUpdate
+            }).finally(() => {
+                // Identidade por jobId: um .finally() antigo jamais apaga uma renderização nova
+                if (_inFlightRenders.get(melhorPage)?.jobId === jobId) {
+                    _inFlightRenders.delete(melhorPage);
+                }
+                _processarFilaRender();
+                if (_inFlightRenders.size === 0 && _renderQueue.size === 0) {
+                    _agendarTextoOcioso();
+                }
+            });
+        }
+    }
+
+    function _aplicarCompensacaoScrollPosCommit(num, container, rotation) {
+        const anchor = _scrollAnchors.get(num);
+        if (anchor) {
+            _scrollAnchors.delete(num);
+            const scrollContainer = document.getElementById('pdf-container');
+            if (scrollContainer) {
+                const scRect = scrollContainer.getBoundingClientRect();
+                const newPgRect = container.getBoundingClientRect();
+
+                const targetTop =
+                    scrollContainer.scrollTop +
+                    (newPgRect.top - scRect.top) +
+                    (newPgRect.height * anchor.ratioY) -
+                    (scRect.height / 2);
+
+                const effectiveRatioX = (rotation === anchor.baseRotation) ? anchor.ratioX : 0.5;
+                const maxLeft = Math.max(0, scrollContainer.scrollWidth - scrollContainer.clientWidth);
+                const rawTargetLeft = newPgRect.width > scRect.width
+                    ? scrollContainer.scrollLeft +
+                      (newPgRect.left - scRect.left) +
+                      (newPgRect.width * effectiveRatioX) -
+                      (scRect.width / 2)
+                    : 0;
+
+                scrollContainer.scrollTo({
+                    top: Math.max(0, targetTop),
+                    left: Math.max(0, Math.min(maxLeft, rawTargetLeft)),
+                    behavior: 'auto'
+                });
+            }
+            return;
+        }
+
+        if (_pendingBottomAlign && _pendingBottomAlign.pageNum === num) {
+            _cancelarAlinhamentoPendente();
+            const scrollContainer = document.getElementById('pdf-container');
+            if (scrollContainer) {
+                const adjustedTop = _calcularScrollTopPagina(scrollContainer, container, 'bottom');
+                scrollContainer.scrollTo({ top: adjustedTop, left: 0, behavior: 'auto' });
+            }
+        }
+    }
+
+    async function _executarRenderJob(num, container, options = {}) {
+        if (!_pdfDoc) return;
+
+        const epoch = _docEpoch;
+        const docRef = _pdfDoc;
         const { isTransformUpdate = false } = options;
         const isReRenderSemFlash = isTransformUpdate && container.dataset.loaded === 'true';
-
         const renderSeq = (container._renderSeq = (container._renderSeq || 0) + 1);
+
         if (container._renderTask) {
-            try { container._renderTask.cancel(); } catch (e) {}
+            try { container._renderTask.cancel(); } catch (_) {}
             container._renderTask = null;
         }
 
@@ -1498,63 +1922,81 @@ window.PdfEngine = (function () {
             container.innerHTML = '';
         }
 
-        let page;
-        try {
-            page = await _pdfDoc.getPage(num);
-        } catch (err) {
-            if (epoch === _docEpoch && container._renderSeq === renderSeq) {
-                container.classList.remove('is-page-updating');
-                if (!isReRenderSemFlash) container.dataset.loaded = 'false';
-            }
-            return;
-        }
-        if (epoch !== _docEpoch || !_pdfDoc) {
-            if (page && typeof page.cleanup === 'function') {
-                try { page.cleanup(); } catch (e) {}
-            }
-            return;
-        }
-        if (container._renderSeq !== renderSeq) return;
-
-        container._pdfPageRef = page;
-
-        const baseViewport = page.getViewport({ scale: BASE_SCALE });
-        _pageBaseDimensions.set(num, { width: baseViewport.width, height: baseViewport.height });
-
-        const { zoom, rotation } = getPageViewState(num);
-        const finalScale = BASE_SCALE * zoom;
-        const finalRotation = ((page.rotate || 0) + rotation) % 360;
-        const viewport = page.getViewport({ scale: finalScale, rotation: finalRotation });
-
-        // Teto de VRAM em telas Retina + zoom 250%
-        const rawDpr = window.devicePixelRatio || 1;
-        const rawPixelArea = viewport.width * viewport.height * rawDpr * rawDpr;
-        const effectiveDpr = rawPixelArea > MAX_CANVAS_PIXELS
-            ? Math.max(1, Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, viewport.width * viewport.height)))
-            : rawDpr;
-
-        // 1. Renderização pesada do <canvas> 100% OFF-DOM (folha atual segue visível sem flash)
-        const canvas = document.createElement('canvas');
-        const ctx = canvas.getContext('2d');
-        canvas.width = Math.floor(viewport.width * effectiveDpr);
-        canvas.height = Math.floor(viewport.height * effectiveDpr);
-        canvas.style.cssText = 'position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: block;';
-
-        const transform = effectiveDpr !== 1 ? [effectiveDpr, 0, 0, effectiveDpr, 0, 0] : null;
-        container._renderTask = page.render({
-            canvasContext: ctx,
-            transform: transform,
-            viewport: viewport
-        });
+        const t0 = performance.now();
+        if (_telemetryMarksEnabled) performance.mark(`jn-page-start-${num}`);
 
         let committed = false;
 
         try {
-            await container._renderTask.promise;
-            container._renderTask = null;
-            if (epoch !== _docEpoch || !_pdfDoc || container._renderSeq !== renderSeq) return;
+            const tGetPage = performance.now();
+            const page = await _pdfDoc.getPage(num);
+            const getPageMs = performance.now() - tGetPage;
+            if (epoch !== _docEpoch || _pdfDoc !== docRef) {
+                if (page && typeof page.cleanup === 'function') {
+                    try { page.cleanup(); } catch (_) {}
+                }
+                return;
+            }
+            if (container._renderSeq !== renderSeq) return;
 
-            // 2. Commit Atômico: redimensiona e substitui os filhos num único frame
+            container._pdfPageRef = page;
+
+            const baseViewport = page.getViewport({ scale: BASE_SCALE });
+            _pageBaseDimensions.set(num, { width: baseViewport.width, height: baseViewport.height });
+
+            const { zoom, rotation } = getPageViewState(num);
+            const finalScale = BASE_SCALE * zoom;
+            const finalRotation = ((page.rotate || 0) + rotation) % 360;
+            const viewport = page.getViewport({ scale: finalScale, rotation: finalRotation });
+
+            // Nitidez nativa preservada (DPR integral + teto 16,7 MP)
+            const rawDpr = window.devicePixelRatio || 1;
+            const rawPixelArea = viewport.width * viewport.height * rawDpr * rawDpr;
+            const effectiveDpr = rawPixelArea > MAX_CANVAS_PIXELS
+                ? Math.max(1, Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, viewport.width * viewport.height)))
+                : rawDpr;
+
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d', { alpha: false });
+            canvas.width = Math.floor(viewport.width * effectiveDpr);
+            canvas.height = Math.floor(viewport.height * effectiveDpr);
+            canvas.style.cssText = 'position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: block;';
+
+            canvas.addEventListener('contextlost', () => {
+                if (!canvas.isConnected || epoch !== _docEpoch || container._renderSeq !== renderSeq) return;
+                container.dataset.needsCanvasRecovery = 'true';
+            });
+
+            canvas.addEventListener('contextrestored', () => {
+                if (!_pdfDoc || epoch !== _docEpoch || _pdfDoc !== docRef || !canvas.isConnected || container._renderSeq !== renderSeq) return;
+                if (container.dataset.loaded !== 'true') return;
+                container.dataset.needsCanvasRecovery = 'true';
+
+                const abaVisivel = document.visibilityState === 'visible'
+                    && (document.body.dataset.activeTab || 'leitura') === 'leitura';
+                if (abaVisivel) {
+                    const estavaInterativa = _interactiveZonePages.has(num);
+                    descarregarPaginaElemento(container);
+                    _renderZonePages.add(num);
+                    if (estavaInterativa) _interactiveZonePages.add(num);
+                    _enfileirarRenderizacao(num, container, { urgente: true });
+                }
+            });
+
+            const transform = effectiveDpr !== 1 ? [effectiveDpr, 0, 0, effectiveDpr, 0, 0] : null;
+            const tRender = performance.now();
+            container._renderTask = page.render({
+                canvasContext: ctx,
+                transform: transform,
+                viewport: viewport,
+                background: 'rgb(255,255,255)'
+            });
+
+            await container._renderTask.promise;
+            const renderMs = performance.now() - tRender;
+            if (epoch !== _docEpoch || _pdfDoc !== docRef || container._renderSeq !== renderSeq) return;
+
+            // Commit síncrono atômico no mesmo turno antes de qualquer paint do browser
             const textLayer = document.createElement('div');
             textLayer.className = 'textLayer';
             textLayer.style.setProperty('--scale-factor', viewport.scale);
@@ -1571,100 +2013,140 @@ window.PdfEngine = (function () {
             container.style.height = Math.floor(viewport.height) + 'px';
             container.classList.toggle('is-page-transformed', zoom !== 1.0 || rotation !== 0);
             container.replaceChildren(canvas, textLayer, highlightLayerDiv, drawingLayerSvg);
-            container.classList.remove('is-page-updating');
-            container.dataset.loaded = 'true';
-            committed = true;
 
-            // 3. Compensa o scroll em 2D usando a âncora preservada
-            const anchor = _scrollAnchors.get(num);
-            if (anchor) {
-                _scrollAnchors.delete(num);
-                const scrollContainer = document.getElementById('pdf-container');
-                if (scrollContainer) {
-                    const scRect = scrollContainer.getBoundingClientRect();
-                    const newPgRect = container.getBoundingClientRect();
-
-                    const targetTop =
-                        scrollContainer.scrollTop +
-                        (newPgRect.top - scRect.top) +
-                        (newPgRect.height * anchor.ratioY) -
-                        (scRect.height / 2);
-
-                    const effectiveRatioX = (rotation === anchor.baseRotation) ? anchor.ratioX : 0.5;
-                    const maxLeft = Math.max(0, scrollContainer.scrollWidth - scrollContainer.clientWidth);
-                    const rawTargetLeft = newPgRect.width > scRect.width
-                        ? scrollContainer.scrollLeft +
-                          (newPgRect.left - scRect.left) +
-                          (newPgRect.width * effectiveRatioX) -
-                          (scRect.width / 2)
-                        : 0;
-
-                    scrollContainer.scrollTo({
-                        top: Math.max(0, targetTop),
-                        left: Math.max(0, Math.min(maxLeft, rawTargetLeft)),
-                        behavior: 'auto'
-                    });
-                }
-            }
-
-            if (!anchor && _pendingBottomAlign && _pendingBottomAlign.pageNum === num) {
-                _cancelarAlinhamentoPendente();
-                const scrollContainer = document.getElementById('pdf-container');
-                if (scrollContainer) {
-                    const adjustedTop = _calcularScrollTopPagina(scrollContainer, container, 'bottom');
-                    scrollContainer.scrollTo({ top: adjustedTop, left: 0, behavior: 'auto' });
-                }
-            }
-
-            // 4. Subcamada isolada: Highlights e Alfinetes (síncrono)
+            // SEGURANÇA LGPD FAIL-CLOSED: tarjas e highlights executam imediatamente após anexar
+            // (antes de qualquer outra rotina que possa lançar erro). Se falhar com tarjas ativas,
+            // remove o canvas antes do repaint do navegador.
             try {
                 _renderizarHighlightsDaPagina(num, highlightLayerDiv);
-            } catch (highlightErr) {
-                console.error(`[PdfEngine] Falha isolada ao desenhar highlights da página ${num}:`, highlightErr);
+            } catch (hlErr) {
+                console.error(`[PdfEngine] Erro ao aplicar highlights/tarjas na página ${num}:`, hlErr);
+                if (window.RedactionManager?.temAnonimizacoes?.()) {
+                    container.replaceChildren();
+                    container.classList.remove('is-page-updating');
+                    container.dataset.loaded = 'false';
+                    delete container.dataset.textLoaded;
+                    return;
+                }
             }
 
-            // 4.1. Subcamada isolada: Desenho Livre Vetorial (síncrono)
             try {
                 if (window.PdfDrawingManager && typeof PdfDrawingManager.renderizarPagina === 'function') {
                     PdfDrawingManager.renderizarPagina(num, drawingLayerSvg);
                 }
-            } catch (drawingErr) {
-                console.error(`[PdfEngine] Falha isolada ao renderizar desenhos da página ${num}:`, drawingErr);
+            } catch (drawErr) {
+                console.warn(`[PdfEngine] Falha isolada ao renderizar desenhos da página ${num}:`, drawErr);
             }
 
-            // 5. Subcamada isolada: TextLayer e Metadados (assíncrono)
+            container.classList.remove('is-page-updating');
+            container.dataset.loaded = 'true';
+            container.dataset.textLoaded = 'pending';
+            delete container.dataset.needsCanvasRecovery;
+            committed = true;
+
+            // Compensação de scroll isolada (nunca afeta o estado visual nem as tarjas já aplicadas)
             try {
-                const textContent = await page.getTextContent();
-                if (epoch !== _docEpoch || !_pdfDoc || container._renderSeq !== renderSeq) return;
-
-                const textContentOrdenado = _normalizarTextContentParaLeitura(textContent, viewport);
-
-                const tl = new pdfjsLib.TextLayer({
-                    textContentSource: textContentOrdenado,
-                    container: textLayer,
-                    viewport: viewport
-                });
-                await tl.render();
-                if (epoch !== _docEpoch || !_pdfDoc || container._renderSeq !== renderSeq) return;
-
-                if (!_pageMetadataCache.has(num)) {
-                    extrairMetadadosDaPagina(num, textContent).then(() => {
-                        if (epoch === _docEpoch) _deps.atualizarDisplayPaginador(num);
-                    });
-                }
-            } catch (textErr) {
-                if (epoch === _docEpoch && container._renderSeq === renderSeq && textErr?.name !== 'AbortException') {
-                    console.warn(`[PdfEngine] Falha isolada na TextLayer da página ${num}:`, textErr);
-                }
+                _aplicarCompensacaoScrollPosCommit(num, container, rotation);
+            } catch (scrollErr) {
+                console.warn(`[PdfEngine] Falha isolada na compensação de scroll da página ${num}:`, scrollErr);
             }
 
-            // 6. Subcamada isolada: AnnotationLayer (desacoplada da TextLayer)
+            _registrarMetricaPagina({
+                page: num,
+                getPageMs: Math.round(getPageMs),
+                renderMs: Math.round(renderMs),
+                totalFase1Ms: Math.round(performance.now() - t0)
+            });
+            if (_telemetryMarksEnabled) {
+                performance.mark(`jn-page-fase1-end-${num}`);
+                performance.measure(`jn-page-fase1-${num}`, `jn-page-start-${num}`, `jn-page-fase1-end-${num}`);
+            }
+
+            // Fase 2: em transformUpdate (zoom/rotação), conclui direto;
+            // na Zona Interativa (250px), aguarda o paint real do canvas (rAF + setTimeout 0);
+            // no buffer distante (250px..1200px), fica em _textLayerPending até entrar na zona ou ociosidade.
+            const jobTexto = { num, container, viewport, renderSeq, textLayer, docRef, epoch };
+            if (isTransformUpdate) {
+                await _montarCamadasInterativas(jobTexto);
+            } else if (_interactiveZonePages.has(num) || num === _currentPage) {
+                _textLayerPending.set(num, jobTexto);
+                _agendarPosPintura(() => {
+                    const pendente = _textLayerPending.get(num);
+                    if (pendente && pendente.renderSeq === renderSeq && pendente.epoch === _docEpoch) {
+                        _textLayerPending.delete(num);
+                        _montarCamadasInterativas(pendente);
+                    }
+                });
+            } else {
+                _textLayerPending.set(num, jobTexto);
+            }
+        } catch (err) {
+            if (err?.name !== 'RenderingCancelledException' && err?.name !== 'AbortException' && epoch === _docEpoch) {
+                console.error('Erro ao renderizar página PDF:', err);
+            }
+            if (epoch === _docEpoch && container._renderSeq === renderSeq) {
+                container.classList.remove('is-page-updating');
+                if (!committed && !isReRenderSemFlash) container.dataset.loaded = 'false';
+            }
+        } finally {
+            if (epoch === _docEpoch && container._renderSeq === renderSeq) {
+                container._renderTask = null;
+            }
+        }
+    }
+
+    async function _montarCamadasInterativas(job) {
+        const { num, container, viewport, renderSeq, textLayer, docRef, epoch } = job;
+        if (!_pdfDoc || epoch !== _docEpoch || _pdfDoc !== docRef || container._renderSeq !== renderSeq || !container.contains(textLayer)) {
+            return;
+        }
+        if (container.dataset.textLoaded === 'true' || _textLayerInFlight.get(num) === renderSeq) return;
+
+        _textLayerInFlight.set(num, renderSeq);
+        container.dataset.textLoaded = 'loading';
+
+        try {
+            const page = container._pdfPageRef || await _pdfDoc.getPage(num);
+            if (epoch !== _docEpoch || _pdfDoc !== docRef || container._renderSeq !== renderSeq) return;
+
+            const tTxt = performance.now();
+            const textContent = await page.getTextContent();
+            const textContentMs = performance.now() - tTxt;
+            if (epoch !== _docEpoch || container._renderSeq !== renderSeq || !container.contains(textLayer)) return;
+
+            const tNorm = performance.now();
+            const textContentOrdenado = _normalizarTextContentParaLeitura(textContent, viewport);
+            const normalizeMs = performance.now() - tNorm;
+
+            const tLayer = performance.now();
+            const tl = new pdfjsLib.TextLayer({
+                textContentSource: textContentOrdenado,
+                container: textLayer,
+                viewport: viewport
+            });
+            await tl.render();
+            const textLayerMs = performance.now() - tLayer;
+            if (epoch !== _docEpoch || container._renderSeq !== renderSeq || !container.contains(textLayer)) return;
+
+            container.dataset.textLoaded = 'true';
+
+            const amostra = [..._perfSamples].reverse().find(s => s.page === num && s.textLayerMs === undefined);
+            if (amostra) {
+                amostra.textContentMs = Math.round(textContentMs);
+                amostra.normalizeMs = Math.round(normalizeMs);
+                amostra.textLayerMs = Math.round(textLayerMs);
+            }
+
+            if (!_pageMetadataCache.has(num)) {
+                extrairMetadadosDaPagina(num, textContent).then(() => {
+                    if (epoch === _docEpoch) _deps.atualizarDisplayPaginador(num);
+                });
+            }
+
             let annotationLayerDiv = null;
             try {
                 const annotationData = await page.getAnnotations();
-                if (epoch !== _docEpoch || !_pdfDoc || container._renderSeq !== renderSeq) return;
-
-                if (annotationData && annotationData.length > 0 && container.isConnected) {
+                if (annotationData && annotationData.length > 0 && epoch === _docEpoch && container._renderSeq === renderSeq && container.contains(textLayer)) {
                     annotationLayerDiv = document.createElement('div');
                     annotationLayerDiv.className = 'annotationLayer';
                     annotationLayerDiv.style.setProperty('--scale-factor', viewport.scale);
@@ -1677,7 +2159,6 @@ window.PdfEngine = (function () {
                         linkService: jurisLinkService,
                         renderInteractiveForms: false
                     });
-
                     await annotationLayer.render({
                         annotations: annotationData,
                         viewport: viewport,
@@ -1685,29 +2166,63 @@ window.PdfEngine = (function () {
                         linkService: jurisLinkService
                     });
                 }
-            } catch (annErr) {
+            } catch (annotErr) {
                 if (annotationLayerDiv && annotationLayerDiv.isConnected) {
                     annotationLayerDiv.remove();
+                } else {
+                    container.querySelector(':scope > .annotationLayer')?.remove();
                 }
-                if (epoch === _docEpoch && container._renderSeq === renderSeq && annErr?.name !== 'AbortException') {
-                    console.warn(`[PdfEngine] Falha isolada na AnnotationLayer da página ${num}:`, annErr);
+                if (epoch === _docEpoch && container._renderSeq === renderSeq && annotErr?.name !== 'AbortException') {
+                    console.warn(`[PdfEngine] Falha isolada ao renderizar anotações da página ${num}:`, annotErr);
                 }
             }
         } catch (err) {
-            if (err?.name !== 'RenderingCancelledException' && epoch === _docEpoch) {
-                console.error('Erro ao renderizar página PDF:', err);
+            if (err?.name !== 'RenderingCancelledException' && err?.name !== 'AbortException' && epoch === _docEpoch) {
+                console.warn(`[PdfEngine] Falha na camada interativa da página ${num}:`, err);
             }
-            if (epoch === _docEpoch && container._renderSeq === renderSeq) {
-                container.classList.remove('is-page-updating');
-                // Só reverte data-loaded se a falha ocorreu ANTES do commit do canvas
-                if (!committed && !isReRenderSemFlash) {
-                    container.dataset.loaded = 'false';
-                }
+            // Permite nova tentativa se a página ainda estiver montada e válida
+            if (epoch === _docEpoch && container._renderSeq === renderSeq && container.contains(textLayer) && _pdfDoc === docRef) {
+                container.dataset.textLoaded = 'pending';
+                _textLayerPending.set(num, job);
             }
         } finally {
-            if (epoch === _docEpoch && container._renderSeq === renderSeq) {
-                container._renderTask = null;
+            if (_textLayerInFlight.get(num) === renderSeq) {
+                _textLayerInFlight.delete(num);
             }
+        }
+    }
+
+    function _agendarTextoOcioso() {
+        if (_textLayerPending.size === 0 || _idleTextHandle !== null) return;
+        if (_inFlightRenders.size > 0 || _renderQueue.size > 0) return;
+
+        const processarUm = async () => {
+            _idleTextHandle = null;
+            if (!_pdfDoc || _inFlightRenders.size > 0 || _renderQueue.size > 0 || _textLayerPending.size === 0) {
+                return;
+            }
+
+            let alvo = null;
+            let menorDist = Infinity;
+            for (const pNum of _textLayerPending.keys()) {
+                const d = Math.abs(pNum - _currentPage);
+                if (d < menorDist) { menorDist = d; alvo = pNum; }
+            }
+            if (alvo === null) return;
+
+            const job = _textLayerPending.get(alvo);
+            _textLayerPending.delete(alvo);
+            await _montarCamadasInterativas(job);
+
+            if (_textLayerPending.size > 0) _agendarTextoOcioso();
+        };
+
+        if (typeof window.requestIdleCallback === 'function') {
+            _idleTextUsesRic = true;
+            _idleTextHandle = window.requestIdleCallback(processarUm, { timeout: 250 });
+        } else {
+            _idleTextUsesRic = false;
+            _idleTextHandle = setTimeout(processarUm, 50);
         }
     }
 
@@ -2026,20 +2541,14 @@ window.PdfEngine = (function () {
     }
 
     function descarregarPaginaElemento(container) {
-        // Invalida imediatamente qualquer await em voo (getPage / render / textContent / annotations)
         container._renderSeq = (container._renderSeq || 0) + 1;
-
-        if (container._scrollRaf) {
-            cancelAnimationFrame(container._scrollRaf);
-            container._scrollRaf = null;
-        }
-        if (container._renderTask) {
-            try { container._renderTask.cancel(); } catch (e) {}
-            container._renderTask = null;
-        }
 
         const pageNum = parseInt(container.dataset.pageNumber, 10);
         if (!isNaN(pageNum)) {
+            _renderZonePages.delete(pageNum);
+            _interactiveZonePages.delete(pageNum);
+            _cancelarRenderJob(pageNum, container, { processarFila: false, permitirCancelarTransform: true });
+            _textLayerInFlight.delete(pageNum);
             _pendingTransforms.delete(pageNum);
             _scrollAnchors.delete(pageNum);
             if (_pendingBottomAlign && _pendingBottomAlign.pageNum === pageNum) {
@@ -2050,29 +2559,54 @@ window.PdfEngine = (function () {
             }
         }
 
+        if (container._renderTask) {
+            try { container._renderTask.cancel(); } catch (_) {}
+            container._renderTask = null;
+        }
+
         container.classList.remove('is-page-updating');
+        container.dataset.loaded = 'false';
+        delete container.dataset.needsCanvasRecovery;
+        delete container.dataset.textLoaded;
         container.innerHTML = '';
 
         if (container._pdfPageRef && typeof container._pdfPageRef.cleanup === 'function') {
-            try { container._pdfPageRef.cleanup(); } catch (e) {}
+            try { container._pdfPageRef.cleanup(); } catch (_) {}
             container._pdfPageRef = null;
         }
     }
 
     function forcarReRenderizacaoVisiveis() {
-        if (!_pdfDoc) return;
+        if (!_pdfDoc) return 0;
+        let recuperadas = 0;
+
         _activePages.forEach(container => {
+            if (container.dataset.loaded !== 'true') return;
+
             const canvas = container.querySelector('canvas');
-            if (!canvas || canvas.width === 0) {
+            const ctx = canvas ? canvas.getContext('2d') : null;
+            const contextoPerdido = Boolean(ctx && typeof ctx.isContextLost === 'function' && ctx.isContextLost());
+            const marcadaParaRecuperacao = container.dataset.needsCanvasRecovery === 'true';
+            const bitmapInvalido = !canvas || canvas.width === 0 || canvas.height === 0;
+
+            if (marcadaParaRecuperacao || contextoPerdido || bitmapInvalido) {
+                const pageNum = parseInt(container.dataset.pageNumber, 10);
+                if (Number.isNaN(pageNum)) return;
+
+                const estavaInterativa = _interactiveZonePages.has(pageNum);
                 descarregarPaginaElemento(container);
-                renderizarPaginaElemento(parseInt(container.dataset.pageNumber, 10), container);
-                container.dataset.loaded = 'true';
+                _renderZonePages.add(pageNum);
+                if (estavaInterativa) _interactiveZonePages.add(pageNum);
+                _enfileirarRenderizacao(pageNum, container, { urgente: true });
+                recuperadas++;
             }
         });
+
+        return recuperadas;
     }
 
     function encerrar() {
-        _desmontarDocumentoAtual({ preservarOverrides: false });
+        _desmontarDocumentoAtual({ preservarOverrides: false, incrementarLoadSeq: true });
         _currentPage = 1;
     }
 
@@ -2106,6 +2640,26 @@ window.PdfEngine = (function () {
         limparEstadoVisualizacao,
         restaurarOverridesVisualizacao,
         forcarReRenderizacaoVisiveis,
-        encerrar
+        encerrar,
+        isRenderizacaoPrioritariaAtiva: () => _inFlightRenders.size > 0 || _renderQueue.size > 0,
+        getPerfStats: () => {
+            const n = _perfSamples.length;
+            if (n === 0) return { amostras: 0 };
+            const media = (campo) => {
+                const vals = _perfSamples.map(s => s[campo]).filter(v => typeof v === 'number');
+                return vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : 0;
+            };
+            return {
+                amostras: n,
+                mediaGetPageMs: media('getPageMs'),
+                mediaRenderMs: media('renderMs'),
+                mediaFase1Ms: media('totalFase1Ms'),
+                mediaTextContentMs: media('textContentMs'),
+                mediaNormalizeMs: media('normalizeMs'),
+                mediaTextLayerMs: media('textLayerMs'),
+                ultimas: _perfSamples.slice(-10)
+            };
+        },
+        setTelemetryEnabled: (ativo) => { _telemetryMarksEnabled = Boolean(ativo); }
     };
 })();
