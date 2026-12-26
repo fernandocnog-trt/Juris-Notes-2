@@ -1,5 +1,5 @@
 /* ================================================
-   ai_pje-parser.js — v5.0.0
+   ai_pje-parser.js — v5.1.0
    Módulo de Inteligência para Leitura do Sumário PJe
    Arquitetura Refatorada: Resiliência Vetorial e Heurística Reversa
    ================================================ */
@@ -13,7 +13,7 @@ window.PjeParser = (function () {
     };
 
     const PARSER_VERSION = 6;
-    const BATCH_RESOLUCAO_DESTINOS = 32;
+    const BATCH_RESOLUCAO_DESTINOS = 12;
     const MAX_BUSCA_CAUDA_SUMARIO = 5;
     const MAX_PAGINAS_SUMARIO = 150;
     const MAX_LOOKAHEAD_PROXIMO_DOC = 8;
@@ -134,6 +134,19 @@ window.PjeParser = (function () {
         (typeof scheduler !== 'undefined' && typeof scheduler.yield === 'function')
             ? scheduler.yield()
             : new Promise(resolve => setTimeout(resolve, 0));
+
+    async function aguardarWorkerLivre(maxEsperaMs = 420) {
+        const inicio = performance.now();
+        while (
+            window.PdfEngine &&
+            typeof window.PdfEngine.isRenderizacaoPrioritariaAtiva === 'function' &&
+            window.PdfEngine.isRenderizacaoPrioritariaAtiva() &&
+            (performance.now() - inicio) < maxEsperaMs
+        ) {
+            await new Promise(resolve => setTimeout(resolve, 60));
+        }
+        await cederThreadPrincipal();
+    }
 
     // =========================================================================
     // CAMADA PURA 1: Detecção geométrica de colunas e classificação híbrida (AI)
@@ -644,7 +657,7 @@ window.PjeParser = (function () {
             }
 
             if (encerrarVarredura) break;
-            await cederThreadPrincipal();
+            await aguardarWorkerLivre();
         }
 
         if (paginasSumario.length === 0) {
@@ -687,7 +700,7 @@ window.PjeParser = (function () {
                 );
             }
             await Promise.all(promessas);
-            if (fimLote < entradasCronologicas.length) await cederThreadPrincipal();
+            if (fimLote < entradasCronologicas.length) await aguardarWorkerLivre();
         }
 
         // Normaliza sumários em ordem decrescente usando primeira e última página válidas
